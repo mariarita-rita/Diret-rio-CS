@@ -1480,13 +1480,10 @@ console.log('\n[30] Evento: Camp 2026 — allowlist explicita, escopo e reflexo'
   // do historico Camp 2025 (status/observacao) + 1 observacao livre do Camp 2026.
   checar('total de campos na allowlist continua enumeravel', Object.keys(lib.CAMPOS_ESCRITA).length, 11);
 
-  // Front e servidor tem de usar os MESMOS ids.
+  // O Camp saiu da tela do dashboard (dez/2026); a allowlist e o mapeamento do servidor
+  // seguem, entao o front nao pode mais declarar esses ids.
   const front = ler('dashboard_carteiras.html');
-  const campoFront = front.match(/const CAMPO_EVENTO_CAMP\s*=\s*'([0-9a-f-]+)'/);
-  checar('front declara o fieldId', campoFront?.[1], CAMPO);
-  for (const o of lib.EVENTO_CAMP_OPCOES) {
-    checar(`front tem a opcao ${o.rotulo}`, front.includes(o.id), true);
-  }
+  checar('front nao declara mais o fieldId do Camp', /CAMPO_EVENTO_CAMP/.test(front), false);
 
   // Leitura: rotulo e id na linha.
   const { linhas } = await lib.getCarteira();
@@ -1665,10 +1662,9 @@ console.log('\n[31] limpar campo: DELETE, so no Camp 2026, mesmo portao de escri
     checar('value ausente NAO limpa: 403', [r.code, r.corpo.code], [403, 'valor_nao_permitido']);
   }
 
-  // O front tem de mandar null, nao string vazia.
+  // O seletor do Camp saiu do front; a regra de limpar so e exercitada no servidor.
   const front = ler('dashboard_carteiras.html');
-  checar('front manda null ao limpar', /value:\s*limpando\s*\?\s*null\s*:/.test(front), true);
-  checar('  e o seletor tem a opcao de limpar', front.includes('— sem marcação —'), true);
+  checar('front nao tem mais o seletor de limpar do Camp', /salvarEventoCamp/.test(front), false);
 
   globalThis.fetch = fetchOriginal;
 }
@@ -1849,11 +1845,10 @@ console.log('\n[33] Campanha Camp 2026 — 3 campos numericos, allowlist e escop
     checar(`  ${nome} nao e limpavel`, Boolean(lib.CAMPOS_ESCRITA[id].limpavel), false);
   }
 
-  // Front e servidor tem de usar os MESMOS ids.
+  // A campanha saiu do front (dez/2026): nenhum desses ids pode voltar pra la sem querer.
   const front = ler('dashboard_carteiras.html');
-  checar('front declara CAMPO_CAMP_VENDIDOS', front.includes(`CAMPO_CAMP_VENDIDOS='${VENDIDOS}'`), true);
-  checar('front declara CAMPO_CAMP_CORTESIA', front.includes(`CAMPO_CAMP_CORTESIA='${CORTESIA}'`), true);
-  checar('front declara CAMPO_CAMP_VALOR', front.includes(`CAMPO_CAMP_VALOR='${VALOR}'`), true);
+  checar('front nao declara mais os campos da campanha',
+         [VENDIDOS, CORTESIA, VALOR].some((id) => front.includes(id)), false);
 
   // Leitura: mapTask expoe os 3 valores.
   const { linhas } = await lib.getCarteira();
