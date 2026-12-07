@@ -505,6 +505,12 @@ const MESES_A_FRENTE   = 2;
 const MESES = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
 const CSMS  = ['Gian Luca','Lucineia Felix','Guilherme Camargo','Patricia Carvalho'];
 
+// Metas DESLIGADAS temporariamente (dez/2026: sem metas individuais nem de equipe).
+// Some com a barra de período, a régua individual, o bloco de equipe, os cards
+// MRR Incrementado/Downsell e a linha "Meta" dos cards de gestão — e nem busca a
+// lista Metas. Para religar, basta voltar para true; o código ficou todo aqui.
+const MOSTRAR_METAS = false;
+
 // Limiares de equipe de RESERVA. A fonte da verdade é a linha "⭐ Equipe" da lista
 // Metas, que chega no `equipe` de cada período; estes valores só entram quando ela
 // não existe no período. Batem com a linha de Jul/2026 — foram transcritos dela.
@@ -680,7 +686,7 @@ async function loadAllData(forcar){
     const r=await api('/api/clickup?action=carteira',modo);
     allData=r.tasks||[];
     lbar.style.width='75%';
-    const mr=await api('/api/clickup?action=metas',modo);
+    const mr=MOSTRAR_METAS?await api('/api/clickup?action=metas',modo):{};
     metasData=mr.tasks||[];
     periodos=mr.periodos||[];
     avisosGerais=mr.avisosGerais||[];
@@ -1100,15 +1106,15 @@ function renderAll(){
 
   // Barra de período antes de tudo que consome metas: ela é o que define o recorte,
   // e é onde os avisos de dado ambíguo aparecem. Fora para consulta.
-  if(showMRR){
+  if(showMRR&&MOSTRAR_METAS){
     renderPeriodo();
   }
-  if(csm&&showMRR){
+  if(csm&&showMRR&&MOSTRAR_METAS){
     renderMeta(csm,accent,col);
   }
   // Meta da equipe: na Visão Geral e nas abas de CSM. Fora para consulta, que não
   // recebe valor financeiro — o servidor manda `periodos` vazio para esse perfil.
-  if(showMRR){
+  if(showMRR&&MOSTRAR_METAS){
     renderEquipe();
   }
   if(session.nivel==='gestao'&&currentTab==='geral'){renderGestao();renderCancelados();}
@@ -1167,10 +1173,13 @@ function renderAll(){
     if(metricsEl2){
       metricsEl2.className='metrics c3';
       metricsEl2.innerHTML=
+        // Incrementado e Downsell saem da lista Metas: com ela desligada, só o churn
+        // (que vem da carteira) continua.
+        (MOSTRAR_METAS?
         // Valor exato: fmtc() abrevia acima de mil, e "R$ 1,7k" num numero que se
         // confere contra o fechamento e informacao pior que nenhuma.
         mHTML('📈 MRR Incrementado',fmt(mrrIncrementado),'soma atingido dos gerentes','#16A34A')+
-        mHTML('📉 Perdido Downsell',fmtc(mrrDownsell),'redução de contratos','#DC2626','danger')+
+        mHTML('📉 Perdido Downsell',fmtc(mrrDownsell),'redução de contratos','#DC2626','danger'):'')+
         mHTML('❌ Perdido Churn'+dica('Não considera clientes que contrataram em outro CNPJ: é troca de titularidade, não perda. Eles seguem na lista de cancelamentos e na contagem.'),fmtc(mrrChurn),'cancelamentos no mês','#DC2626','danger');
     }
   }else{
@@ -1538,7 +1547,7 @@ function renderGestao(){
       <div class="gestao-stat"><span class="gestao-stat-label">Em acompanhamento</span><span class="gestao-stat-val">${acomp}</span></div>
       <div class="gestao-stat"><span class="gestao-stat-label">Inadimplentes</span><span class="gestao-stat-val ${inadim?'yellow':''}">${inadim}</span></div>
       <div class="gestao-stat"><span class="gestao-stat-label">NPS</span><span class="gestao-stat-val ${nps!==null?(nps>=50?'green':nps>=0?'':'red'):''}">${nps!==null?nps:'—'}</span></div>
-      ${ambiguo
+      ${!MOSTRAR_METAS?'':ambiguo
         ?`<div class="gestao-stat"><span class="gestao-stat-label">Meta ${esc(periodoAtivo()?.rotulo||'')}</span><span class="gestao-stat-val red" title="Mais de uma linha de meta neste período">⚠️ duplicada</span></div>`
         :meta?`<div class="gestao-stat"><span class="gestao-stat-label">Meta ${esc(periodoAtivo()?.rotulo||meta.mesRef||'')}</span><span class="gestao-stat-val ${pct>=100?'green':pct>=60?'yellow':''}">${pct}%</span></div>`:''}
     </div>`;
