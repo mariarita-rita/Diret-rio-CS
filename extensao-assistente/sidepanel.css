@@ -47,3 +47,10 @@ button { font: inherit; cursor: pointer; }
            border-top: 1px solid var(--borda); }
 .entrada textarea { flex: 1; resize: none; padding: 8px 10px; border: 1px solid var(--borda); border-radius: 8px;
                     background: var(--fundo); color: var(--texto); font: inherit; }
+.entrada { flex-wrap: wrap; }
+.entrada .aviso { flex-basis: 100%; margin: 0; font-size: 11px; color: var(--suave); }
+.recolher { font-size: 20px; line-height: 1; margin-left: 4px; }
+.msg blockquote { margin: 8px 0 2px; padding: 8px 10px; border-left: 3px solid var(--azul); background: rgba(29, 78, 216, .06); border-radius: 0 6px 6px 0; }
+.msg blockquote p { margin: 0 0 4px; }
+.msg blockquote p:last-child { margin-bottom: 0; }
+.copiar-msg { display: block; margin: 0 0 8px auto; font-size: 12px; }

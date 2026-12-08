@@ -30,12 +30,22 @@ PRIMEIRO USO
 
 "E-mail sem acesso": a conta Google não está na lista de liberados. Peça ao CS.
 
+NO DIA A DIA
+- O botão "Assistente" no Huggy abre e recolhe o painel. No painel, o botão »
+  também recolhe.
+- Cada atendimento do Huggy tem a sua conversa: ao trocar de chat no Huggy, o
+  painel troca de conversa sozinho. Fora de um atendimento, a conversa
+  recomeça depois de 30 minutos parada. "Nova conversa" recomeça na hora.
+- "Copiar mensagem" copia só a sugestão de texto para o cliente.
+
 PRIVACIDADE
 - Não cole senhas, senha de certificado digital, dados de cartão nem
   documentos completos do cliente.
-- A conversa fica só no seu navegador e some ao fechá-lo. O servidor não
-  grava as perguntas.
+- As perguntas e respostas ficam registradas no servidor da Londrisoft (com o
+  seu e-mail e o número do atendimento no Huggy) por até 180 dias, para a
+  gestão identificar dúvidas frequentes, artigos que faltam e pontos do
+  processo que travaram.
 
 ATUALIZAR
-Troque o conteúdo da pasta pela versão nova e clique em "Recarregar" na página
-de extensões.
+Troque o conteúdo da pasta pela versão nova, clique em "Recarregar" na página
+de extensões e atualize (F5) a aba do Huggy.

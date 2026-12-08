@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Londrisoft - Assistente de Atendimento",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Painel lateral com o assistente de triagem: ajuda a diagnosticar o caso do cliente, indica o destino certo e busca artigos na base de conhecimento.",
   "permissions": ["sidePanel", "storage"],
   "host_permissions": ["https://diretoriocs.vercel.app/*"],

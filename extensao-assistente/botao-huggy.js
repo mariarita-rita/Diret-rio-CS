@@ -1,12 +1,14 @@
-// Botão "Assistente" fixo na lateral direita da tela do Huggy. Não lê nada da página:
-// só abre o painel lateral da extensão.
+// Botão "Assistente" fixo na lateral direita da tela do Huggy: abre e fecha o
+// painel lateral. Também avisa a extensão qual atendimento está aberto (só o
+// número do chat que aparece no endereço, ex.: ...&chat=592302478), para o
+// painel manter uma conversa separada por atendimento. Não lê o conteúdo do chat.
 (function () {
   if (document.getElementById('lsft-assistente-botao')) return;
 
   const botao = document.createElement('button');
   botao.id = 'lsft-assistente-botao';
   botao.type = 'button';
-  botao.title = 'Abrir o Assistente de Atendimento';
+  botao.title = 'Abrir ou recolher o Assistente de Atendimento';
   botao.textContent = 'Assistente';
   Object.assign(botao.style, {
     position: 'fixed',
@@ -27,7 +29,8 @@
   });
 
   botao.addEventListener('click', () => {
-    chrome.runtime.sendMessage({ tipo: 'abrir-painel' }, (r) => {
+    avisarAtendimento(true);
+    chrome.runtime.sendMessage({ tipo: 'alternar-painel' }, (r) => {
       if (chrome.runtime.lastError || !r?.ok) {
         alert('Clique no ícone da extensão "Assistente de Atendimento" (barra do navegador) para abrir o painel.');
       }
@@ -35,4 +38,30 @@
   });
 
   document.body.appendChild(botao);
+
+  // ── Atendimento aberto ──────────────────────────────────────────────────
+  let ultimo;
+  function atendimentoAtual() {
+    try {
+      return new URL(location.href).searchParams.get('chat') || null;
+    } catch {
+      return null;
+    }
+  }
+  function avisarAtendimento(forcar) {
+    if (document.visibilityState !== 'visible') return;
+    const id = atendimentoAtual();
+    if (!forcar && id === ultimo) return;
+    ultimo = id;
+    try {
+      chrome.runtime.sendMessage({ tipo: 'atendimento', id });
+    } catch {
+      // Extensão recarregada: esta página precisa ser atualizada (F5).
+    }
+  }
+  // O Huggy troca de chat sem recarregar a página: confere o endereço a cada segundo.
+  setInterval(() => avisarAtendimento(false), 1000);
+  document.addEventListener('visibilitychange', () => avisarAtendimento(true));
+  window.addEventListener('focus', () => avisarAtendimento(true));
+  avisarAtendimento(true);
 })();

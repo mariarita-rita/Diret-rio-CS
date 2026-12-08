@@ -1,12 +1,51 @@
 // Painel lateral do Assistente de Atendimento.
-// A conversa fica só neste navegador (chrome.storage.session: some ao fechar o navegador).
+//
+// Uma conversa por atendimento do Huggy: o botão na tela do Huggy avisa qual
+// chat está aberto (huggyAtendimento) e o painel troca de conversa sozinho.
+// Fora de um atendimento usa uma conversa "livre", que recomeça depois de
+// 30 minutos parada. As conversas ficam em chrome.storage.session (somem ao
+// fechar o navegador) e cada pergunta também é registrada no servidor.
 const BASE = 'https://diretoriocs.vercel.app';
 const API = `${BASE}/api/ia`;
+const LIVRE = 'livre';
+const EXPIRA_LIVRE_MS = 30 * 60 * 1000;
+const EXPIRA_ATENDIMENTO_MS = 12 * 60 * 60 * 1000;
+const MAX_CONVERSAS = 40;
 
 const $ = (id) => document.getElementById(id);
 let token = null;
-let mensagens = []; // [{ papel: 'usuario' | 'assistente', texto }]
+let nomeUsuario = '';
+let conversas = {}; // chave (id do chat ou 'livre') -> { id, atendimento, mensagens, ultima }
+let chaveAtual = LIVRE;
+let mensagens = []; // mensagens da conversa atual: [{ papel: 'usuario' | 'assistente', texto }]
 let enviando = false;
+let conversaEnviando = null;
+
+function novaConversa(chave) {
+  return { id: crypto.randomUUID(), atendimento: chave === LIVRE ? null : chave, mensagens: [], ultima: Date.now() };
+}
+function conversaAtual() {
+  let c = conversas[chaveAtual];
+  const limite = chaveAtual === LIVRE ? EXPIRA_LIVRE_MS : EXPIRA_ATENDIMENTO_MS;
+  if (!c || (!enviando && c.mensagens.length && Date.now() - c.ultima > limite)) {
+    c = novaConversa(chaveAtual);
+    conversas[chaveAtual] = c;
+  }
+  return c;
+}
+function selecionar(chave) {
+  chaveAtual = chave || LIVRE;
+  mensagens = conversaAtual().mensagens;
+}
+async function salvarConversas() {
+  const chaves = Object.keys(conversas).sort((a, b) => conversas[b].ultima - conversas[a].ultima);
+  for (const k of chaves.slice(MAX_CONVERSAS)) delete conversas[k];
+  await chrome.storage.session.set({ assistenteConversas: conversas }).catch(() => {});
+}
+function atualizarCabecalho() {
+  const onde = chaveAtual === LIVRE ? 'Nenhum atendimento aberto no Huggy' : `Atendimento ${chaveAtual}`;
+  $('quem').textContent = nomeUsuario ? `${nomeUsuario} · ${onde}` : onde;
+}
 
 // ── Markdown simples e seguro (escapa tudo antes de formatar) ────────────
 function escapar(t) {
@@ -27,8 +66,15 @@ function markdown(texto) {
   let html = '';
   let lista = null;
   let pre = null;
+  let citacao = null;
   const fecharLista = () => { if (lista) { html += `</${lista}>`; lista = null; } };
+  const fecharCitacao = () => {
+    if (citacao) { html += `<blockquote>${citacao.map((l) => (l.trim() ? `<p>${inline(l)}</p>` : '')).join('')}</blockquote>`; citacao = null; }
+  };
   for (const linha of linhas) {
+    const cit = pre === null && linha.match(/^\s*>\s?(.*)$/);
+    if (cit) { fecharLista(); (citacao ||= []).push(cit[1]); continue; }
+    fecharCitacao();
     if (linha.trim().startsWith('```')) {
       if (pre === null) { fecharLista(); pre = []; } else { html += `<pre>${escapar(pre.join('\n'))}</pre>`; pre = null; }
       continue;
@@ -48,6 +94,7 @@ function markdown(texto) {
     html += titulo ? `<p><strong>${inline(titulo[1])}</strong></p>` : `<p>${inline(linha)}</p>`;
   }
   if (pre !== null) html += `<pre>${escapar(pre.join('\n'))}</pre>`;
+  fecharCitacao();
   fecharLista();
   return html;
 }
@@ -61,13 +108,13 @@ function mostrarLogin() {
   $('sair').hidden = true;
   $('quem').textContent = '';
 }
-function mostrarConversa(nome) {
+function mostrarConversa() {
   $('tela-login').hidden = true;
   $('conversa').hidden = false;
   $('form').hidden = false;
   $('nova').hidden = false;
   $('sair').hidden = false;
-  $('quem').textContent = nome || '';
+  atualizarCabecalho();
   desenhar();
 }
 
@@ -82,22 +129,35 @@ function desenhar() {
       div.textContent = m.texto;
     } else {
       div.innerHTML = markdown(m.texto);
+      // Mensagem sugerida ao cliente (bloco de citação): botão próprio para copiar só ela.
+      div.querySelectorAll('blockquote').forEach((bq) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'link copiar-msg';
+        b.textContent = 'Copiar mensagem';
+        b.addEventListener('click', async () => {
+          const texto = [...bq.querySelectorAll('p')].map((p) => p.innerText).join('\n');
+          try { await navigator.clipboard.writeText(texto); b.textContent = 'Copiada'; } catch { b.textContent = 'Não copiou'; }
+          setTimeout(() => { b.textContent = 'Copiar mensagem'; }, 1500);
+        });
+        bq.after(b);
+      });
       const rodape = document.createElement('div');
       rodape.className = 'rodape';
       const copiar = document.createElement('button');
       copiar.type = 'button';
       copiar.className = 'link';
-      copiar.textContent = 'Copiar';
+      copiar.textContent = 'Copiar tudo';
       copiar.addEventListener('click', async () => {
         try { await navigator.clipboard.writeText(m.texto); copiar.textContent = 'Copiado'; } catch { copiar.textContent = 'Não copiou'; }
-        setTimeout(() => { copiar.textContent = 'Copiar'; }, 1500);
+        setTimeout(() => { copiar.textContent = 'Copiar tudo'; }, 1500);
       });
       rodape.appendChild(copiar);
       div.appendChild(rodape);
     }
     caixa.appendChild(div);
   }
-  if (enviando) {
+  if (enviando && conversaEnviando === conversas[chaveAtual]) {
     const p = document.createElement('div');
     p.className = 'msg assistente pensando';
     p.textContent = 'Analisando o caso e consultando a base…';
@@ -114,8 +174,6 @@ function mostrarErro(texto) {
   $('conversa').scrollTop = $('conversa').scrollHeight;
 }
 
-const salvarConversa = () => chrome.storage.session.set({ assistenteConversa: mensagens }).catch(() => {});
-
 // ── Sessão ────────────────────────────────────────────────────────────────
 async function conferirSessao() {
   const dados = await chrome.storage.local.get('assistenteToken');
@@ -129,21 +187,26 @@ async function conferirSessao() {
       return mostrarLogin();
     }
     const j = await r.json().catch(() => ({}));
-    const salvo = await chrome.storage.session.get('assistenteConversa').catch(() => ({}));
-    mensagens = Array.isArray(salvo.assistenteConversa) ? salvo.assistenteConversa : [];
-    mostrarConversa(j.nome || j.email || '');
+    nomeUsuario = j.nome || j.email || '';
   } catch {
     // Sem rede: deixa conversar mesmo assim; o envio mostra o erro se persistir.
-    mostrarConversa('');
   }
+  const salvo = await chrome.storage.session.get(['assistenteConversas', 'huggyAtendimento']).catch(() => ({}));
+  conversas = salvo.assistenteConversas && typeof salvo.assistenteConversas === 'object' ? salvo.assistenteConversas : {};
+  selecionar(salvo.huggyAtendimento?.id);
+  mostrarConversa();
 }
 
 // ── Envio ─────────────────────────────────────────────────────────────────
 async function enviar(texto) {
   texto = texto.trim();
   if (!texto || enviando) return;
+  const conversa = conversaAtual();
+  mensagens = conversa.mensagens;
   mensagens.push({ papel: 'usuario', texto });
+  conversa.ultima = Date.now();
   enviando = true;
+  conversaEnviando = conversa;
   $('enviar').disabled = true;
   $('texto').value = '';
   desenhar();
@@ -151,23 +214,24 @@ async function enviar(texto) {
     const r = await fetch(`${API}?action=assistente-perguntar`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ mensagens }),
+      body: JSON.stringify({ conversa_id: conversa.id, atendimento: conversa.atendimento, mensagens: conversa.mensagens }),
     });
     const j = await r.json().catch(() => ({}));
     if (r.status === 401) {
       await chrome.storage.local.remove('assistenteToken');
-      mensagens.pop();
+      conversa.mensagens.pop();
       enviando = false;
       mostrarLogin();
       return;
     }
     if (!r.ok || !j.resposta) throw new Error(j.error || 'Não foi possível obter a resposta.');
-    mensagens.push({ papel: 'assistente', texto: j.resposta });
-    salvarConversa();
+    conversa.mensagens.push({ papel: 'assistente', texto: j.resposta });
+    conversa.ultima = Date.now();
+    salvarConversas();
   } catch (e) {
     // Tira a pergunta sem resposta do histórico (a API exige alternância) e devolve o texto à caixa.
-    mensagens.pop();
-    $('texto').value = texto;
+    conversa.mensagens.pop();
+    if (conversa === conversas[chaveAtual]) $('texto').value = texto;
     enviando = false;
     desenhar();
     mostrarErro(e.message || 'Falha de conexão. Tente de novo.');
@@ -176,6 +240,7 @@ async function enviar(texto) {
   }
   enviando = false;
   $('enviar').disabled = false;
+  mensagens = conversaAtual().mensagens;
   desenhar();
 }
 
@@ -183,15 +248,17 @@ async function enviar(texto) {
 $('entrar').addEventListener('click', () => chrome.runtime.sendMessage({ tipo: 'entrar' }));
 $('sair').addEventListener('click', async () => {
   await chrome.storage.local.remove('assistenteToken');
-  await chrome.storage.session.remove('assistenteConversa').catch(() => {});
+  await chrome.storage.session.remove('assistenteConversas').catch(() => {});
+  conversas = {};
   mensagens = [];
   token = null;
   mostrarLogin();
 });
 $('nova').addEventListener('click', () => {
   if (enviando) return;
-  mensagens = [];
-  salvarConversa();
+  conversas[chaveAtual] = novaConversa(chaveAtual);
+  mensagens = conversas[chaveAtual].mensagens;
+  salvarConversas();
   desenhar();
   $('texto').focus();
 });
@@ -201,9 +268,32 @@ $('texto').addEventListener('keydown', (ev) => {
 });
 document.querySelectorAll('.exemplo').forEach((b) => b.addEventListener('click', () => enviar(b.textContent)));
 
+$('recolher').addEventListener('click', () => window.close());
+
 // Login concluído em outra aba: o conectar.js grava o token e o painel atualiza sozinho.
+// Troca de atendimento no Huggy: o painel troca de conversa.
 chrome.storage.onChanged.addListener((mudancas, area) => {
   if (area === 'local' && mudancas.assistenteToken) conferirSessao();
+  if (area === 'session' && mudancas.huggyAtendimento) {
+    const id = mudancas.huggyAtendimento.newValue?.id || LIVRE;
+    if (id === chaveAtual) return;
+    selecionar(id);
+    if (token && !$('conversa').hidden) {
+      atualizarCabecalho();
+      desenhar();
+    }
+  }
 });
+
+// Conexão com o background: permite que o botão "Assistente" do Huggy feche o painel.
+function conectarAoBackground() {
+  const port = chrome.runtime.connect({ name: 'painel' });
+  chrome.windows.getCurrent().then((w) => port.postMessage({ tipo: 'ola', windowId: w.id })).catch(() => {});
+  port.onMessage.addListener((msg) => {
+    if (msg?.tipo === 'fechar') window.close();
+  });
+  port.onDisconnect.addListener(() => setTimeout(conectarAoBackground, 500));
+}
+conectarAoBackground();
 
 conferirSessao();
