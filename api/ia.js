@@ -103,6 +103,7 @@ import {
 } from './_lib/clickup.js';
 import { atividadeCsqParaFora, atividadesVirtuaisNaoComparecimento, atividadesVirtuaisParadas } from './clickup.js';
 import { telefoneParaE164, buscarHistoricoConversa, ErroUmbler, ErroConfigUmbler } from './_lib/umbler.js';
+import { tratarAssistente } from './_lib/assistente.js';
 
 const MODELO = 'claude-sonnet-5';
 const ANTHROPIC_VERSION = '2023-06-01';
@@ -1134,6 +1135,10 @@ export default async function handler(req, res) {
   let acao = '';
   try {
     acao = String(req.query?.action || '');
+
+    // Assistente de Atendimento (extensão do Huggy): login, CORS e limite
+    // próprios — não usa o cookie do painel. Ver api/_lib/assistente.js.
+    if (acao.startsWith('assistente-')) return await tratarAssistente(req, res, acao);
 
     if (!aplicarCors(req, res)) {
       return erro(res, 403, 'origem_nao_permitida', 'Origem não permitida.');

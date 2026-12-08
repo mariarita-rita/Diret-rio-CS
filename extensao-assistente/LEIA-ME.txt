@@ -1,0 +1,41 @@
+EXTENSÃO "ASSISTENTE DE ATENDIMENTO" (Chrome e Edge)
+
+O que faz: abre um painel lateral no navegador com o assistente de triagem.
+Você descreve a situação do cliente e ele:
+  - faz as perguntas de diagnóstico que faltam;
+  - indica o destino certo (artigo, orientação rápida, supervisão, análise,
+    treinamento, implantação, comercial/financeiro);
+  - busca artigos na base de conhecimento (docs.londrisoft.com.br) e na base
+    interna de processos;
+  - monta a ficha de repasse quando o caso precisa ir para outro setor.
+
+Na tela do Huggy aparece um botão azul "Assistente" na lateral direita. Ele
+também abre pelo ícone da extensão na barra do navegador.
+
+INSTALAÇÃO
+1. Extraia o .zip (botão direito > Extrair Tudo) e coloque a pasta num lugar
+   fixo (ex.: Documentos). Não apague nem mova a pasta depois.
+2. Chrome: digite chrome://extensions   |   Edge: digite edge://extensions
+3. Ative "Modo do desenvolvedor" (Edge: "Modo de desenvolvedor").
+4. Clique em "Carregar sem compactação" (Edge: "Carregar descompactado") e
+   escolha a pasta que contém o arquivo manifest.json.
+5. (Opcional) Fixe a extensão: ícone de quebra-cabeça > alfinete ao lado de
+   "Londrisoft - Assistente de Atendimento".
+
+PRIMEIRO USO
+1. Abra o painel (botão "Assistente" no Huggy ou ícone da extensão).
+2. Clique em "Entrar com Google" e escolha o e-mail liberado pelo CS.
+3. Quando aparecer "Pronto, você está conectado!", feche a aba e volte ao
+   painel. O acesso dura 30 dias; depois é só entrar de novo.
+
+"E-mail sem acesso": a conta Google não está na lista de liberados. Peça ao CS.
+
+PRIVACIDADE
+- Não cole senhas, senha de certificado digital, dados de cartão nem
+  documentos completos do cliente.
+- A conversa fica só no seu navegador e some ao fechá-lo. O servidor não
+  grava as perguntas.
+
+ATUALIZAR
+Troque o conteúdo da pasta pela versão nova e clique em "Recarregar" na página
+de extensões.

@@ -22,12 +22,14 @@ import {
   dominioLoginPermitido, retornoLoginValido, ErroGoogle, ErroConfigGoogle,
 } from './_lib/google.js';
 import { assinarSessao, cookieSessao } from './_lib/auth.js';
+import { assinarTokenAssistente, emailAssistentePermitido } from './_lib/assistente.js';
 import { salvarTokenGoogle, salvarTokenEmail } from './_lib/clickup.js';
 
 const DESTINOS_OK = { calendar: '/implantacao-waipe.html?googleConectado=1', email: '/implantacao-waipe.html?emailConectado=1' };
 const DESTINOS_ERRO = { calendar: '/implantacao-waipe.html?googleErro=1', email: '/implantacao-waipe.html?emailErro=1' };
 const DESTINO_LOGIN_ERRO = '/implantacao-waipe.html?loginGoogleErro=1';
-const DESTINO_ERRO = '/implantacao-waipe.html?googleErro=1'; // fallback quando nem o `state` deu pra validar (nao sabemos a finalidade)
+const DESTINO_ERRO = '/implantacao-waipe.html?googleErro=1';
+const DESTINO_ASSISTENTE_ERRO = '/assistente-conectado.html#erro=falha'; // fallback quando nem o `state` deu pra validar (nao sabemos a finalidade)
 
 function redirecionar(res, destino) {
   res.setHeader('Location', destino);
@@ -55,7 +57,31 @@ export default async function handler(req, res) {
 
     const estado = verificarEstadoGoogle(state);
     if (!estado) return redirecionar(res, destinoErro);
-    destinoErro = estado.finalidade === 'login' ? DESTINO_LOGIN_ERRO : (DESTINOS_ERRO[estado.finalidade] || DESTINO_ERRO);
+    destinoErro = estado.finalidade === 'login' ? DESTINO_LOGIN_ERRO
+      : estado.finalidade === 'assistente' ? DESTINO_ASSISTENTE_ERRO
+      : (DESTINOS_ERRO[estado.finalidade] || DESTINO_ERRO);
+
+    // Login da extensão do Assistente de Atendimento: só identidade. O e-mail
+    // precisa estar verificado e na allowlist ASSISTENTE_EMAILS (aceita Gmail).
+    // O token vai no FRAGMENTO (#t=...), que nunca é enviado a servidor: a
+    // própria extensão o lê na página assistente-conectado.html e o apaga da URL.
+    if (estado.finalidade === 'assistente') {
+      let tokensLogin;
+      try {
+        tokensLogin = await trocarCodigoPorToken(code);
+      } catch (e) {
+        if (e instanceof ErroGoogle) return redirecionar(res, destinoErro);
+        throw e;
+      }
+      const perfil = await obterPerfilGoogle(tokensLogin.access_token);
+      const email = perfil.email.trim().toLowerCase();
+      if (!perfil.emailVerificado || !emailAssistentePermitido(email)) {
+        console.error('[google-oauth-callback] assistente: e-mail fora da lista:', email.split('@')[1] || '?');
+        return redirecionar(res, '/assistente-conectado.html#erro=nao_autorizado');
+      }
+      const token = assinarTokenAssistente({ email, nome: perfil.nome || email });
+      return redirecionar(res, `/assistente-conectado.html#t=${encodeURIComponent(token)}`);
+    }
 
     // Login do perfil "vendedor": só identidade. O domínio do e-mail é checado
     // AQUI, no servidor (o `hd` enviado ao Google é só dica de tela), e o

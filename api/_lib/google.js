@@ -110,7 +110,7 @@ export function verificarEstadoGoogle(token) {
   } catch {
     return null;
   }
-  if (!p || (p.finalidade !== 'calendar' && p.finalidade !== 'email' && p.finalidade !== 'login')) return null;
+  if (!p || !['calendar', 'email', 'login', 'assistente'].includes(p.finalidade)) return null;
   if (p.alvo === undefined || p.alvo === null || typeof p.iat !== 'number') return null;
   if (Date.now() - p.iat > ESTADO_TTL_MS) return null;
   return { finalidade: p.finalidade, alvo: p.alvo };
@@ -123,10 +123,15 @@ export function urlAutorizacaoGoogle(finalidade, alvo) {
     client_id: clientId,
     redirect_uri: redirectUri,
     response_type: 'code',
-    scope: finalidade === 'login' ? ESCOPOS_LOGIN : finalidade === 'email' ? ESCOPOS_EMAIL : ESCOPOS_CALENDAR,
+    scope: finalidade === 'login' || finalidade === 'assistente' ? ESCOPOS_LOGIN : finalidade === 'email' ? ESCOPOS_EMAIL : ESCOPOS_CALENDAR,
     state: assinarEstadoGoogle(finalidade, alvo),
   });
-  if (finalidade === 'login') {
+  if (finalidade === 'assistente') {
+    // Login da extensão do Assistente de Atendimento: só identidade, e SEM `hd`
+    // — parte da equipe entra com Gmail. Quem pode é decidido no callback,
+    // pela allowlist ASSISTENTE_EMAILS (ver _lib/assistente.js).
+    params.set('prompt', 'select_account');
+  } else if (finalidade === 'login') {
     // select_account: deixa trocar de conta se o navegador tiver várias logadas.
     // `hd` é só dica de UI — a checagem de verdade do domínio é no servidor
     // (ver dominioLoginPermitido).
