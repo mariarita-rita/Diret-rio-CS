@@ -34,7 +34,6 @@ const CREATED_BY = 133497;
 const RESPONSAVEIS = {
   'Gian Luca': 144977,
   'Lucineia Felix': 153658,
-  'Guilherme Camargo': 155181,
   'Patricia Carvalho': 156549,
 };
 

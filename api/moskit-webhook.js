@@ -66,7 +66,6 @@ import {
 // criador vira CSM e vendedor ao mesmo tempo. Qualquer outro criador (fora
 // das duas listas) cai no mesmo default seguro de CSM em branco.
 const CSM_CRIADOR_IDS = new Set([
-  155181, // Guilherme Camargo
   144977, // Gian Luca
   153658, // Lucineia Felix
   156549, // Patrícia Carvalho

@@ -44,7 +44,6 @@ export const PERFIS = [
   { env: 'AUTH_GESTAO', nivel: 'gestao', csm: null, ismId: null, nome: 'Gestão' },
   { env: 'AUTH_CSM_GIAN', nivel: 'csm', csm: 'Gian Luca', ismId: null, nome: 'Gian Luca' },
   { env: 'AUTH_CSM_LUCINEIA', nivel: 'csm', csm: 'Lucineia Felix', ismId: null, nome: 'Lucineia Felix' },
-  { env: 'AUTH_CSM_GUILHERME', nivel: 'csm', csm: 'Guilherme Camargo', ismId: null, nome: 'Guilherme Camargo' },
   { env: 'AUTH_CSM_PATRICIA', nivel: 'csm', csm: 'Patricia Carvalho', ismId: null, nome: 'Patricia Carvalho' },
   { env: 'AUTH_ISM_BRUNO', nivel: 'ism', csm: null, ismId: 118125102, nome: 'Bruno Vaz' },
   { env: 'AUTH_ISM_ERICA', nivel: 'ism', csm: null, ismId: 48933858, nome: 'Erica Fernanda' },

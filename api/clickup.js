@@ -2497,6 +2497,36 @@ async function criarImplantacaoAcao(req, res, sessao) {
 }
 
 /**
+ * Ordem do rodízio ANTES de dez/2026, quando o Guilherme saiu. Só serve para ler
+ * o `rodizioIndex` dos projetos gravados antes de existir `rodizioGerente`: o
+ * índice aponta para esta lista, não para a GERENTE_OPCOES atual.
+ */
+const RODIZIO_ORDEM_ANTIGA = ['Gian Luca', 'Guilherme Camargo', 'Lucineia Felix', 'Patricia Carvalho'];
+
+/**
+ * Índice em GERENTE_OPCOES de quem vem depois do último sorteado. Pelo NOME, e
+ * não pelo índice: tirar alguém da lista desloca os índices e faria o rodízio
+ * pular ou repetir gente. Se o último saiu da equipe, segue a ordem antiga até
+ * achar alguém que ainda está (Guilherme -> Lucineia).
+ */
+function proximoNoRodizio(ultimoEstado) {
+  if (!ultimoEstado) return 0;
+  const ultimoNome = typeof ultimoEstado.rodizioGerente === 'string'
+    ? ultimoEstado.rodizioGerente
+    : RODIZIO_ORDEM_ANTIGA[ultimoEstado.rodizioIndex];
+  const atual = GERENTE_OPCOES.findIndex((g) => g.nome === ultimoNome);
+  if (atual >= 0) return (atual + 1) % GERENTE_OPCOES.length;
+  const posAntiga = RODIZIO_ORDEM_ANTIGA.indexOf(ultimoNome);
+  if (posAntiga < 0) return 0;
+  for (let i = 1; i <= RODIZIO_ORDEM_ANTIGA.length; i++) {
+    const nome = RODIZIO_ORDEM_ANTIGA[(posAntiga + i) % RODIZIO_ORDEM_ANTIGA.length];
+    const idx = GERENTE_OPCOES.findIndex((g) => g.nome === nome);
+    if (idx >= 0) return idx;
+  }
+  return 0;
+}
+
+/**
  * POST ?action=definir-gerente-contas { id } — sorteia (rodízio fixo,
  * ordem de GERENTE_OPCOES) o próximo Gerente de Contas pra um projeto
  * ainda sem CSM, grava a atribuição no projeto e já cria o cliente na
@@ -2561,27 +2591,27 @@ async function definirGerenteContasAcao(req, res, sessao) {
   }
 
   // Rodízio: acha, entre os projetos que já passaram por este fluxo, o de
-  // rodizioEm mais recente, e soma 1 (mod N) ao índice dele. Sem nenhum
-  // ainda, começa do primeiro da lista (índice 0).
+  // rodizioEm mais recente, e passa para o gerente seguinte ao dele. Sem nenhum
+  // ainda, começa do primeiro da lista.
   const projetos = await listarImplantacoes();
-  let ultimoIndex = -1;
+  let ultimoEstado = null;
   let ultimoEm = -1;
   for (const t of projetos) {
     const e = parseWaipeState(t.description);
     const em = Number(e.rodizioEm);
     if (Number.isFinite(em) && em > ultimoEm && Number.isInteger(e.rodizioIndex)) {
       ultimoEm = em;
-      ultimoIndex = e.rodizioIndex;
+      ultimoEstado = e;
     }
   }
-  const proximoIndex = (ultimoIndex + 1) % GERENTE_OPCOES.length;
+  const proximoIndex = proximoNoRodizio(ultimoEstado);
   const gerente = GERENTE_OPCOES[proximoIndex];
 
   const contexto = contextoSemEstado(projeto.description);
   await atualizarTask(projeto.id, {
     markdown_description: stringifyWaipeState(
       [`**CSM:** ${gerente.nome}`, contexto].filter(Boolean).join('\n\n'),
-      { ...estadoAtual, rodizioIndex: proximoIndex, rodizioEm: Date.now() }
+      { ...estadoAtual, rodizioIndex: proximoIndex, rodizioGerente: gerente.nome, rodizioEm: Date.now() }
     ),
   });
 

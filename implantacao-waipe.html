@@ -3599,7 +3599,6 @@
   // aparecerem como opção no mesmo formulário de reserva do ISM.
   var CSM_OPCOES = [
     { id: 99916966, nome: "Gian Luca" },
-    { id: 118095183, nome: "Guilherme Camargo" },
     { id: 118095186, nome: "Lucineia Felix" },
     { id: 118095192, nome: "Patricia Carvalho" }
   ];
@@ -4608,7 +4607,7 @@
     }).catch(function(){ showSimToast("Não deu para salvar os dados tributários."); });
   }
 
-  // Rodízio fixo (Gian → Guilherme → Lucineia → Patricia → Gian → ...) +
+  // Rodízio fixo (Gian → Lucineia → Patricia → Gian → ...) +
   // criação automática na Carteira — ver definir-gerente-contas em
   // api/clickup.js. Exige ID Núcleo preenchido (nem vazio, nem o "0" que o
   // Comercial usa como placeholder) ANTES de chamar a API, pra não gerar
@@ -7410,7 +7409,7 @@
       numeroSerie: "1721927294", planoGestor: "94328336", planoUnique: "808532151", planoSimplaz: "153583817"
     }
   };
-  var FIN_CONSULTORES = ["Clayton", "Gian Luca", "Lucineia", "Guilherme", "Patricia", "Adriano"];
+  var FIN_CONSULTORES = ["Clayton", "Gian Luca", "Lucineia", "Patricia", "Adriano"];
   var FIN_TIPOS = ["Venda", "Renovação", "Alteração Plano", "Treinamento Avulso", "Retenção", "Downsell", "Upsell", "Troca de titularidade", "Crossell", "Reativação"];
   var FIN_PRODUTOS = ["Gestor", "Unique", "Simplaz", "Waipe", "Bime", "Bime APP", "Analytics Inteligência de vendas", "Analytics Plano Basico - Modular", "Usuários", "Consulta CPF", "IA Londrisoft", "Classificador Tributário", "Assessoria de Dados", "Projeto de Dados"];
   var FIN_PLANOS = {
