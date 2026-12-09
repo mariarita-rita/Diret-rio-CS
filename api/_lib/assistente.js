@@ -33,10 +33,42 @@ import { urlAutorizacaoGoogle, ErroConfigGoogle } from './google.js';
 import { buscarBase, lerPagina, baseInternaCompleta, ErroConfigGitbook, ErroGitbook } from './gitbook.js';
 import { salvarConversaAssistente, limparConversasAssistenteAntigas, ErroConfigRegistro } from './assistente-registro.js';
 
-// Opus 5.5: o pedido aqui é de julgamento (interpretar a situação, decidir
-// destino) — mesma família/escolha de modelo do restante do painel pode ser
-// ajustada aqui sem mexer em mais nada.
-const MODELO = 'claude-opus-5-5';
+// ── Escolha do modelo por pergunta (custo) ─────────────────────────────────
+// Cada pergunta vai para o modelo mais barato que dá conta dela. O histórico
+// enviado é só texto (sem blocos de thinking), então trocar de modelo entre
+// perguntas da mesma conversa não quebra nada.
+//
+//   simples  -> Haiku 5.5  (primeira mensagem curta: montar perguntas de
+//                           diagnóstico; pedido de artigos)
+//   decisao  -> Sonnet 5.5 (respostas do diagnóstico, definição de destino, ficha)
+//   complexo -> Opus 5.5   (orientação anterior não resolveu, encaminhamento
+//                           travou, conversa longa)
+//
+// ASSISTENTE_MODELO no ambiente força um único modelo para tudo (ex.: para
+// comparar ou voltar atrás sem deploy de código).
+const MODELOS = {
+  simples: { id: 'claude-haiku-5-5', effort: 'medium', fallback: false, preco: { entrada: 0.1, saida: 0.5, cacheLeitura: 0.01 } },
+  decisao: { id: 'claude-sonnet-5-5', effort: 'medium', fallback: true, preco: { entrada: 2, saida: 10, cacheLeitura: 0.1 } },
+  complexo: { id: 'claude-opus-5-5', effort: 'medium', fallback: true, preco: { entrada: 4, saida: 20, cacheLeitura: 0.2 } },
+};
+
+const RE_PEDE_ARTIGO = /\b(artigos?|links?|procur[ae]|busc[ae]|manda(r)? (os|o) artigo|sim,? (pode|quero|por favor)|quero sim|pode sim|pode procurar)\b/i;
+const RE_COMPLEXO = /n[ãa]o (ajudou|resolveu|funcionou|deu certo|adiantou)|continua (dando|com)|travou|sem agenda|n[ãa]o tem agenda|ningu[ée]m (assumiu|pegou|respondeu)|reclama[çc][ãa]o|cancelar o contrato|cancelamento|procon|advogado/i;
+
+function escolherNivel(historico) {
+  const forcado = String(process.env.ASSISTENTE_MODELO || '').trim();
+  if (forcado) {
+    const nivel = Object.keys(MODELOS).find((k) => MODELOS[k].id === forcado);
+    if (nivel) return nivel;
+  }
+  const doUsuario = historico.filter((m) => m.role === 'user');
+  const ultima = doUsuario[doUsuario.length - 1]?.content || '';
+  if (RE_COMPLEXO.test(ultima) || doUsuario.length >= 5) return 'complexo';
+  if (doUsuario.length === 1) return ultima.length <= 400 ? 'simples' : 'decisao';
+  if (ultima.length <= 80 && RE_PEDE_ARTIGO.test(ultima)) return 'simples';
+  return 'decisao';
+}
+
 const ANTHROPIC_VERSION = '2023-06-01';
 const BETA_FALLBACK = 'server-side-fallback-2026-07-01';
 const MAX_TOKENS = 16000;
@@ -269,7 +301,7 @@ class ErroUpstreamAssistente extends Error {
   }
 }
 
-async function chamarClaude(system, mensagens) {
+async function chamarClaude(system, mensagens, modelo) {
   const chave = process.env.ANTHROPIC_API_KEY;
   if (!chave) throw new ErroConfigIaAssistente('ANTHROPIC_API_KEY ausente.');
   const r = await fetch('https://api.anthropic.com/v1/messages', {
@@ -277,18 +309,18 @@ async function chamarClaude(system, mensagens) {
     headers: {
       'x-api-key': chave,
       'anthropic-version': ANTHROPIC_VERSION,
-      'anthropic-beta': BETA_FALLBACK,
+      ...(modelo.fallback ? { 'anthropic-beta': BETA_FALLBACK } : {}),
       'content-type': 'application/json',
     },
     body: JSON.stringify({
-      model: MODELO,
+      model: modelo.id,
       max_tokens: MAX_TOKENS,
-      // Opus 5.5: thinking não desliga; o controle é o effort. "medium" é o
-      // padrão do modelo — explícito aqui pra não mudar por baixo dos panos.
-      output_config: { effort: 'medium' },
-      // Se um classificador de segurança recusar por engano, a própria API
-      // refaz no modelo de fallback dentro da mesma chamada.
-      fallbacks: 'default',
+      // Thinking não desliga nesses modelos; o controle de custo/profundidade é o effort.
+      output_config: { effort: modelo.effort },
+      // Sonnet/Opus: se um classificador recusar por engano, a API refaz no
+      // modelo de fallback na mesma chamada. Haiku 5.5 não tem fallback no
+      // servidor (o parâmetro dá 400): a recusa é tratada em responder().
+      ...(modelo.fallback ? { fallbacks: 'default' } : {}),
       system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
       tools: FERRAMENTAS,
       messages: mensagens,
@@ -301,17 +333,41 @@ async function chamarClaude(system, mensagens) {
   return r.json();
 }
 
-/** Laço de ferramentas: pergunta -> (busca/leitura no GitBook)* -> resposta final. */
-async function responder(historico) {
+function custoUsd(uso, preco) {
+  const u = uso || {};
+  const escrita = (u.cache_creation_input_tokens || 0) * preco.entrada * 1.25;
+  const leitura = (u.cache_read_input_tokens || 0) * preco.cacheLeitura;
+  const entrada = (u.input_tokens || 0) * preco.entrada;
+  const saida = (u.output_tokens || 0) * preco.saida;
+  return (escrita + leitura + entrada + saida) / 1e6;
+}
+
+/**
+ * Pergunta -> (busca/leitura no GitBook)* -> resposta final, no modelo do nível
+ * escolhido. Devolve { texto, modelo, custo } (custo estimado em US$).
+ */
+async function responder(historico, nivel = escolherNivel(historico)) {
+  const modelo = MODELOS[nivel];
   const system = await montarSystem();
   const mensagens = [...historico];
+  let custo = 0;
+  const fim = (texto) => {
+    console.log(`[assistente] modelo=${modelo.id} custo_usd=${custo.toFixed(4)}`);
+    return { texto, modelo: modelo.id, custo };
+  };
 
   for (let volta = 0; volta <= MAX_VOLTAS_FERRAMENTA; volta += 1) {
-    const resp = await chamarClaude(system, mensagens);
+    const resp = await chamarClaude(system, mensagens, modelo);
+    custo += custoUsd(resp?.usage, modelo.preco);
     const conteudo = Array.isArray(resp?.content) ? resp.content : [];
 
     if (resp?.stop_reason === 'refusal') {
-      return 'Não consegui analisar esta mensagem. Reformule a pergunta descrevendo a situação do cliente com outras palavras.';
+      // Haiku não tem fallback no servidor: refaz a pergunta inteira no Sonnet.
+      if (nivel === 'simples') {
+        const outro = await responder(historico, 'decisao');
+        return { ...outro, custo: outro.custo + custo };
+      }
+      return fim('Não consegui analisar esta mensagem. Reformule a pergunta descrevendo a situação do cliente com outras palavras.');
     }
 
     if (resp?.stop_reason === 'tool_use' && volta < MAX_VOLTAS_FERRAMENTA) {
@@ -335,14 +391,17 @@ async function responder(historico) {
       .join('\n')
       .trim();
     if (texto) {
-      if (resp?.stop_reason === 'max_tokens') return `${texto}\n\n_(Resposta cortada por tamanho. Peça para continuar.)_`;
-      return texto;
+      if (resp?.stop_reason === 'max_tokens') return fim(`${texto}\n\n_(Resposta cortada por tamanho. Peça para continuar.)_`);
+      return fim(texto);
     }
-    console.error(`[assistente] resposta_vazia stop_reason=${resp?.stop_reason}`);
+    console.error(`[assistente] resposta_vazia stop_reason=${resp?.stop_reason} modelo=${modelo.id}`);
     break;
   }
-  return 'Não consegui concluir a análise agora. Tente de novo em instantes.';
+  return fim('Não consegui concluir a análise agora. Tente de novo em instantes.');
 }
+
+// Exposto só para testes locais (comparar modelos nos mesmos casos).
+export const _testes = { responder, escolherNivel };
 
 function normalizarHistorico(bruto) {
   if (!Array.isArray(bruto) || !bruto.length) return null;
@@ -422,7 +481,7 @@ export async function tratarAssistente(req, res, acao) {
       }
       const historico = normalizarHistorico(corpo?.mensagens);
       if (!historico) return erro(res, 400, 'mensagens_invalidas', 'Conversa inválida.');
-      const resposta = await responder(historico);
+      const { texto: resposta } = await responder(historico);
       await registrarConversa({
         conversaId: corpo?.conversa_id,
         atendimento: corpo?.atendimento,
