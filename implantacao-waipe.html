@@ -5401,7 +5401,7 @@
       ? '<button type="button" class="btn-reset" data-cancelar-reserva="' + esc(r.id) + '" style="color:var(--danger); flex:0 0 auto;">Cancelar</button>'
       : '';
     var seloSerie = r.serie
-      ? ' <span style="font-size:11px; font-weight:600; color:var(--muted); background:var(--surface-2); border-radius:999px; padding:1px 7px;">🔁 ' + (r.serie.intervaloDias === 14 ? "Quinzenal" : "Semanal") + ' · ' + r.serie.indice + ' de ' + r.serie.total + '</span>'
+      ? ' <span style="font-size:11px; font-weight:600; color:var(--muted); background:var(--surface-2); border-radius:999px; padding:1px 7px;">🔁 ' + (FREQ_ROTULO_BADGE[r.serie.intervaloDias] || "Recorrente") + ' · ' + r.serie.indice + ' de ' + r.serie.total + '</span>'
       : '';
     return '<div class="build-check" style="align-items:flex-start; flex-direction:column;">' +
       '<div style="display:flex; justify-content:space-between; width:100%; align-items:flex-start; gap:8px;">' +
@@ -5462,18 +5462,36 @@
   var REPETICAO_MAX_ENCONTROS = 26;
   var resumoSerieAgenda = null;
 
-  // Datas dos encontros: mesma hora de início/fim, a cada `intervaloDias`,
-  // do primeiro dia até `dataFimStr` (inclusive). Soma em dias de calendário
-  // (setDate), não em milissegundos. Devolve [] se algum dado faltar.
-  function datasDaSerie(dataStr, horaIni, horaFim, intervaloDias, dataFimStr){
-    if (!dataStr || !horaIni || !horaFim || !intervaloDias || !dataFimStr) return [];
+  // Frequência da série (mesmo código gravado em Serie.intervaloDias):
+  // 1 = todo dia, 5 = dias úteis (seg a sex), 7 = semanal, 14 = quinzenal,
+  // 30 = mensal (mesmo dia do mês; em mês mais curto, o último dia).
+  var FREQ_ROTULO_BADGE = { 1: "Diária", 5: "Dias úteis", 7: "Semanal", 14: "Quinzenal", 30: "Mensal" };
+
+  // Datas dos encontros: mesma hora de início/fim, do primeiro dia até
+  // `dataFimStr` (inclusive). Soma em dias/meses de calendário (não em
+  // milissegundos). Devolve [] se algum dado faltar.
+  function datasDaSerie(dataStr, horaIni, horaFim, freq, dataFimStr){
+    if (!dataStr || !horaIni || !horaFim || !freq || !dataFimStr) return [];
+    var p = dataStr.split("-").map(Number), hi = horaIni.split(":").map(Number), hf = horaFim.split(":").map(Number);
     var limite = new Date(dataFimStr + "T23:59:59").getTime();
     var lista = [];
+    var dia = new Date(p[0], p[1] - 1, p[2]); // meia-noite local do 1º encontro
     for (var k = 0; k <= REPETICAO_MAX_ENCONTROS; k++){
-      var ini = new Date(dataStr + "T" + horaIni + ":00");
-      var fim = new Date(dataStr + "T" + horaFim + ":00");
-      ini.setDate(ini.getDate() + k * intervaloDias);
-      fim.setDate(fim.getDate() + k * intervaloDias);
+      if (k > 0){
+        if (freq === 30){
+          // sempre a partir do dia ORIGINAL (31/01 -> 28/02 -> 31/03, não 28/03)
+          var alvo = new Date(p[0], p[1] - 1 + k, 1);
+          var ultimo = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate();
+          dia = new Date(alvo.getFullYear(), alvo.getMonth(), Math.min(p[2], ultimo));
+        } else if (freq === 5){
+          dia = new Date(dia.getFullYear(), dia.getMonth(), dia.getDate() + 1);
+          while (dia.getDay() === 0 || dia.getDay() === 6) dia = new Date(dia.getFullYear(), dia.getMonth(), dia.getDate() + 1);
+        } else {
+          dia = new Date(dia.getFullYear(), dia.getMonth(), dia.getDate() + freq);
+        }
+      }
+      var ini = new Date(dia.getFullYear(), dia.getMonth(), dia.getDate(), hi[0], hi[1]);
+      var fim = new Date(dia.getFullYear(), dia.getMonth(), dia.getDate(), hf[0], hf[1]);
       if (isNaN(ini.getTime()) || ini.getTime() > limite) break;
       lista.push({ inicio: ini.getTime(), fim: fim.getTime() });
     }
@@ -5519,12 +5537,15 @@
       '</div>' +
       '<div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; align-items:center;">' +
         '<span class="sp-k" style="display:flex; align-items:center; margin:0;">Repetição' + infoTip(
-          "Pra combinados fixos (ex: toda terça às 14h). Cada encontro vira uma reserva normal, com horário checado e Meet próprios, e dá pra cancelar ou reagendar um por um. Se algum dia estiver ocupado, esse dia é pulado e avisado no final. Máximo de " + REPETICAO_MAX_ENCONTROS + " encontros por vez."
+          "Pra combinados fixos (ex: toda terça às 14h, ou todo dia 15 do mês). Cada encontro vira uma reserva normal, com horário checado e Meet próprios, e dá pra cancelar ou reagendar um por um. Se algum dia estiver ocupado, esse dia é pulado e avisado no final. Máximo de " + REPETICAO_MAX_ENCONTROS + " encontros por vez."
         ) + '</span>' +
         '<select class="form-input" id="novaReservaRepete" style="width:auto;">' +
           '<option value="0">Não repete</option>' +
+          '<option value="1">Todo dia</option>' +
+          '<option value="5">Todo dia útil (seg a sex)</option>' +
           '<option value="7">Toda semana</option>' +
           '<option value="14">A cada 2 semanas</option>' +
+          '<option value="30">Todo mês (mesmo dia)</option>' +
         '</select>' +
         '<span id="novaReservaRepeteAte" style="display:none; align-items:center; gap:6px;">' +
           '<span style="font-size:12px; color:var(--muted);">até</span>' +
@@ -5684,8 +5705,16 @@
           return;
         }
         serie = datasDaSerie(data, horaIni, horaFim, intervalo, dataFim);
+        if (intervalo === 5){
+          var dow = new Date(data + "T12:00:00").getDay();
+          if (dow === 0 || dow === 6){
+            erroEl.textContent = "Para repetir em dias úteis, escolha um dia útil (seg a sex) como primeiro encontro.";
+            erroEl.style.display = "block";
+            return;
+          }
+        }
         if (serie.length < 2){
-          erroEl.textContent = "A data final precisa ser pelo menos um intervalo depois do primeiro encontro.";
+          erroEl.textContent = "A data final precisa ser depois do primeiro encontro (pelo menos uma repetição).";
           erroEl.style.display = "block";
           return;
         }
@@ -5768,10 +5797,15 @@
         var hFim = new Date(serie[0].fim).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
         var dIni = new Date(serie[0].inicio).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
         var dFim = new Date(serie[serie.length - 1].inicio).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+        var diaMes = Number(new Date(serie[0].inicio).toLocaleDateString("pt-BR", { day: "numeric", timeZone: "America/Sao_Paulo" }));
+        var freqTxt;
+        if (intervalo === 1) freqTxt = "Todos os dias";
+        else if (intervalo === 5) freqTxt = "Todos os dias úteis (segunda a sexta)";
+        else if (intervalo === 14) freqTxt = "A cada 2 semanas, " + (feminino ? "na " : "no ") + diaSemana;
+        else if (intervalo === 30) freqTxt = "Todo mês, no dia " + diaMes + (diaMes > 28 ? " (em meses mais curtos, no último dia do mês)" : "");
+        else freqTxt = (feminino ? "Toda " : "Todo ") + diaSemana;
         return "🔁 Agendamento recorrente: " + titulo + "\n" +
-          (intervalo === 14
-            ? "A cada 2 semanas, " + (feminino ? "na " : "no ") + diaSemana
-            : (feminino ? "Toda " : "Todo ") + diaSemana) + ", das " + hIni + " às " + hFim +
+          freqTxt + ", das " + hIni + " às " + hFim +
           ", de " + dIni + " até " + dFim + " (" + serie.length + " encontros previstos). Responsável: " + nomeResponsavel + ".";
       }
       function fmtDiaComentario(ms){

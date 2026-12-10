@@ -1640,7 +1640,7 @@ export function proximaReservaIdDaDescricaoReserva(description) {
 
 /**
  * Série de repetição (ex: toda terça às 14h) a que a reserva pertence —
- * gravada como `**Serie:** <id>|<indice>|<total>|<intervaloDias>`. Só serve
+ * gravada como `**Serie:** <id>|<indice>|<total>|<frequencia>` (frequencia: 1 diária, 5 dias úteis, 7 semanal, 14 quinzenal, 30 mensal). Só serve
  * pra exibir "🔁 3 de 7" na Agenda; cada reserva da série é independente
  * (horário, Meet e cancelamento próprios). Devolve null se não for de série.
  */
