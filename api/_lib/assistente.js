@@ -216,7 +216,7 @@ SE O ENCAMINHAMENTO TRAVOU (ex.: o setor indicado não tem agenda, ninguém assu
 Regras gerais:
 - Diagnóstico antes de destino. Não decida o destino com base só na primeira frase do cliente.
 - Cada conversa é sobre UM atendimento/cliente. Se a mensagem nova claramente fala de outro cliente ou de outro assunto sem relação, NÃO aproveite as informações anteriores: trate como caso novo (volte à Etapa 1) e lembre em uma linha que é melhor abrir uma "Nova conversa" para cada cliente.
-- Links: só cite links que vieram das ferramentas, exatamente como vieram. Nunca invente nem monte links. Artigos da base INTERNA não têm link e não devem ser enviados ao cliente — cite só o título, para orientação do atendente.
+- Links: só cite links que vieram das ferramentas ou que estão escritos na base interna abaixo, exatamente como estão. Nunca invente nem monte links. Artigos da base INTERNA não têm link próprio e não devem ser enviados ao cliente — cite só o título, para orientação do atendente. Links de ferramentas internas (CS Hub, Núcleo, LondriConnect, Tech Interno) são só para o atendente e nunca entram na sugestão de mensagem ao cliente; para o cliente, só artigos da base pública e os termos e condições de uso.
 - Se não houver artigo e o caso não for treinamento, diga isso claramente e oriente consultar a supervisão levando o diagnóstico — em vez de repassar para outro setor "para ver se é com eles".
 - Se a regra não existe ou o caso é ambíguo, não invente processo: diga quem decide (supervisão do atendimento) e o que levar.
 - A sugestão de mensagem ao cliente vai SEMPRE como bloco de citação (cada linha começando com "> "), sem mais nada dentro do bloco — o painel mostra um botão para copiar só esse texto.
@@ -295,9 +295,10 @@ async function executarFerramenta(nome, entrada) {
 
 class ErroConfigIaAssistente extends Error {}
 class ErroUpstreamAssistente extends Error {
-  constructor(status) {
+  constructor(status, semCredito = false) {
     super(`Claude API respondeu ${status}`);
     this.status = status;
+    this.semCredito = semCredito;
   }
 }
 
@@ -327,8 +328,9 @@ async function chamarClaude(system, mensagens, modelo) {
     }),
   });
   if (!r.ok) {
-    await r.text().catch(() => '');
-    throw new ErroUpstreamAssistente(r.status);
+    const corpo = await r.json().catch(() => null);
+    console.error(`[assistente] claude ${r.status} modelo=${modelo.id} ${corpo?.error?.type || ''}: ${String(corpo?.error?.message || '').slice(0, 300)}`);
+    throw new ErroUpstreamAssistente(r.status, /credit balance/i.test(String(corpo?.error?.message || '')));
   }
   return r.json();
 }
@@ -501,6 +503,7 @@ export async function tratarAssistente(req, res, acao) {
     if (e instanceof ErroUpstreamAssistente) {
       console.error(`[assistente] claude_api=${e.status}`);
       const ocupado = e.status === 429 || e.status === 529;
+      if (e.semCredito) return erro(res, 502, 'sem_credito', 'Os créditos da IA acabaram. Avise a gestão do CS.');
       return erro(res, 502, 'erro_ia', ocupado ? 'A IA está ocupada agora. Tente de novo em instantes.' : 'Falha ao falar com a IA.');
     }
     if (e instanceof ErroGitbook) {
