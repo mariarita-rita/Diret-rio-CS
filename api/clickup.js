@@ -204,6 +204,7 @@ import {
   refletirEscrita,
   resolucaoDaDescricaoAtividade,
   responsavelDaDescricaoReserva,
+  serieDaDescricaoReserva,
   soDigitos,
   statusDaDescricaoAtividade,
   statusDaDescricaoReserva,
@@ -3568,7 +3569,7 @@ function sanearListaEmails(lista) {
  * preservar um campo ao reescrever a description inteira (foi assim que
  * convidados quase se perdeu num reescrita anterior de atualizar-reserva).
  */
-export function linhasDescricaoReserva({ projetoId, linkReuniao, convidados, status, reagendadoPor, proximaReservaId, responsavelId, googleEventId }) {
+export function linhasDescricaoReserva({ projetoId, linkReuniao, convidados, status, reagendadoPor, proximaReservaId, responsavelId, googleEventId, serie }) {
   return [
     projetoId ? `**Projeto:** ${projetoId}` : null,
     // Ver responsavelIdDaReserva: gravado sempre, não só como fallback —
@@ -3585,6 +3586,9 @@ export function linhasDescricaoReserva({ projetoId, linkReuniao, convidados, sta
     // evento do Google e ler o anexo da anotacao do Gemini.
     googleEventId ? `**GoogleEventId:** ${googleEventId}` : null,
     proximaReservaId ? `**ProximaReservaId:** ${proximaReservaId}` : null,
+    // Série de repetição (ver serieDaDescricaoReserva) — preservada em TODA
+    // reescrita da description, senão a marca se perderia ao colar um link.
+    serie ? `**Serie:** ${serie.id}|${serie.indice}|${serie.total}|${serie.intervaloDias}` : null,
   ].filter(Boolean).join('\n\n');
 }
 
@@ -3642,6 +3646,7 @@ function reservaParaFora(t) {
     status: statusDaDescricaoReserva(t.description),
     reagendadoPor: reagendadoPorDaDescricaoReserva(t.description) || null,
     proximaReservaId: proximaReservaIdDaDescricaoReserva(t.description) || null,
+    serie: serieDaDescricaoReserva(t.description),
   };
 }
 
@@ -3858,6 +3863,17 @@ async function criarReservaAcao(req, res, sessao) {
 
   const convidados = sanearListaEmails(corpo.convidados);
   const observacao = textoLivre(corpo.observacao, 500);
+  // Marca de série (opcional): cada encontro de uma repetição chega aqui como
+  // uma criação normal, só carregando "qual da série é" pra Agenda exibir.
+  let serie = null;
+  const sIn = corpo.serie;
+  if (sIn && typeof sIn === 'object') {
+    const indice = Number(sIn.indice), total = Number(sIn.total), intervaloDias = Number(sIn.intervaloDias);
+    if (/^[A-Za-z0-9]{4,20}$/.test(String(sIn.id || '')) && Number.isInteger(indice) && Number.isInteger(total) && Number.isInteger(intervaloDias)
+        && indice >= 1 && total >= 2 && total <= 99 && indice <= total && intervaloDias >= 1 && intervaloDias <= 99) {
+      serie = { id: String(sIn.id), indice, total, intervaloDias };
+    }
+  }
 
   const resultado = await criarReservaComGoogle({ titulo, ismId, inicio, fim, convidados, projetoId, observacao });
   if (resultado.erro) {
@@ -3873,7 +3889,7 @@ async function criarReservaAcao(req, res, sessao) {
     due_date: fim,
     due_date_time: true,
     assignees: [ismId],
-    markdown_description: linhasDescricaoReserva({ projetoId, linkReuniao, convidados, responsavelId: ismId, googleEventId: resultado.googleEventId }),
+    markdown_description: linhasDescricaoReserva({ projetoId, linkReuniao, convidados, responsavelId: ismId, googleEventId: resultado.googleEventId, serie }),
   });
   await autoDefinirFaseAgendado(projetoId);
   return res.status(200).json({ ok: true, id: nova.id, linkReuniao, convidados });
@@ -3921,6 +3937,7 @@ async function atualizarReservaAcao(req, res, sessao) {
       projetoId, linkReuniao, convidados, status, reagendadoPor, proximaReservaId,
       responsavelId: responsavelIdDaReserva(tarefa),
       googleEventId: googleEventIdDaDescricaoReserva(tarefa.description),
+      serie: serieDaDescricaoReserva(tarefa.description),
     }),
   });
   return res.status(200).json({ ok: true });
@@ -3960,6 +3977,7 @@ async function marcarComparecimentoReservaAcao(req, res, sessao) {
       status,
       responsavelId: responsavelIdDaReserva(tarefa),
       googleEventId: googleEventIdDaDescricaoReserva(tarefa.description),
+      serie: serieDaDescricaoReserva(tarefa.description),
     }),
   });
   return res.status(200).json({ ok: true, status });
@@ -4030,7 +4048,7 @@ async function reagendarReservaAcao(req, res, sessao) {
     due_date: novoFim,
     due_date_time: true,
     assignees: [ismId],
-    markdown_description: linhasDescricaoReserva({ projetoId, linkReuniao: resultado.linkReuniao, convidados, responsavelId: ismId, googleEventId: resultado.googleEventId }),
+    markdown_description: linhasDescricaoReserva({ projetoId, linkReuniao: resultado.linkReuniao, convidados, responsavelId: ismId, googleEventId: resultado.googleEventId, serie: serieDaDescricaoReserva(tarefa.description) }),
   });
 
   await atualizarTask(corpo.id, {
@@ -4043,6 +4061,7 @@ async function reagendarReservaAcao(req, res, sessao) {
       responsavelId: ismId,
       proximaReservaId: nova.id,
       googleEventId: googleEventIdDaDescricaoReserva(tarefa.description),
+      serie: serieDaDescricaoReserva(tarefa.description),
     }),
   });
 

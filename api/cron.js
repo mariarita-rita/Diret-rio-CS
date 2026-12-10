@@ -14,7 +14,7 @@ import { aplicarCors, erro } from './_lib/http.js';
 import {
   listarImplantacoes, parseWaipeState, stringifyWaipeState, atualizarTask,
   listarReservas, listarTokensGoogle, projetoDaDescricaoReserva,
-  googleEventIdDaDescricaoReserva, responsavelDaDescricaoReserva,
+  googleEventIdDaDescricaoReserva, responsavelDaDescricaoReserva, serieDaDescricaoReserva,
   transcricaoAnalisadaDaDescricaoReserva, ISM_OPCOES,
   linkDaDescricaoReserva, convidadosDaDescricaoReserva, statusDaDescricaoReserva,
   reagendadoPorDaDescricaoReserva, proximaReservaIdDaDescricaoReserva,
@@ -222,6 +222,7 @@ async function jobAnaliseReunioes(res) {
         proximaReservaId: proximaReservaIdDaDescricaoReserva(reserva.description),
         responsavelId: ismId,
         googleEventId,
+        serie: serieDaDescricaoReserva(reserva.description),
       });
       await atualizarTask(reserva.id, {
         markdown_description: `${descricaoAtualizada}\n\n**TranscricaoAnalisada:** true`,

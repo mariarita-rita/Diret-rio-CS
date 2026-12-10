@@ -1639,6 +1639,18 @@ export function proximaReservaIdDaDescricaoReserva(description) {
 }
 
 /**
+ * Série de repetição (ex: toda terça às 14h) a que a reserva pertence —
+ * gravada como `**Serie:** <id>|<indice>|<total>|<intervaloDias>`. Só serve
+ * pra exibir "🔁 3 de 7" na Agenda; cada reserva da série é independente
+ * (horário, Meet e cancelamento próprios). Devolve null se não for de série.
+ */
+export function serieDaDescricaoReserva(description) {
+  const m = /\*{0,2}Serie:\*{0,2}\s*([A-Za-z0-9]{4,20})\|(\d{1,3})\|(\d{1,3})\|(\d{1,3})/.exec(String(description || ''));
+  if (!m) return null;
+  return { id: m[1], indice: Number(m[2]), total: Number(m[3]), intervaloDias: Number(m[4]) };
+}
+
+/**
  * Id (ISM ou CSM) responsavel pela reserva, gravado no CONTEUDO da task —
  * fallback pro `assignees` nativo do ClickUp, que e descartado em silencio
  * na criacao quando a pessoa nao tem acesso de guest configurado NESSA

@@ -5400,9 +5400,12 @@
     var cancelarBtn = status === "agendado"
       ? '<button type="button" class="btn-reset" data-cancelar-reserva="' + esc(r.id) + '" style="color:var(--danger); flex:0 0 auto;">Cancelar</button>'
       : '';
+    var seloSerie = r.serie
+      ? ' <span style="font-size:11px; font-weight:600; color:var(--muted); background:var(--surface-2); border-radius:999px; padding:1px 7px;">🔁 ' + (r.serie.intervaloDias === 14 ? "Quinzenal" : "Semanal") + ' · ' + r.serie.indice + ' de ' + r.serie.total + '</span>'
+      : '';
     return '<div class="build-check" style="align-items:flex-start; flex-direction:column;">' +
       '<div style="display:flex; justify-content:space-between; width:100%; align-items:flex-start; gap:8px;">' +
-        '<span><b>' + esc(r.titulo) + '</b> — ' + esc(r.ismNome || "—") + '<br><span style="font-size:11px; color:var(--muted)">' + fmtDataHoraSim(r.inicio) + ' até ' + fmtDataHoraSim(r.fim) + '</span></span>' +
+        '<span><b>' + esc(r.titulo) + '</b>' + seloSerie + ' — ' + esc(r.ismNome || "—") + '<br><span style="font-size:11px; color:var(--muted)">' + fmtDataHoraSim(r.inicio) + ' até ' + fmtDataHoraSim(r.fim) + '</span></span>' +
         cancelarBtn +
       '</div>' +
       linkHtml +
@@ -5452,6 +5455,35 @@
     return callout + reconectar;
   }
 
+  // ---- Repetição de reservas (pedido da Erica, 2026-12-10) ----
+  // Cada ocorrência é uma chamada normal de criar-reserva, uma de cada vez:
+  // reaproveita toda a checagem de conflito/Google/Meet, mostra progresso e
+  // não depende de uma requisição longa no servidor.
+  var REPETICAO_MAX_ENCONTROS = 26;
+  var resumoSerieAgenda = null;
+
+  // Datas dos encontros: mesma hora de início/fim, a cada `intervaloDias`,
+  // do primeiro dia até `dataFimStr` (inclusive). Soma em dias de calendário
+  // (setDate), não em milissegundos. Devolve [] se algum dado faltar.
+  function datasDaSerie(dataStr, horaIni, horaFim, intervaloDias, dataFimStr){
+    if (!dataStr || !horaIni || !horaFim || !intervaloDias || !dataFimStr) return [];
+    var limite = new Date(dataFimStr + "T23:59:59").getTime();
+    var lista = [];
+    for (var k = 0; k <= REPETICAO_MAX_ENCONTROS; k++){
+      var ini = new Date(dataStr + "T" + horaIni + ":00");
+      var fim = new Date(dataStr + "T" + horaFim + ":00");
+      ini.setDate(ini.getDate() + k * intervaloDias);
+      fim.setDate(fim.getDate() + k * intervaloDias);
+      if (isNaN(ini.getTime()) || ini.getTime() > limite) break;
+      lista.push({ inicio: ini.getTime(), fim: fim.getTime() });
+    }
+    return lista;
+  }
+
+  function fmtDiaSerie(ms){
+    return new Date(ms).toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" });
+  }
+
   function formNovaReservaHtml(statusGoogle){
     var emailCliente = (dadosProjeto && dadosProjeto.projeto && dadosProjeto.projeto.email) || "";
     // Só pré-seleciona um ISM quando o projeto tem EXATAMENTE um responsável
@@ -5485,6 +5517,21 @@
         '<input type="time" class="form-input" id="novaReservaHoraFim" style="width:auto;">' +
         '<button type="button" class="btn-flow-secondary" id="btnReservarHorario" style="width:auto;">Registrar reserva</button>' +
       '</div>' +
+      '<div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; align-items:center;">' +
+        '<span class="sp-k" style="display:flex; align-items:center; margin:0;">Repetição' + infoTip(
+          "Pra combinados fixos (ex: toda terça às 14h). Cada encontro vira uma reserva normal, com horário checado e Meet próprios, e dá pra cancelar ou reagendar um por um. Se algum dia estiver ocupado, esse dia é pulado e avisado no final. Máximo de " + REPETICAO_MAX_ENCONTROS + " encontros por vez."
+        ) + '</span>' +
+        '<select class="form-input" id="novaReservaRepete" style="width:auto;">' +
+          '<option value="0">Não repete</option>' +
+          '<option value="7">Toda semana</option>' +
+          '<option value="14">A cada 2 semanas</option>' +
+        '</select>' +
+        '<span id="novaReservaRepeteAte" style="display:none; align-items:center; gap:6px;">' +
+          '<span style="font-size:12px; color:var(--muted);">até</span>' +
+          '<input type="date" class="form-input" id="novaReservaRepeteFim" style="width:auto;">' +
+        '</span>' +
+      '</div>' +
+      '<div id="novaReservaRepetePrevia" style="display:none; font-size:12px; color:var(--muted); margin-top:6px;"></div>' +
       '<div style="margin-top:8px;">' +
         '<div class="sp-k" style="display:flex; align-items:center;">Convidados' + infoTip(
           (emailCliente ? "Já veio com o e-mail cadastrado do cliente — edite ou adicione mais separando por vírgula." : "Adicione os e-mails de quem vai participar, separados por vírgula.") +
@@ -5626,28 +5673,195 @@
       var convidadosRaw = container.querySelector("#novaReservaConvidados").value.trim();
       var convidados = convidadosRaw ? convidadosRaw.split(",").map(function(s){ return s.trim(); }).filter(Boolean) : [];
       var observacao = container.querySelector("#novaReservaObservacao").value.trim();
+
+      var intervalo = parseInt(container.querySelector("#novaReservaRepete").value, 10) || 0;
+      var serie = [{ inicio: inicio, fim: fim }];
+      if (intervalo){
+        var dataFim = container.querySelector("#novaReservaRepeteFim").value;
+        if (!dataFim){
+          erroEl.textContent = "Escolha até que dia a repetição vai.";
+          erroEl.style.display = "block";
+          return;
+        }
+        serie = datasDaSerie(data, horaIni, horaFim, intervalo, dataFim);
+        if (serie.length < 2){
+          erroEl.textContent = "A data final precisa ser pelo menos um intervalo depois do primeiro encontro.";
+          erroEl.style.display = "block";
+          return;
+        }
+        if (serie.length > REPETICAO_MAX_ENCONTROS){
+          erroEl.textContent = "No máximo " + REPETICAO_MAX_ENCONTROS + " encontros por vez — escolha uma data final mais próxima (dá pra repetir de novo depois).";
+          erroEl.style.display = "block";
+          return;
+        }
+        if (!window.confirm("Criar " + serie.length + " reservas, de " + fmtDiaSerie(serie[0].inicio) + " até " + fmtDiaSerie(serie[serie.length - 1].inicio) + "?")) return;
+      }
+
+      var serieId = Math.random().toString(36).slice(2, 10);
+      function dadosReserva(ocorrencia, indice){
+        var d = { projetoId: projetoId, titulo: titulo, ismId: ismId, inicio: ocorrencia.inicio, fim: ocorrencia.fim, convidados: convidados, observacao: observacao };
+        if (serie.length > 1) d.serie = { id: serieId, indice: indice + 1, total: serie.length, intervaloDias: intervalo };
+        return d;
+      }
+      function mensagemConflito(e){
+        if (e && e.code === "conflito_horario" && e.conflito){
+          return "Conflito: \"" + e.conflito.titulo + "\" já reservado nesse horário (" + fmtDataHoraSim(e.conflito.inicio) + " até " + fmtDataHoraSim(e.conflito.fim) + ").";
+        }
+        if (e && e.code === "conflito_horario_google"){
+          return "Conflito na agenda REAL do Google desse ISM (fora do que já era rastreado aqui) — escolha outro horário.";
+        }
+        return mensagemErro(e);
+      }
       btnReservar.disabled = true;
-      apiPost("criar-reserva", { projetoId: projetoId, titulo: titulo, ismId: ismId, inicio: inicio, fim: fim, convidados: convidados, observacao: observacao })
-        .then(function(resp){
-          if (resp && resp.linkReuniao){
-            var msg = "Reservado! Meet criado automático: " + resp.linkReuniao;
-            if (resp.convidados && resp.convidados.length) msg += " — convite enviado pra " + resp.convidados.length + " convidado(s).";
-            showSimToast(msg);
-          }
+
+      // Reserva única: comportamento de sempre.
+      if (serie.length === 1){
+        apiPost("criar-reserva", dadosReserva(serie[0], 0))
+          .then(function(resp){
+            if (resp && resp.linkReuniao){
+              var msg = "Reservado! Meet criado automático: " + resp.linkReuniao;
+              if (resp.convidados && resp.convidados.length) msg += " — convite enviado pra " + resp.convidados.length + " convidado(s).";
+              showSimToast(msg);
+            }
+            renderAgenda(projetoId, container);
+          })
+          .catch(function(e){
+            erroEl.textContent = mensagemConflito(e);
+            erroEl.style.display = "block";
+          })
+          .finally(function(){ btnReservar.disabled = false; });
+        return;
+      }
+
+      // Série: uma por vez. Falha no PRIMEIRO encontro aborta tudo (horário
+      // ruim/erro geral, nada foi criado). Conflito nos seguintes só pula
+      // aquele dia; qualquer outro erro no meio da série para ali, e o que já
+      // foi criado fica (aparece na lista, dá pra cancelar um por um).
+      var progresso = container.querySelector("#novaReservaRepetePrevia");
+      var criados = 0, pulados = [], interrompidoEm = null, erroInterrupcao = "";
+      function passo(i){
+        if (i >= serie.length) return Promise.resolve();
+        progresso.style.display = "block";
+        progresso.textContent = "Criando reservas… " + (i + 1) + " de " + serie.length;
+        return apiPost("criar-reserva", dadosReserva(serie[i], i))
+          .then(function(){ criados++; })
+          .catch(function(e){
+            var conflito = e && (e.code === "conflito_horario" || e.code === "conflito_horario_google");
+            if (i === 0) throw e;
+            if (conflito){ pulados.push(serie[i].inicio); return; }
+            interrompidoEm = i;
+            erroInterrupcao = mensagemErro(e);
+            throw { _interrompido: true };
+          })
+          .then(function(){ return passo(i + 1); });
+      }
+      var nomeResponsavel = (container.querySelector("#novaReservaIsm").selectedOptions[0] || {}).textContent || "";
+      function postarResumoNoProjeto(texto){
+        apiPost("comentar-implantacao", { taskId: projetoId, texto: texto })
+          .then(function(){ renderComentarios(projetoId, document.getElementById("comentariosProjetoWrap"), "Comentários do projeto"); })
+          .catch(function(){ showSimToast("As reservas foram criadas, mas não deu para postar o resumo nos comentários."); });
+      }
+      function cabecalhoComentario(){
+        var diaSemana = new Date(serie[0].inicio).toLocaleDateString("pt-BR", { weekday: "long", timeZone: "America/Sao_Paulo" });
+        var feminino = !/^(s[áa]bado|domingo)/i.test(diaSemana);
+        var hIni = new Date(serie[0].inicio).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+        var hFim = new Date(serie[0].fim).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+        var dIni = new Date(serie[0].inicio).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+        var dFim = new Date(serie[serie.length - 1].inicio).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+        return "🔁 Agendamento recorrente: " + titulo + "\n" +
+          (intervalo === 14
+            ? "A cada 2 semanas, " + (feminino ? "na " : "no ") + diaSemana
+            : (feminino ? "Toda " : "Todo ") + diaSemana) + ", das " + hIni + " às " + hFim +
+          ", de " + dIni + " até " + dFim + " (" + serie.length + " encontros previstos). Responsável: " + nomeResponsavel + ".";
+      }
+      function fmtDiaComentario(ms){
+        return new Date(ms).toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", timeZone: "America/Sao_Paulo" });
+      }
+      passo(0)
+        .then(function(){
+          var partes = ["✅ " + criados + " de " + serie.length + " reservas criadas."];
+          if (pulados.length) partes.push("Dias pulados por conflito de horário: " + pulados.map(fmtDiaSerie).join(", ") + ".");
+          resumoSerieAgenda = partes.join(" ");
+          var comentario = cabecalhoComentario() + "\n✅ Reservas criadas: " + criados + " de " + serie.length + ".";
+          if (pulados.length) comentario += "\n⚠️ Não criado por conflito na agenda: " + pulados.map(fmtDiaComentario).join("; ") + ".";
+          comentario += "\nCada encontro é uma reserva independente — para cancelar ou reagendar um deles, use a aba Agenda do projeto.";
+          postarResumoNoProjeto(comentario);
           renderAgenda(projetoId, container);
         })
         .catch(function(e){
-          if (e && e.code === "conflito_horario" && e.conflito){
-            erroEl.textContent = "Conflito: \"" + e.conflito.titulo + "\" já reservado nesse horário (" + fmtDataHoraSim(e.conflito.inicio) + " até " + fmtDataHoraSim(e.conflito.fim) + ").";
-          } else if (e && e.code === "conflito_horario_google"){
-            erroEl.textContent = "Conflito na agenda REAL do Google desse ISM (fora do que já era rastreado aqui) — escolha outro horário.";
-          } else {
-            erroEl.textContent = mensagemErro(e);
+          if (e && e._interrompido){
+            var partes = ["⚠️ A repetição parou no encontro " + (interrompidoEm + 1) + " de " + serie.length + " (" + erroInterrupcao + ")."];
+            partes.push(criados + " reserva(s) já criada(s) continuam na lista.");
+            if (pulados.length) partes.push("Dias pulados por conflito: " + pulados.map(fmtDiaSerie).join(", ") + ".");
+            partes.push("Os encontros de " + fmtDiaSerie(serie[interrompidoEm].inicio) + " em diante NÃO foram criados.");
+            resumoSerieAgenda = partes.join(" ");
+            var comentario = cabecalhoComentario() + "\n⚠️ A criação parou no encontro " + (interrompidoEm + 1) + " de " + serie.length + " (" + erroInterrupcao + "). Reservas criadas: " + criados + ".";
+            if (pulados.length) comentario += "\n⚠️ Não criado por conflito na agenda: " + pulados.map(fmtDiaComentario).join("; ") + ".";
+            comentario += "\n❌ Não criados (de " + fmtDiaComentario(serie[interrompidoEm].inicio) + " em diante): é preciso agendar de novo a partir dessa data.";
+            postarResumoNoProjeto(comentario);
+            renderAgenda(projetoId, container);
+            return;
           }
+          progresso.style.display = "none";
+          erroEl.textContent = mensagemConflito(e);
           erroEl.style.display = "block";
-        })
-        .finally(function(){ btnReservar.disabled = false; });
+          btnReservar.disabled = false;
+        });
     });
+
+    // Repetição: mostra/esconde "até" e a prévia dos dias.
+    var selRepete = container.querySelector("#novaReservaRepete");
+    if (selRepete){
+      var atualizarPrevia = function(){
+        var intervalo = parseInt(selRepete.value, 10) || 0;
+        var boxAte = container.querySelector("#novaReservaRepeteAte");
+        var previa = container.querySelector("#novaReservaRepetePrevia");
+        boxAte.style.display = intervalo ? "inline-flex" : "none";
+        if (!intervalo){ previa.style.display = "none"; return; }
+        var lista = datasDaSerie(
+          container.querySelector("#novaReservaData").value,
+          container.querySelector("#novaReservaHoraIni").value,
+          container.querySelector("#novaReservaHoraFim").value,
+          intervalo,
+          container.querySelector("#novaReservaRepeteFim").value
+        );
+        if (!lista.length){
+          previa.textContent = "Escolha data, horários e até quando repetir pra ver os encontros.";
+        } else if (lista.length > REPETICAO_MAX_ENCONTROS){
+          previa.textContent = "Mais de " + REPETICAO_MAX_ENCONTROS + " encontros — escolha uma data final mais próxima.";
+        } else {
+          previa.textContent = lista.length + " encontro(s): " + fmtDiaSerie(lista[0].inicio) +
+            (lista.length > 1 ? " até " + fmtDiaSerie(lista[lista.length - 1].inicio) : "") + ".";
+        }
+        previa.style.display = "block";
+      };
+      ["#novaReservaRepete", "#novaReservaRepeteFim", "#novaReservaData", "#novaReservaHoraIni", "#novaReservaHoraFim"].forEach(function(sel){
+        var el = container.querySelector(sel);
+        if (el){ el.addEventListener("change", atualizarPrevia); el.addEventListener("input", atualizarPrevia); }
+      });
+    }
+  }
+
+  // Lista da Agenda: os 3 próximos pendentes sempre à vista; o resto dos
+  // pendentes e o histórico (compareceu/não compareceu/reagendado) ficam
+  // recolhidos — com uma série de 26 encontros a lista não toma a tela toda.
+  var AGENDA_PROXIMOS_VISIVEIS = 3;
+  function listaReservasHtml(reservas){
+    if (!reservas.length) return '<div class="sub" style="margin-top:8px;">Nenhum horário registrado ainda.</div>';
+    var pendentes = reservas.filter(function(r){ return (r.status || "agendado") === "agendado"; });
+    var historico = reservas.filter(function(r){ return (r.status || "agendado") !== "agendado"; });
+    var visiveis = pendentes.slice(0, AGENDA_PROXIMOS_VISIVEIS);
+    var resto = pendentes.slice(AGENDA_PROXIMOS_VISIVEIS);
+    var html = visiveis.length ? visiveis.map(function(r){ return reservaHtml(r, reservas); }).join("") : '<div class="sub" style="margin-top:8px;">Nenhum compromisso pendente.</div>';
+    if (resto.length){
+      html += '<details style="margin-top:8px;"><summary style="cursor:pointer; font-size:12px; color:var(--muted);">Ver mais ' + resto.length + ' compromisso(s) pendente(s)</summary>' +
+        resto.map(function(r){ return reservaHtml(r, reservas); }).join("") + '</details>';
+    }
+    if (historico.length){
+      html += '<details style="margin-top:8px;"><summary style="cursor:pointer; font-size:12px; color:var(--muted);">Histórico (' + historico.length + ')</summary>' +
+        historico.map(function(r){ return reservaHtml(r, reservas); }).join("") + '</details>';
+    }
+    return html;
   }
 
   function renderAgenda(projetoId, container){
@@ -5660,10 +5874,13 @@
       var resp = resultados[0], statusGoogle = resultados[1].status || {};
       var reservas = (resp.reservas || []).filter(function(r){ return r.projetoId === projetoId; })
         .sort(function(a, b){ return (a.inicio || 0) - (b.inicio || 0); });
+      var resumoSerie = resumoSerieAgenda;
+      resumoSerieAgenda = null;
       container.innerHTML = '<div class="card"><h2>📅 Agenda</h2>' +
+        (resumoSerie ? '<div class="callout" style="margin:8px 0 10px;"><div class="dot"></div><div>' + esc(resumoSerie) + '</div></div>' : '') +
         '<div class="sub">Registro dos horários combinados com o ISM para este projeto.</div>' +
         '<div class="sp-k" style="margin-top:12px">Próximos compromissos</div>' +
-        (reservas.length ? reservas.map(function(r){ return reservaHtml(r, reservas); }).join("") : '<div class="sub" style="margin-top:8px;">Nenhum horário registrado ainda.</div>') +
+        listaReservasHtml(reservas) +
         formNovaReservaHtml(statusGoogle) +
       '</div>';
       wireAgenda(projetoId, container);
