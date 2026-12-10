@@ -3,8 +3,8 @@ EXTENSÃO "ASSISTENTE DE ATENDIMENTO" (Chrome e Edge)
 O que faz: abre um painel lateral no navegador com o assistente de triagem.
 Você descreve a situação do cliente e ele:
   - faz as perguntas de diagnóstico que faltam;
-  - indica o destino certo (artigo, orientação rápida, supervisão, análise,
-    treinamento, implantação, comercial/financeiro);
+  - indica o destino certo (artigo, orientação rápida, squad, análise,
+    gerente de contas, implantação, comercial, financeiro);
   - busca artigos na base de conhecimento (docs.londrisoft.com.br) e na base
     interna de processos;
   - monta a ficha de repasse quando o caso precisa ir para outro setor.
