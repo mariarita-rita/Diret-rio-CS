@@ -67,6 +67,18 @@ export async function razaoSocialPorCnpj(cnpj) {
   return melhor ? String(melhor.razao || '').trim() || null : null;
 }
 
+/**
+ * Razão social e aplicativos de um CNPJ, para o formulário público mostrar
+ * a empresa e os serviços que ela tem. CPF -> null (pessoa física).
+ */
+export async function cadastroParaFormulario(cnpj) {
+  if (!/^\d{14}$/.test(cnpj)) return null;
+  const linhas = await consultar('clientes', `cnpj_cpf=eq.${cnpj}&select=razao,status,aplicativos&limit=5`);
+  const melhor = escolherCliente(linhas);
+  const razao = melhor ? String(melhor.razao || '').trim() : '';
+  return razao ? { razao, aplicativos: melhor.aplicativos || [] } : null;
+}
+
 /** Mais de um cadastro para o mesmo documento: prefere o "Ativo". */
 function escolherCliente(linhas) {
   if (!linhas.length) return null;

@@ -144,7 +144,7 @@ Calculadas no envio do formulário, com a data do pedido (horário de Brasília)
 
 ### Segurança da chave do LondriConnect
 
-`SUPABASE_LONDRICONNECT_KEY` é a chave `anon` do Supabase, mas lê a base inteira (clientes, financeiro, contratos). Ela fica **só no servidor**. O formulário público devolve no máximo a razão social para confirmação e nunca devolve contato ou valor. Vale revisar a RLS do Supabase.
+`SUPABASE_LONDRICONNECT_KEY` é a chave `anon` do Supabase, mas lê a base inteira (clientes, financeiro, contratos). Ela fica **só no servidor**. O formulário público devolve no máximo a razão social e os nomes dos aplicativos do CNPJ, e nunca devolve contato ou valor. Vale revisar a RLS do Supabase.
 
 ### Painel de Cancelamentos (`cancelamentos.html`)
 
@@ -169,9 +169,9 @@ O formulário é público e fica no CS Hub, no mesmo modelo de `formulario-tribu
 6. Você é o responsável, sócio ou dono da empresa?
    - Sim, sou o responsável
    - Não, mas o responsável me pediu para fazer esta solicitação
-7. Quais serviços deseja cancelar? (múltipla escolha): Todos · Gestor · Unique · Simplaz · Analytics · Bime · Waipe · Outro (texto)
+7. Quais serviços deseja cancelar? (múltipla escolha). Com o CNPJ achado no LondriConnect, as opções são **os aplicativos do cadastro da empresa** (ex.: "Gestor — Plano Básico Nuvem", "Simplaz Bronze", "IA Bime"), sem catálogo aberto. Sem cadastro (CPF, CNPJ não achado), vale o catálogo Gestor · Unique · Simplaz · Analytics · Bime · Waipe. "Todos" e "Outro" (texto) aparecem sempre. O nome exato vai para a descrição; o campo Serviços do ClickUp recebe a família (Gestor, Unique, Simplaz, Analytics, Bime, Waipe ou Outro). Códigos internos sem nome conhecido (DEPLOY, ESPEC, EXGESTOR, CL_CTD_P2) não aparecem ao cliente. Mapa em `servicosDoCliente` (`api/_lib/cancelamento.js`).
 8. Você possui outro CNPJ conosco? Não · Sim
-   - Se sim: "E esse outro CNPJ vai continuar ativo ou também deve ser cancelado?" Será mantido ativo · Também será cancelado. Campo opcional com o(s) CNPJ(s).
+   - Se sim: **o outro CNPJ é obrigatório** (aceita mais de um, separados por vírgula; validado no navegador e no servidor) e "Esse outro CNPJ vai continuar ativo ou também deve ser cancelado?" Será mantido ativo · Também será cancelado.
 
 **Etapa 2: Motivo**
 
@@ -201,7 +201,7 @@ O formulário é público e fica no CS Hub, no mesmo modelo de `formulario-tribu
 
 **Ao enviar:** cria a tarefa em "pedido de cancelamento" (prioridade alta) com Origem = Formulário do cliente, enriquecida pelo servidor (LondriConnect + Carteira) e com o gerente de contas como responsável. Se já existir caso aberto para o CNPJ (ex.: "cliente em risco" ou reenvio), atualiza esse card, muda para "pedido de cancelamento" e registra o novo envio em comentário, em vez de criar outro. Protocolo mostrado ao cliente: `CANC-<id da tarefa>`.
 
-**Proteções:** limite por IP (30 consultas de CNPJ a cada 10 min; 5 envios por hora), campo-isca contra robôs, validação de tudo no servidor. A consulta pública devolve só a razão social de CNPJ (CPF não devolve nome).
+**Proteções:** limite por IP (30 consultas de CNPJ a cada 10 min; 5 envios por hora), campo-isca contra robôs, validação de tudo no servidor. A consulta pública devolve só a razão social e os nomes dos aplicativos de um CNPJ (CPF não devolve nada).
 
 **Enriquecimento no envio:** mensalidade e gerente da Carteira CSM; cadastro, Plano Gestor, contrato vigente e boletos do LondriConnect; sugestão de cobrança e multa estimada pela regra acima.
 

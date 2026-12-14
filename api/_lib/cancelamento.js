@@ -34,7 +34,7 @@ import {
 } from './clickup.js';
 import {
   documentoValido,
-  razaoSocialPorCnpj,
+  cadastroParaFormulario,
   dadosClientePorDocumento,
   ErroConfigLondriConnect,
 } from './londriconnect.js';
@@ -56,6 +56,83 @@ const SERVICOS = {
   Waipe: '43b59d25-cbb7-442f-993a-f56a270dfc41',
   Outro: '1ed5a080-2c10-4896-8f7a-c2d6778a47b8',
 };
+
+/**
+ * Serviços que o cliente vê no formulário. Com o CNPJ no LondriConnect, a
+ * lista vem dos aplicativos do cadastro (servicosDoCliente); sem cadastro
+ * (CPF, CNPJ não achado, falha), vale este catálogo. "Todos" e "Outro"
+ * aparecem sempre.
+ */
+export const CATALOGO_SERVICOS = ['Gestor', 'Unique', 'Simplaz', 'Analytics', 'Bime', 'Waipe'];
+
+/** Códigos internos ("nao_mapeado:X") com nome conhecido. Os demais não aparecem ao cliente. */
+const CODIGO_SERVICO = {
+  UNIQUE: 'Unique', UN_L0: 'Unique', UN_N2: 'Unique',
+  GE_L0: 'Gestor', GE_N0: 'Gestor',
+  BIMEWEB: 'Bime', BIMEAPP: 'Bime',
+  ANALYTICSPRO: 'Analytics Pro',
+  IA_UN: 'IA Unique',
+  ASSERTIVA: 'Assertiva',
+  CLASSTRIB: 'ClassTrib',
+  IMPXLS: 'Importação de planilhas',
+  FLOW: 'Flow',
+  PHARMALINK: 'Pharmalink',
+};
+
+const NOME_PLANO = { nfe: 'NFe', basico: 'Básico', intermediario: 'Intermediário', avancado: 'Avançado' };
+
+/** Um item de `clientes.aplicativos` -> nome amigável (ou null para esconder). */
+function nomeServico(item) {
+  const bruto = String(item || '').trim();
+  if (!bruto) return null;
+  const cod = bruto.match(/^nao_mapeado:(.*)$/i);
+  if (cod) return CODIGO_SERVICO[cod[1].trim().toUpperCase()] || null;
+  const n = normalizar(bruto);
+  const g = n.match(/^gestor (?:plano )?(nfe|basico|intermediario|avancado) (nuvem|cloud|local)$/);
+  if (g) return `Gestor — Plano ${NOME_PLANO[g[1]]} ${g[2] === 'local' ? 'Local' : 'Nuvem'}`;
+  const u = bruto.match(/^unique plano (.+)$/i);
+  if (u) return `Unique — Plano ${u[1].trim()}`;
+  if (n === 'simplaz ativo') return 'Simplaz';
+  return bruto.replace(/\s+/g, ' ');
+}
+
+const FAMILIAS = ['Gestor', 'Unique', 'Simplaz', 'Bime', 'Analytics'];
+
+/**
+ * Serviços do cadastro, em nomes que o cliente reconhece e sem repetição.
+ * O genérico ("Gestor") some quando há o específico ("Gestor — Plano ...").
+ */
+export function servicosDoCliente(aplicativos) {
+  const itens = Array.isArray(aplicativos) ? aplicativos : String(aplicativos || '').split(',');
+  const nomes = [...new Set(itens.map(nomeServico).filter(Boolean))];
+  const ordem = (nome) => {
+    const i = ['Gestor', 'Unique', 'Simplaz', 'Analytics', 'Bime', 'Waipe'].indexOf(categoriaServico(nome));
+    return i < 0 ? 99 : i;
+  };
+  return nomes
+    .filter((nome) => !(FAMILIAS.includes(nome) && nomes.some((o) => o !== nome && o.startsWith(`${nome} `))))
+    .sort((x, y) => ordem(x) - ordem(y) || x.localeCompare(y, 'pt-BR'))
+    .slice(0, 30);
+}
+
+/** Serviço escrito (do cadastro ou do catálogo) -> opção do campo Serviços do ClickUp. */
+export function categoriaServico(nome) {
+  const n = normalizar(nome);
+  if (n === 'todos') return 'Todos';
+  if (/^gestor\b/.test(n)) return 'Gestor';
+  if (/^(ia )?unique\b/.test(n)) return 'Unique';
+  if (/^simplaz\b/.test(n)) return 'Simplaz';
+  if (/^analytics\b/.test(n)) return 'Analytics';
+  if (/^(ia )?bime\b/.test(n)) return 'Bime';
+  if (/^waipe\b/.test(n)) return 'Waipe';
+  return 'Outro';
+}
+
+/** "12.345.678/0001-90, 98.765..." -> documentos válidos, só dígitos, sem repetição. */
+export function documentosDoTexto(v) {
+  const pedacos = String(v || '').match(/\d[\d.\-/]*\d/g) || [];
+  return [...new Set(pedacos.map((p) => p.replace(/\D/g, '')).filter((d) => documentoValido(d)))];
+}
 
 const OUTRO_CNPJ = {
   nao: { id: 'e0976f78-cdc7-4775-88df-12006c7cf7ab', rotulo: 'Não' },
@@ -271,8 +348,10 @@ async function consultarCnpj(req, res) {
   if (!documentoValido(doc)) return erro(res, 400, 'documento_invalido', 'CPF ou CNPJ inválido.');
   // CPF: segue sem confirmação (não expomos nome de pessoa física).
   if (doc.length === 11) return res.status(200).json({ encontrado: false, razao: null });
-  const razao = await razaoSocialPorCnpj(doc);
-  return res.status(200).json({ encontrado: !!razao, razao });
+  // Só razão social e nomes de produtos saem daqui: nada de contato ou valor.
+  const cad = await cadastroParaFormulario(doc);
+  if (!cad) return res.status(200).json({ encontrado: false, razao: null, servicos: [] });
+  return res.status(200).json({ encontrado: true, razao: cad.razao, servicos: servicosDoCliente(cad.aplicativos) });
 }
 
 const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -294,13 +373,22 @@ export function validarCancelamento(c) {
 
   if (!RESPONSAVEL[c.responsavel]) return { erro: 'Informe se você é o responsável pela empresa.' };
 
-  const servicos = Array.isArray(c.servicos) ? [...new Set(c.servicos.filter((s) => SERVICOS[s]))] : [];
+  // Nomes livres (vêm do cadastro do cliente): só texto curto; a opção do
+  // ClickUp sai de categoriaServico, e o nome exato vai para a descrição.
+  const servicos = Array.isArray(c.servicos)
+    ? [...new Set(c.servicos.map((s) => texto(s, 80)).filter(Boolean))].slice(0, 30)
+    : [];
   if (!servicos.length) return { erro: 'Selecione os serviços que deseja cancelar.' };
   const servicoOutro = servicos.includes('Outro') ? texto(c.servicoOutro, 120) : '';
   if (servicos.includes('Outro') && !servicoOutro) return { erro: 'Conte qual é o outro serviço.' };
 
   if (!OUTRO_CNPJ[c.outroCnpj]) return { erro: 'Informe se você possui outro CNPJ conosco.' };
-  const outrosCnpjs = c.outroCnpj === 'nao' ? '' : texto(c.outrosCnpjs, 200);
+  let outrosCnpjs = '';
+  if (c.outroCnpj !== 'nao') {
+    const docs = documentosDoTexto(c.outrosCnpjs).filter((d) => d !== doc).slice(0, 10);
+    if (!docs.length) return { erro: 'Informe o outro CNPJ (ou CPF) que você possui conosco.' };
+    outrosCnpjs = docs.map(formatarDoc).join(', ');
+  }
 
   const fator = FATORES[c.fator] ? c.fator : null;
   if (!fator) return { erro: 'Selecione o fator de cancelamento.' };
@@ -384,7 +472,7 @@ export function montarCampos(d, info, carteira, agoraMs) {
     { id: CF.EMAIL, value: d.email },
     { id: CF.TELEFONE, value: d.telefone },
     { id: CF.RESPONSAVEL, value: RESPONSAVEL[d.responsavel] },
-    { id: CF.SERVICOS, value: d.servicos.map((s) => SERVICOS[s]) },
+    { id: CF.SERVICOS, value: [...new Set(d.servicos.map((s) => SERVICOS[categoriaServico(s)]))] },
     { id: CF.OUTRO_CNPJ, value: OUTRO_CNPJ[d.outroCnpj].id },
     { id: CF.FATOR, value: FATORES[d.fator].id },
     { id: CF.ACEITE, value: agoraMs, value_options: { time: true } },

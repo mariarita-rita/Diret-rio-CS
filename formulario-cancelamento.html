@@ -6,209 +6,253 @@
 <meta name="robots" content="noindex">
 <title>Solicitação de cancelamento — Londrisoft</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-  :root{--azul:#3A86FF;--noite:#000035;--profundo:#0A41B4;--claro:#A8C5FF;--quasebranco:#F0F4FF;--cinzaclaro:#E5E7EB;--cinzamedio:#6B7280;--cinzaescuro:#374151;--verde:#16A34A;--verdebg:#ECFDF5;--vermelho:#DC2626;--vermelhobg:#FEF2F2}
-  *{box-sizing:border-box;margin:0;padding:0}
-  body{font-family:"Inter",Arial,sans-serif;color:var(--cinzaescuro);line-height:1.5;background:var(--quasebranco);min-height:100vh;display:flex;align-items:flex-start;justify-content:center;padding:32px 16px}
-  .card{background:#fff;max-width:580px;width:100%;border-radius:16px;box-shadow:0 4px 24px rgba(0,0,53,.08);padding:32px}
-  .brand{display:flex;align-items:center;gap:8px;margin-bottom:20px;color:var(--noite);font-weight:700;font-size:15px}
-  h1{font-size:20px;color:var(--noite);margin-bottom:6px}
-  .sub{font-size:13.5px;color:var(--cinzamedio);margin-bottom:20px}
-  .passos{display:flex;gap:6px;margin-bottom:22px}
-  .passo{flex:1;height:4px;border-radius:4px;background:var(--cinzaclaro)}
-  .passo.ativo{background:var(--azul)}
-  .etapa-titulo{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--profundo);margin-bottom:14px}
-  .erro{background:var(--vermelhobg);border-left:4px solid var(--vermelho);border-radius:0 8px 8px 0;padding:12px 14px;font-size:13.5px;color:#991B1B;margin-bottom:16px}
-  .confirma{background:var(--quasebranco);border:1px solid var(--claro);border-radius:10px;padding:12px 14px;font-size:13.5px;margin-top:10px}
-  .confirma strong{color:var(--noite)}
-  .campo{margin-bottom:18px}
-  .campo>label,.rotulo{display:block;font-size:13.5px;font-weight:600;color:var(--noite);margin-bottom:6px}
-  .opcional{font-weight:400;color:var(--cinzamedio);font-size:12px}
-  .hint{font-size:12px;color:var(--cinzamedio);margin-top:4px}
-  input[type=text],input[type=email],input[type=tel],input[type=date],select,textarea{width:100%;padding:10px 12px;border:1px solid var(--cinzaclaro);border-radius:8px;font-size:14px;font-family:inherit;background:#fff;color:var(--cinzaescuro)}
-  textarea{min-height:96px;resize:vertical}
-  input:focus,select:focus,textarea:focus{outline:2px solid var(--azul);outline-offset:1px;border-color:var(--azul)}
-  .opcoes{display:flex;flex-direction:column;gap:8px}
-  .opcoes.grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
-  .opcao{display:flex;align-items:flex-start;gap:8px;font-size:14px;padding:9px 12px;border:1px solid var(--cinzaclaro);border-radius:8px;cursor:pointer;font-weight:400;color:var(--cinzaescuro)}
-  .opcao:hover{border-color:var(--claro)}
-  .opcao input{margin-top:3px;accent-color:var(--azul)}
-  .extra{border-left:3px solid var(--claro);padding-left:14px;margin-top:12px}
-  .termo{background:#FAFAFA;border:1px solid var(--cinzaclaro);border-radius:10px;padding:12px 14px;font-size:13.5px;margin-bottom:10px}
-  .termo .opcao{border:none;padding:6px 0 0;font-weight:600;color:var(--noite)}
-  .acoes{display:flex;gap:10px;margin-top:8px}
-  .btn{flex:1;background:var(--azul);color:#fff;border:none;padding:13px 18px;border-radius:9px;font-weight:700;font-size:14.5px;cursor:pointer;font-family:inherit}
-  .btn:hover{background:var(--profundo)}
-  .btn:disabled{background:var(--cinzaclaro);color:var(--cinzamedio);cursor:not-allowed}
-  .btn.sec{background:#fff;color:var(--profundo);border:1px solid var(--claro);flex:0 0 auto}
-  .btn.sec:hover{background:var(--quasebranco)}
+  :root{--primary:#3A86FF;--primary-dark:#0A41B4;--primary-light:#F0F4FF;--text:#172033;--muted:#667085;--border:#d9dee8;--background:#f3f6fc;--white:#fff;--danger:#c62828;--verde:#16A34A;--verdebg:#ECFDF5}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;padding:40px 16px;background:var(--background);color:var(--text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+  .form-card{width:min(100%,620px);margin:0 auto;padding:32px;background:var(--white);border:1px solid #e8ecf3;border-radius:14px;box-shadow:0 12px 35px rgba(29,48,82,.08)}
+  .brand{display:inline-flex;align-items:center;gap:8px;margin-bottom:24px;color:#1b4d91;font-size:13px;font-weight:700}
+  h1{margin:0 0 8px;color:var(--text);font-size:clamp(22px,4vw,28px);line-height:1.2}
+  .intro{max-width:540px;margin:0;color:var(--muted);font-size:14px;line-height:1.55}
+  .stepper{position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:28px 0 32px}
+  .stepper::before{position:absolute;top:15px;left:17%;right:17%;z-index:0;height:2px;background:#e4e8ef;content:""}
+  .step{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:7px;color:#98a2b3;font-size:12px;text-align:center}
+  .step-number{display:grid;width:32px;height:32px;place-items:center;color:#667085;background:var(--white);border:2px solid #dce2eb;border-radius:50%;font-weight:700}
+  .step.active{color:var(--primary-dark);font-weight:700}
+  .step.active .step-number{color:var(--white);background:var(--primary);border-color:var(--primary)}
+  .step.done .step-number{color:var(--primary);border-color:var(--primary)}
+  .section{margin-top:28px;padding-top:24px;border-top:1px solid #edf0f5}
+  .section:first-child{margin-top:0;padding-top:0;border-top:0}
+  .section-title{margin:0 0 4px;color:var(--text);font-size:15px;font-weight:800;letter-spacing:.02em;text-transform:uppercase}
+  .section-description{margin:0 0 18px;color:var(--muted);font-size:13px;line-height:1.5}
+  .form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 16px}
+  .field{display:flex;flex-direction:column;gap:7px}
+  .field.full{grid-column:1/-1}
+  label,.field-label{color:#344054;font-size:13px;font-weight:700}
+  .optional{color:var(--muted);font-size:11px;font-weight:500}
+  .hint{color:var(--muted);font-size:12px;font-weight:400}
+  input[type=text],input[type=email],input[type=tel],input[type=date],select,textarea{width:100%;min-height:46px;padding:12px 13px;color:var(--text);background:var(--white);border:1px solid var(--border);border-radius:8px;outline:none;font:inherit;font-size:14px;transition:border-color .2s,box-shadow .2s}
+  textarea{min-height:100px;resize:vertical}
+  input::placeholder,textarea::placeholder{color:#98a2b3}
+  input:focus,select:focus,textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(58,134,255,.15)}
+  .choice-list{display:grid;gap:10px;margin-top:10px}
+  .choice,.service-choice{display:flex;align-items:center;min-height:46px;padding:10px 12px;color:#475467;background:var(--white);border:1px solid var(--border);border-radius:8px;cursor:pointer;font-size:13px;font-weight:500;transition:border-color .2s,background .2s}
+  .choice:hover,.service-choice:hover{border-color:#9abce2;background:#fafcff}
+  .choice:has(input:checked),.service-choice:has(input:checked){border-color:var(--primary);background:var(--primary-light);color:var(--text)}
+  .choice input,.service-choice input{flex:0 0 auto;width:17px;height:17px;min-height:17px;margin:0 9px 0 0;accent-color:var(--primary)}
+  .service-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:10px}
+  .service-choice{min-height:44px;padding:8px 10px}
+  .conditional{margin-top:14px;padding-left:14px;border-left:3px solid #cfe0ff;display:flex;flex-direction:column;gap:10px}
+  .confirma{margin-top:4px;padding:12px 14px;background:var(--primary-light);border:1px solid #cfe0ff;border-radius:10px;font-size:13.5px}
+  .confirma .choice-list{margin-top:8px}
+  .erro{margin-bottom:18px;padding:12px 14px;background:#FEF2F2;border-left:4px solid var(--danger);border-radius:0 8px 8px 0;color:#991B1B;font-size:13.5px}
+  .termo{padding:14px;background:#FAFAFA;border:1px solid var(--border);border-radius:10px;font-size:13.5px;line-height:1.5;margin-bottom:12px}
+  .termo .choice{margin-top:10px;font-weight:700;color:var(--text)}
+  .privacy-note{margin:24px 0 0;color:var(--muted);font-size:12px;line-height:1.5}
+  .actions{display:flex;gap:12px;margin-top:28px}
+  button{min-height:48px;border:0;border-radius:8px;cursor:pointer;font:inherit;font-size:14px;font-weight:700;transition:background .2s,transform .2s}
+  .button-primary{flex:1;color:var(--white);background:var(--primary)}
+  .button-primary:hover{background:var(--primary-dark);transform:translateY(-1px)}
+  .button-primary:disabled{background:#e4e8ef;color:var(--muted);cursor:not-allowed;transform:none}
+  .button-secondary{padding:0 20px;color:#475467;background:#f1f4f8}
+  .button-secondary:hover{background:#e7ebf1}
   .isca{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
   .sucesso{text-align:center;padding:16px 0}
   .sucesso .selo{width:56px;height:56px;border-radius:50%;background:var(--verdebg);color:var(--verde);font-size:28px;display:flex;align-items:center;justify-content:center;margin:0 auto 16px}
-  .protocolo{display:inline-block;margin:12px 0;padding:8px 14px;border-radius:8px;background:var(--quasebranco);font-weight:700;color:var(--noite);letter-spacing:.03em}
+  .protocolo{display:inline-block;margin:12px 0;padding:8px 14px;border-radius:8px;background:var(--primary-light);font-weight:700;letter-spacing:.03em}
   [hidden]{display:none!important}
+  @media (max-width:620px){
+    body{padding:16px 10px}
+    .form-card{padding:24px 18px;border-radius:12px}
+    .form-grid,.service-grid{grid-template-columns:1fr}
+    .field.full{grid-column:auto}
+    .step{font-size:11px}
+    .actions{flex-direction:column-reverse}
+    .button-secondary{width:100%}
+  }
 </style>
 </head>
 <body>
-  <div class="card">
+  <main class="form-card">
     <div class="brand">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect width="24" height="24" rx="6" fill="#3A86FF"/><path d="M7 8.5v3a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-3" stroke="#fff" stroke-width="1.6"/><circle cx="6" cy="6" r="2" fill="#fff"/><circle cx="18" cy="6" r="2" fill="#fff"/><circle cx="12" cy="18" r="2" fill="#fff"/></svg>
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#3A86FF"/><path d="M7 8.5v3a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-3" stroke="#fff" stroke-width="1.6"/><circle cx="6" cy="6" r="2" fill="#fff"/><circle cx="18" cy="6" r="2" fill="#fff"/><circle cx="12" cy="18" r="2" fill="#fff"/></svg>
       Londrisoft
     </div>
 
     <div id="formulario">
       <h1>Solicitação de cancelamento</h1>
-      <div class="sub">Sentimos muito que você esteja pensando em sair. Suas respostas ajudam o seu gerente de contas a entender o que aconteceu e dar andamento à solicitação.</div>
-      <div class="passos"><div class="passo ativo" data-p="1"></div><div class="passo" data-p="2"></div><div class="passo" data-p="3"></div></div>
+      <p class="intro">Sentimos muito que você esteja pensando em sair. Preencha os dados abaixo para que nossa equipe possa entender sua solicitação e entrar em contato.</p>
+
+      <nav class="stepper" aria-label="Progresso do formulário">
+        <div class="step active" data-p="1"><span class="step-number">1</span><span>Identificação</span></div>
+        <div class="step" data-p="2"><span class="step-number">2</span><span>Motivo</span></div>
+        <div class="step" data-p="3"><span class="step-number">3</span><span>Confirmação</span></div>
+      </nav>
+
       <div id="erro"></div>
 
       <!-- Etapa 1: identificação -->
-      <section data-etapa="1">
-        <div class="etapa-titulo">1 de 3 · Identificação</div>
-        <div class="campo">
-          <label for="fDoc">CPF ou CNPJ da empresa</label>
-          <input type="text" id="fDoc" inputmode="numeric" autocomplete="off" placeholder="00.000.000/0000-00">
-          <div id="docConfirma"></div>
-        </div>
-        <div class="campo" id="campoRazao" hidden>
-          <label for="fRazao">Razão social ou nome</label>
-          <input type="text" id="fRazao" maxlength="160">
-        </div>
-        <div class="campo">
-          <label for="fNome">Seu nome</label>
-          <input type="text" id="fNome" autocomplete="name" maxlength="120">
-        </div>
-        <div class="campo">
-          <label for="fEmail">E-mail</label>
-          <input type="email" id="fEmail" autocomplete="email" maxlength="160">
-        </div>
-        <div class="campo">
-          <label for="fTelefone">Telefone / WhatsApp</label>
-          <input type="tel" id="fTelefone" autocomplete="tel" placeholder="(43) 99999-9999" maxlength="30">
-        </div>
-        <div class="campo">
-          <label for="fHorario">Melhor horário para contato <span class="opcional">(opcional)</span></label>
-          <input type="text" id="fHorario" placeholder="ex.: manhã, após as 14h" maxlength="80">
-        </div>
-        <div class="campo">
-          <span class="rotulo">Você é o responsável, sócio ou dono da empresa?</span>
-          <div class="opcoes">
-            <label class="opcao"><input type="radio" name="fResponsavel" value="sim"> Sim, sou o responsável</label>
-            <label class="opcao"><input type="radio" name="fResponsavel" value="nao"> Não, mas o responsável me pediu para fazer esta solicitação</label>
+      <div data-etapa="1">
+        <section class="section" aria-labelledby="t-dados">
+          <h2 class="section-title" id="t-dados">Seus dados</h2>
+          <p class="section-description">Campos marcados com <strong>*</strong> são obrigatórios.</p>
+          <div class="form-grid">
+            <div class="field full">
+              <label for="fDoc">CPF ou CNPJ da empresa *</label>
+              <input type="text" id="fDoc" inputmode="numeric" autocomplete="off" placeholder="00.000.000/0000-00">
+              <div id="docConfirma"></div>
+            </div>
+            <div class="field full" id="campoRazao" hidden>
+              <label for="fRazao">Razão social ou nome *</label>
+              <input type="text" id="fRazao" maxlength="160">
+            </div>
+            <div class="field full">
+              <label for="fNome">Seu nome *</label>
+              <input type="text" id="fNome" autocomplete="name" maxlength="120">
+            </div>
+            <div class="field">
+              <label for="fEmail">E-mail *</label>
+              <input type="email" id="fEmail" autocomplete="email" maxlength="160">
+            </div>
+            <div class="field">
+              <label for="fTelefone">Telefone / WhatsApp *</label>
+              <input type="tel" id="fTelefone" autocomplete="tel" placeholder="(43) 99999-9999" maxlength="30">
+            </div>
+            <div class="field full">
+              <label for="fHorario">Melhor horário para contato <span class="optional">(opcional)</span></label>
+              <input type="text" id="fHorario" placeholder="Ex.: manhã, após as 14h" maxlength="80">
+            </div>
           </div>
-        </div>
-        <div class="campo">
-          <span class="rotulo">Quais serviços deseja cancelar?</span>
-          <div class="opcoes grade" id="servicos">
-            <label class="opcao"><input type="checkbox" value="Todos"> Todos</label>
-            <label class="opcao"><input type="checkbox" value="Gestor"> Gestor</label>
-            <label class="opcao"><input type="checkbox" value="Unique"> Unique</label>
-            <label class="opcao"><input type="checkbox" value="Simplaz"> Simplaz</label>
-            <label class="opcao"><input type="checkbox" value="Analytics"> Analytics</label>
-            <label class="opcao"><input type="checkbox" value="Bime"> Bime</label>
-            <label class="opcao"><input type="checkbox" value="Waipe"> Waipe</label>
-            <label class="opcao"><input type="checkbox" value="Outro"> Outro</label>
+        </section>
+
+        <section class="section" aria-labelledby="t-autorizacao">
+          <h2 class="section-title" id="t-autorizacao">Autorização</h2>
+          <p class="section-description">Precisamos confirmar se você pode solicitar o cancelamento.</p>
+          <span class="field-label">Você é o responsável, sócio ou dono da empresa? *</span>
+          <div class="choice-list">
+            <label class="choice"><input type="radio" name="fResponsavel" value="sim"> Sim, sou o responsável</label>
+            <label class="choice"><input type="radio" name="fResponsavel" value="nao"> Não, mas o responsável me pediu para fazer esta solicitação</label>
           </div>
-          <div class="extra" id="extraServico" hidden>
-            <label class="rotulo" for="fServicoOutro">Qual serviço?</label>
+        </section>
+
+        <section class="section" aria-labelledby="t-servicos">
+          <h2 class="section-title" id="t-servicos">Serviços a cancelar</h2>
+          <p class="section-description" id="servicosDescricao">Selecione uma ou mais opções.</p>
+          <div class="service-grid" id="servicos"></div>
+          <div class="conditional" id="extraServico" hidden>
+            <label for="fServicoOutro">Qual outro serviço? *</label>
             <input type="text" id="fServicoOutro" maxlength="120">
           </div>
-        </div>
-        <div class="campo">
-          <span class="rotulo">Você possui outro CNPJ conosco?</span>
-          <div class="opcoes">
-            <label class="opcao"><input type="radio" name="fTemOutro" value="nao"> Não</label>
-            <label class="opcao"><input type="radio" name="fTemOutro" value="sim"> Sim</label>
+        </section>
+
+        <section class="section" aria-labelledby="t-vinculo">
+          <h2 class="section-title" id="t-vinculo">Outro vínculo</h2>
+          <p class="section-description">Essa informação ajuda nossa equipe a localizar outros contratos.</p>
+          <span class="field-label">Você possui outro CNPJ conosco? *</span>
+          <div class="choice-list">
+            <label class="choice"><input type="radio" name="fTemOutro" value="sim"> Sim</label>
+            <label class="choice"><input type="radio" name="fTemOutro" value="nao"> Não</label>
           </div>
-          <div class="extra" id="extraOutroCnpj" hidden>
-            <span class="rotulo">E esse outro CNPJ vai continuar ativo ou também deve ser cancelado?</span>
-            <div class="opcoes">
-              <label class="opcao"><input type="radio" name="fOutroCnpj" value="mantido"> Será mantido ativo</label>
-              <label class="opcao"><input type="radio" name="fOutroCnpj" value="cancelado"> Também será cancelado</label>
+          <div class="conditional" id="extraOutroCnpj" hidden>
+            <label for="fOutrosCnpjs">Informe o outro CNPJ *</label>
+            <input type="text" id="fOutrosCnpjs" inputmode="numeric" maxlength="200" placeholder="00.000.000/0000-00">
+            <span class="hint">Se forem mais de um, separe por vírgula.</span>
+            <span class="field-label" style="margin-top:6px">Esse outro CNPJ vai continuar ativo ou também deve ser cancelado? *</span>
+            <div class="choice-list" style="margin-top:0">
+              <label class="choice"><input type="radio" name="fOutroCnpj" value="mantido"> Será mantido ativo</label>
+              <label class="choice"><input type="radio" name="fOutroCnpj" value="cancelado"> Também será cancelado</label>
             </div>
-            <label class="rotulo" for="fOutrosCnpjs" style="margin-top:10px">Se quiser, informe o(s) CNPJ(s) <span class="opcional">(opcional)</span></label>
-            <input type="text" id="fOutrosCnpjs" maxlength="200">
           </div>
-        </div>
+        </section>
+
         <div class="isca" aria-hidden="true"><label>Site <input type="text" id="fSite" tabindex="-1" autocomplete="off"></label></div>
-        <div class="acoes"><button type="button" class="btn" data-ir="2">Continuar</button></div>
-      </section>
+        <p class="privacy-note">Seus dados serão utilizados somente para tratar esta solicitação e para que nossa equipe possa entrar em contato com você.</p>
+        <div class="actions"><button type="button" class="button-primary" data-ir="2">Continuar para o motivo</button></div>
+      </div>
 
       <!-- Etapa 2: motivo -->
-      <section data-etapa="2" hidden>
-        <div class="etapa-titulo">2 de 3 · Motivo</div>
-        <div class="campo">
-          <label for="fFator">Fator de cancelamento</label>
-          <select id="fFator">
-            <option value="">Selecione…</option>
-            <option value="baixa">CNPJ será baixado</option>
-            <option value="dificuldade">Dificuldade em operar o sistema</option>
-            <option value="falhas">Falhas no serviço</option>
-            <option value="necessidade">Não atendeu minha necessidade</option>
-            <option value="demanda">Não há mais demanda para o serviço</option>
-            <option value="concorrencia">Oferta melhor na concorrência</option>
-            <option value="preco">Preço</option>
-            <option value="suporte">Suporte Técnico</option>
-            <option value="outro">Outro</option>
-          </select>
-          <div class="extra" id="extraBaixa" hidden>
-            <label class="rotulo" for="fDataBaixa">Já tem uma data prevista para a baixa? <span class="opcional">(opcional)</span></label>
-            <input type="date" id="fDataBaixa">
-          </div>
-          <div class="extra" id="extraReportado" hidden>
-            <span class="rotulo">Esse problema já foi reportado em algum dos nossos canais?</span>
-            <div class="opcoes">
-              <label class="opcao"><input type="radio" name="fReportado" value="sim"> Sim</label>
-              <label class="opcao"><input type="radio" name="fReportado" value="nao"> Não</label>
-              <label class="opcao"><input type="radio" name="fReportado" value="nao_lembro"> Não lembro</label>
+      <div data-etapa="2" hidden>
+        <section class="section" aria-labelledby="t-motivo">
+          <h2 class="section-title" id="t-motivo">Motivo do cancelamento</h2>
+          <p class="section-description">Suas respostas ajudam o seu gerente de contas a entender o que aconteceu.</p>
+          <div class="form-grid">
+            <div class="field full">
+              <label for="fFator">Fator de cancelamento *</label>
+              <select id="fFator">
+                <option value="">Selecione…</option>
+                <option value="baixa">CNPJ será baixado</option>
+                <option value="dificuldade">Dificuldade em operar o sistema</option>
+                <option value="falhas">Falhas no serviço</option>
+                <option value="necessidade">Não atendeu minha necessidade</option>
+                <option value="demanda">Não há mais demanda para o serviço</option>
+                <option value="concorrencia">Oferta melhor na concorrência</option>
+                <option value="preco">Preço</option>
+                <option value="suporte">Suporte Técnico</option>
+                <option value="outro">Outro</option>
+              </select>
+              <div class="conditional" id="extraBaixa" hidden>
+                <label for="fDataBaixa">Já tem uma data prevista para a baixa? <span class="optional">(opcional)</span></label>
+                <input type="date" id="fDataBaixa">
+              </div>
+              <div class="conditional" id="extraReportado" hidden>
+                <span class="field-label">Esse problema já foi reportado em algum dos nossos canais?</span>
+                <div class="choice-list" style="margin-top:0">
+                  <label class="choice"><input type="radio" name="fReportado" value="sim"> Sim</label>
+                  <label class="choice"><input type="radio" name="fReportado" value="nao"> Não</label>
+                  <label class="choice"><input type="radio" name="fReportado" value="nao_lembro"> Não lembro</label>
+                </div>
+              </div>
+              <div class="conditional" id="extraDetalhe" hidden>
+                <label for="fDetalhe" id="rotuloDetalhe"></label>
+                <textarea id="fDetalhe" maxlength="2000"></textarea>
+                <span class="hint">Opcional, mas ajuda bastante.</span>
+              </div>
+            </div>
+            <div class="field full">
+              <label for="fMotivo">Descreva o motivo do seu cancelamento *</label>
+              <textarea id="fMotivo" maxlength="4000"></textarea>
+            </div>
+            <div class="field full">
+              <label for="fContinuar">Existe algo que faria você continuar com a Londrisoft? <span class="optional">(opcional)</span></label>
+              <textarea id="fContinuar" maxlength="2000"></textarea>
             </div>
           </div>
-          <div class="extra" id="extraDetalhe" hidden>
-            <label class="rotulo" for="fDetalhe" id="rotuloDetalhe"></label>
-            <textarea id="fDetalhe" maxlength="2000"></textarea>
-            <div class="hint">Opcional, mas ajuda bastante.</div>
-          </div>
+        </section>
+        <div class="actions">
+          <button type="button" class="button-secondary" data-ir="1">Voltar</button>
+          <button type="button" class="button-primary" data-ir="3">Continuar para a confirmação</button>
         </div>
-        <div class="campo">
-          <label for="fMotivo">Descreva o motivo do seu cancelamento</label>
-          <textarea id="fMotivo" maxlength="4000"></textarea>
-        </div>
-        <div class="campo">
-          <label for="fContinuar">Existe algo que faria você continuar com a Londrisoft? <span class="opcional">(opcional)</span></label>
-          <textarea id="fContinuar" maxlength="2000"></textarea>
-        </div>
-        <div class="acoes">
-          <button type="button" class="btn sec" data-ir="1">Voltar</button>
-          <button type="button" class="btn" data-ir="3">Continuar</button>
-        </div>
-      </section>
+      </div>
 
-      <!-- Etapa 3: ciência -->
-      <section data-etapa="3" hidden>
-        <div class="etapa-titulo">3 de 3 · Termos de ciência</div>
-        <div class="termo">
-          Em caso de sistema local, o backup é de inteira responsabilidade do cliente, pois não temos acesso ao armazenamento dos dados.
-          <label class="opcao"><input type="checkbox" id="fTermoBackup"> Estou ciente!</label>
+      <!-- Etapa 3: confirmação -->
+      <div data-etapa="3" hidden>
+        <section class="section" aria-labelledby="t-termos">
+          <h2 class="section-title" id="t-termos">Termos de ciência</h2>
+          <p class="section-description">Para concluir, confirme que está ciente dos dois pontos abaixo.</p>
+          <div class="termo">
+            Em caso de sistema local, o backup é de inteira responsabilidade do cliente, pois não temos acesso ao armazenamento dos dados.
+            <label class="choice"><input type="checkbox" id="fTermoBackup"> Estou ciente!</label>
+          </div>
+          <div class="termo">
+            Por se tratar de uma prestação de serviços, ao realizar o cancelamento seu acesso ao sistema será bloqueado.
+            <label class="choice"><input type="checkbox" id="fTermoBloqueio"> Estou ciente!</label>
+          </div>
+        </section>
+        <div class="actions">
+          <button type="button" class="button-secondary" data-ir="2">Voltar</button>
+          <button type="button" class="button-primary" id="btnEnviar">Enviar solicitação</button>
         </div>
-        <div class="termo">
-          Por se tratar de uma prestação de serviços, ao realizar o cancelamento seu acesso ao sistema será bloqueado.
-          <label class="opcao"><input type="checkbox" id="fTermoBloqueio"> Estou ciente!</label>
-        </div>
-        <div class="acoes">
-          <button type="button" class="btn sec" data-ir="2">Voltar</button>
-          <button type="button" class="btn" id="btnEnviar">Enviar solicitação</button>
-        </div>
-      </section>
+      </div>
     </div>
 
     <div id="sucesso" class="sucesso" hidden>
       <div class="selo">✓</div>
       <h1>Recebemos sua solicitação</h1>
       <div class="protocolo" id="protocolo"></div>
-      <div class="sub" style="margin-bottom:0">Um gerente de contas vai entrar em contato em até 1 dia útil para dar andamento.<br>Guarde o número do protocolo, caso precise falar com a gente.</div>
+      <p class="intro" style="margin:0 auto">Um gerente de contas vai entrar em contato em até 1 dia útil para dar andamento.<br>Guarde o número do protocolo, caso precise falar com a gente.</p>
     </div>
-  </div>
+  </main>
 
 <script>
 (function(){
@@ -226,6 +270,19 @@
   var $ = function(id){ return document.getElementById(id); };
   var erroEl = $("erro");
   var razaoConfirmada = null;
+  var CATALOGO = ["Gestor", "Unique", "Simplaz", "Analytics", "Bime", "Waipe"];
+
+  // Serviços: os do cadastro da empresa (quando o CNPJ é encontrado) ou o catálogo.
+  function montarServicos(lista, doCadastro){
+    var itens = ["Todos"].concat(lista && lista.length ? lista : CATALOGO).concat(["Outro"]);
+    $("servicos").innerHTML = itens.map(function(nome){
+      return '<label class="service-choice"><input type="checkbox" value="' + escapeHtml(nome) + '"> ' + escapeHtml(nome) + '</label>';
+    }).join("");
+    $("extraServico").hidden = true;
+    $("servicosDescricao").textContent = doCadastro && lista && lista.length
+      ? "Estes são os serviços que constam no cadastro da sua empresa. Selecione uma ou mais opções."
+      : "Selecione uma ou mais opções.";
+  }
   var ultimoDocConsultado = "";
 
   function escapeHtml(s){
@@ -248,7 +305,10 @@
     this.value = d;
     var n = digitos(this.value);
     if (n.length === 11 || n.length === 14) consultarDoc(n);
-    else { razaoConfirmada = null; $("docConfirma").innerHTML = ""; $("campoRazao").hidden = true; }
+    else {
+      if (razaoConfirmada) montarServicos(null, false);
+      razaoConfirmada = null; ultimoDocConsultado = ""; $("docConfirma").innerHTML = ""; $("campoRazao").hidden = true;
+    }
   });
 
   function consultarDoc(doc){
@@ -261,14 +321,16 @@
         if (doc !== ultimoDocConsultado) return;
         if (j.encontrado && j.razao){
           razaoConfirmada = j.razao;
+          montarServicos(j.servicos, true);
           $("campoRazao").hidden = true;
           $("docConfirma").innerHTML = '<div class="confirma">Esta solicitação é para <strong>' + escapeHtml(j.razao) + '</strong>?' +
-            '<div class="opcoes" style="margin-top:8px"><label class="opcao"><input type="radio" name="fConfirma" value="sim" checked> Sim, é essa empresa</label>' +
-            '<label class="opcao"><input type="radio" name="fConfirma" value="nao"> Não, vou corrigir o documento</label></div></div>';
+            '<div class="choice-list"><label class="choice"><input type="radio" name="fConfirma" value="sim" checked> Sim, é essa empresa</label>' +
+            '<label class="choice"><input type="radio" name="fConfirma" value="nao"> Não, vou corrigir o documento</label></div></div>';
           document.querySelectorAll('input[name="fConfirma"]').forEach(function(r){
             r.addEventListener("change", function(){ if (this.value === "nao"){ $("fDoc").focus(); $("fDoc").select(); } });
           });
         } else {
+          montarServicos(null, false);
           $("docConfirma").innerHTML = "";
           $("campoRazao").hidden = false;
         }
@@ -316,7 +378,11 @@
       if (!servicosMarcados().length) return "Selecione os serviços que deseja cancelar.";
       if (servicosMarcados().indexOf("Outro") >= 0 && !$("fServicoOutro").value.trim()) return "Conte qual é o outro serviço.";
       if (!marcado("fTemOutro")) return "Conte se você possui outro CNPJ conosco.";
-      if (marcado("fTemOutro") === "sim" && !marcado("fOutroCnpj")) return "Conte se o outro CNPJ vai continuar ativo ou também deve ser cancelado.";
+      if (marcado("fTemOutro") === "sim"){
+        var outros = documentosDoTexto($("fOutrosCnpjs").value).filter(function(d){ return d !== doc; });
+        if (!outros.length) return "Informe o outro CNPJ que você possui conosco.";
+        if (!marcado("fOutroCnpj")) return "Conte se o outro CNPJ vai continuar ativo ou também deve ser cancelado.";
+      }
     }
     if (n === 2){
       if (!$("fFator").value) return "Selecione o fator de cancelamento.";
@@ -335,13 +401,22 @@
     }
     mostrarErro("");
     etapaAtual = n;
-    document.querySelectorAll("section[data-etapa]").forEach(function(s){ s.hidden = Number(s.getAttribute("data-etapa")) !== n; });
-    document.querySelectorAll(".passo").forEach(function(p){ p.classList.toggle("ativo", Number(p.getAttribute("data-p")) <= n); });
+    document.querySelectorAll("[data-etapa]").forEach(function(s){ s.hidden = Number(s.getAttribute("data-etapa")) !== n; });
+    document.querySelectorAll(".step").forEach(function(p){
+      var k = Number(p.getAttribute("data-p"));
+      p.classList.toggle("active", k === n);
+      p.classList.toggle("done", k < n);
+    });
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   document.querySelectorAll("[data-ir]").forEach(function(b){
     b.addEventListener("click", function(){ irPara(Number(this.getAttribute("data-ir"))); });
   });
+
+  function documentosDoTexto(v){
+    var pedacos = String(v || "").match(/\d[\d.\-\/]*\d/g) || [];
+    return pedacos.map(digitos).filter(function(d){ return d.length === 11 || d.length === 14; });
+  }
 
   function servicosMarcados(){
     return Array.prototype.map.call(document.querySelectorAll('#servicos input:checked'), function(c){ return c.value; });
@@ -392,6 +467,7 @@
         mostrarErro((j && j.error) || "Não foi possível enviar agora. Tente de novo em instantes.");
       });
   });
+  montarServicos(null, false);
 })();
 </script>
 </body>
