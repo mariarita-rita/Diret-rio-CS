@@ -839,10 +839,12 @@ export async function localizarTask(taskId) {
 }
 
 /** POST em /task/{taskId}/field/{fieldId}. Ambos os ids ja validados pelo endpoint. */
-export async function gravarCampo(taskId, fieldId, value) {
+export async function gravarCampo(taskId, fieldId, value, extra = {}) {
+  // `extra` hoje só serve para `value_options` (ex.: { time: true } em campo
+  // de data, senão o ClickUp guarda só o dia e o horário se perde).
   return cu(`/task/${taskId}/field/${fieldId}`, {
     method: 'POST',
-    body: JSON.stringify({ value }),
+    body: JSON.stringify({ value, ...extra }),
   });
 }
 
@@ -1952,3 +1954,170 @@ export async function espelharAlertas(origemListaId, idNucleo, valor) {
   }
   return true;
 }
+
+// ── Cancelamentos ──────────────────────────────────────────────────────────
+// Lista que alimenta o Painel de Cancelamentos (spec completa em
+// docs/cancelamento-especificacao.md). Os gerentes NÃO têm acesso direto a
+// ela no ClickUp: tudo passa por este servidor, com a chave do painel.
+
+export const LISTA_CANCELAMENTOS = '1400440000018487';
+
+/** Campos da lista Cancelamentos. ID_NUCLEO é o mesmo campo da Carteira. */
+export const CF_CANCELAMENTO = {
+  CNPJ: '6effda2f-b781-485e-8f4a-7ce0ac4353dc',
+  SOLICITANTE: 'e5614543-b3d9-461b-9420-5d822c3eaa2a',
+  EMAIL: '1782f383-f72a-4040-8c37-36d8f836a218',
+  TELEFONE: '1bcbbc5f-6b83-406f-b036-cb30036ef28a',
+  HORARIO: 'fd945366-147a-43e5-adda-ad900a3a2e6c',
+  RESPONSAVEL: '0c96caab-fdf2-43fb-ba98-5a45acef8e24',
+  SERVICOS: '0d4145f2-a98a-4696-b9d9-96304137ddfc',
+  OUTRO_CNPJ: 'd5c86a26-7a5f-4914-a15f-79d5c9f43329',
+  OUTROS_CNPJS: '9c3ad66f-ad8b-45a7-bb15-ee687aac6a60',
+  FATOR: 'b60b4339-cdde-4885-9f9a-a0f627030048',
+  DATA_BAIXA: '1dc2ef1d-a126-4e00-b87d-ec9cf36a9305',
+  DETALHE: 'a1de0bb2-9f87-40b4-81ed-9ebc811384d6',
+  CONTINUAR: '82fef6d3-c613-4aef-86a0-5d0007bf76d5',
+  ACEITE: '4d8d80f0-a6a1-4bda-8605-09ebcca330a4',
+  ORIGEM: 'da6cb11b-02bd-4e3b-87bb-15f77fd2dca5',
+  ID_NUCLEO: CF.ID_NUCLEO,
+  SITUACAO_NUCLEO: '92069259-82c0-45a1-99ae-14c7514fdb4c',
+  APLICATIVOS: 'f415634a-ff65-4349-a6b1-d9383e4f6715',
+  MENSALIDADE: 'e7aa0474-47ef-4dcb-b1b6-5e57dc19f09d',
+  CLIENTE_DESDE: '7790976c-4e53-45e2-a18c-46bc7e171559',
+  CIDADE_UF: '45f7fb56-68f7-4b72-9490-bf6b1cd486df',
+  GERENTE: '314bcc01-77bd-403c-af67-23460b48eed9',
+  CARTEIRA_URL: 'd07cd687-8e66-466c-b8aa-14dfb2b530ec',
+  NIVEL_RISCO: '1dc25866-8f47-436d-820f-adae4e7f145a',
+  SINAL_RISCO: '30921625-cfb8-485a-898d-b42e666aefaf',
+  ACAO_RETENCAO: 'b06d8ff5-a34d-4ff9-ac68-16941619a061',
+  NOVO_VALOR: '0e3242b5-a9b8-42a7-be2f-be8096f8a02b',
+  FORM_FINANCEIRO: '0785d52a-dabf-409f-a393-fa5616925511',
+  PRIMEIRO_CONTATO: '8240de16-3fbf-4e11-a229-c6cd6c25cead',
+  BACKUP: '35fc61c3-f76e-40b7-a10a-535222b0787a',
+  PLANO_GESTOR: '73ba301c-556c-4118-951e-ae43232b622c',
+  CONTRATO_INICIO: '50febda8-8034-4bc7-8331-d3871e4f9324',
+  CONTRATO_FIM: 'b69b2a69-a660-46d8-94a1-95753ff2860c',
+  MULTA_ESTIMADA: 'b02e0de1-5c65-45a7-941b-f35ff2c8777d',
+  BOLETO_VENC: '64d9647c-daf7-4ccc-81e6-159478b398a5',
+  BOLETO_SITUACAO: '3d2c2b38-8e0f-49f0-a2bd-ead6b5604558',
+  BOLETO_VALOR: 'dc3bbe08-d4d5-4363-a8d7-81e0a5b18b0d',
+  SUGESTAO_COBRANCA: '4f9f1ace-cb27-415a-ae43-38f5310bea4b',
+  NAO_COBRAR_MULTA: '79717ce2-9570-4707-b171-f0d2f05d0b88',
+  MOTIVO_ISENCAO: '79f18c81-d159-4dd1-96fa-f63bed064720',
+  JUSTIFICATIVA_ISENCAO: '84e90b87-d036-4698-bda0-098b4105907c',
+};
+
+/** Etapas em que o caso ainda está em aberto (retido/cancelado encerram). */
+const STATUS_CANCELAMENTO_ENCERRADO = new Set(['retido', 'cancelado']);
+
+export async function criarTaskCancelamento(payload) {
+  return cu(`/list/${LISTA_CANCELAMENTOS}/task`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+/**
+ * Casos em aberto (nem retido nem cancelado) para este CNPJ/CPF — 1 chamada,
+ * filtrada no próprio ClickUp. É o que evita um card duplicado quando o
+ * cliente já entrou como "cliente em risco" ou reenviou o formulário.
+ */
+export async function cancelamentosAbertosPorDocumento(doc) {
+  const filtro = encodeURIComponent(
+    JSON.stringify([{ field_id: CF_CANCELAMENTO.CNPJ, operator: '=', value: String(doc) }])
+  );
+  const r = await cu(`/list/${LISTA_CANCELAMENTOS}/task?include_closed=true&custom_fields=${filtro}`);
+  return (r.tasks || []).filter(
+    (t) => !STATUS_CANCELAMENTO_ENCERRADO.has(String(t.status?.status || '').toLowerCase())
+  );
+}
+
+/**
+ * Cliente da Carteira CSM com este ID Núcleo — 1 chamada filtrada no ClickUp,
+ * em vez de getCarteira() (que pagina a lista inteira, ~28 chamadas de uma
+ * cota de 100/min compartilhada pelo time). Rota pública (formulário) não
+ * pode custar isso a cada envio.
+ *
+ * @returns {Promise<{id: string, url: string, gerente: string|null, mrr: number}|null>}
+ */
+export async function carteiraPorIdNucleoFiltrada(idNucleo) {
+  const n = Number(idNucleo);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const filtro = encodeURIComponent(
+    JSON.stringify([{ field_id: CF.ID_NUCLEO, operator: '=', value: n }])
+  );
+  const r = await cu(`/list/${LISTA_CARTEIRA}/task?include_closed=true&custom_fields=${filtro}`);
+  const t = (r.tasks || [])[0];
+  if (!t) return null;
+  return {
+    id: t.id,
+    url: t.url || `https://app.clickup.com/t/${t.id}`,
+    gerente: cfVal(t, CF.GERENTE),
+    mrr: Number(cfVal(t, CF.MRR)) || 0,
+  };
+}
+
+// ── Painel de Cancelamentos (leitura em lote e backup) ────────────────────
+
+/** Lista de Análises - ISSUE: pedidos ao time técnico que viram issue no Jira. */
+export const LISTA_ANALISES_ISSUE = '901326473282';
+
+/** Todas as tasks da lista Cancelamentos, inclusive retido/cancelado (paginado, 100 por página). */
+export async function listarCancelamentos() {
+  const todas = [];
+  for (let page = 0; page < 30; page++) {
+    const r = await cu(`/list/${LISTA_CANCELAMENTOS}/task?include_closed=true&subtasks=false&page=${page}`);
+    const tasks = Array.isArray(r.tasks) ? r.tasks : [];
+    todas.push(...tasks);
+    if (r.last_page !== false || tasks.length < 100) break;
+  }
+  return todas;
+}
+
+/** Metadados da lista Cancelamentos: etapas e campos (com as opções dos drop-downs). */
+export async function metaListaCancelamentos() {
+  const [lista, campos] = await Promise.all([
+    cu(`/list/${LISTA_CANCELAMENTOS}`),
+    cu(`/list/${LISTA_CANCELAMENTOS}/field`),
+  ]);
+  return { statuses: lista.statuses || [], campos: campos.fields || [] };
+}
+
+/** Task com a descrição em markdown (o GET simples devolve só texto puro). */
+export async function obterTaskComMarkdown(taskId) {
+  try {
+    return await cu(`/task/${taskId}?include_markdown_description=true`);
+  } catch (e) {
+    if (e instanceof ErroUpstream && (e.status === 404 || e.status === 400)) return null;
+    throw e;
+  }
+}
+
+export async function criarTaskAnaliseIssue(payload) {
+  return cu(`/list/${LISTA_ANALISES_ISSUE}/task`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+/**
+ * Atribui/remove responsáveis sem derrubar a operação. O ClickUp recusa (400,
+ * ITEM_087) quem não tem acesso à lista — e a lista Cancelamentos fica só com a
+ * Maria: os gerentes trabalham pelo painel. Então a atribuição é um extra.
+ * @returns {Promise<boolean>} true se atribuiu
+ */
+export async function atribuirSePossivel(taskId, add = [], rem = []) {
+  if (!add.length && !rem.length) return false;
+  try {
+    await cu(`/task/${taskId}`, { method: 'PUT', body: JSON.stringify({ assignees: { add, rem } }) });
+    return true;
+  } catch (e) {
+    if (e instanceof ErroUpstream && e.status === 400) {
+      console.warn(`[clickup] responsavel nao atribuido em ${taskId} (sem acesso a lista?)`);
+      return false;
+    }
+    throw e;
+  }
+}
+
+export { cfVal, cfOpcaoId };

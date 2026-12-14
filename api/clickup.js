@@ -109,6 +109,9 @@
 //        "churn"|"renovacao", alvoId, observacao? } -> registra diagnostico
 //        de cancelamento ou handoff de renovacao pro CSM. So nivel csq/gestao.
 //   POST /api/clickup?action=resolver-atividade-csq { id, resolucao? } ->
+//   GET  /api/clickup?action=cancelamentos (+ obter-cancelamento, salvar-cancelamento,
+//        comentar-cancelamento, previa-backup-cancelamento, solicitar-backup-cancelamento)
+//        Painel de Cancelamentos — ver api/_lib/cancelamento-painel.js
 //        fecha uma Atividade persistida (nunca mexe no projeto de
 //        implantacao). So nivel csq/gestao.
 //
@@ -129,6 +132,7 @@ import {
   ErroCorpo,
 } from './_lib/http.js';
 import { exigirSessao, podeEscrever, pertenceAoCsm, ErroConfig } from './_lib/auth.js';
+import { ACOES_PAINEL_CANCELAMENTO, tratarPainelCancelamento } from './_lib/cancelamento-painel.js';
 import {
   alertasDaTask,
   alvoDaDescricaoAtividade,
@@ -367,6 +371,9 @@ export default async function handler(req, res) {
     if (acao === 'criar-atividade-csq' && !NIVEIS_CRIAR_ATIVIDADE.has(sessao.nivel)) {
       return erro(res, 403, 'nivel_nao_permitido', 'Este perfil não tem acesso à fila de Atividades.');
     }
+
+    // Painel de Cancelamentos: permissões próprias (gestao e csm), em _lib/cancelamento-painel.js.
+    if (ACOES_PAINEL_CANCELAMENTO.has(acao)) return await tratarPainelCancelamento(req, res, sessao, acao);
 
     if (req.method === 'GET' && acao === 'carteira') return await lerCarteira(res, sessao);
     if (req.method === 'GET' && acao === 'busca') return await lerBusca(res, sessao);

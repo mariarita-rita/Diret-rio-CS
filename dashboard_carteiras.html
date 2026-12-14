@@ -900,6 +900,11 @@ function buildTabs(){
     CSMS.forEach(c=>tabsCarteira.push({id:c,label:c,csm:c}));
   }
 
+  // Cancelamentos: só gerentes de contas e gestão (o servidor também barra os outros).
+  if(session.nivel==='csm'||session.nivel==='gestao'){
+    tabsCarteira.push({id:'cancelamentos',label:'🚨 Cancelamentos',csm:null});
+  }
+
   const allTabs = [...tabsCarteira, ...tabsEstaticas];
   const primeiraAtiva = allTabs[0]?.id || 'monitoramento';
 
@@ -935,6 +940,8 @@ function switchTab(tabId,csm){
     tabela:       'https://diretoriocs.vercel.app/tabela-precos-cs.html',
     fechamentos:  'https://diretoriocs.vercel.app/fechamentos.html',
     waipe:        'https://diretoriocs.vercel.app/waipe-diagnostico.html',
+    // Mesmo domínio: usa o mesmo cookie de sessão, sem pedir a senha de novo.
+    cancelamentos:'cancelamentos.html',
   };
 
   if(tabId in ABAS_IFRAME){

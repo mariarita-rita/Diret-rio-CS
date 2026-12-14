@@ -22,6 +22,10 @@
 // link visível. Vive NESTE arquivo (não um arquivo próprio) só por causa do
 // teto de 12 Serverless Functions do plano Hobby do Vercel — sem relação de
 // domínio com o resto, além de ambos serem sobre o mesmo formulário.
+//
+// GET/POST /api/formulario-tributario?form=cancelamento — o formulário
+// público de CANCELAMENTO (formulario-cancelamento.html) também mora neste
+// arquivo, pelo mesmo teto de funções. Lógica toda em api/_lib/cancelamento.js.
 
 import { aplicarCors, erro, lerCorpo, taskIdValido, texto, ErroCorpo } from './_lib/http.js';
 import {
@@ -37,6 +41,7 @@ import {
   LISTA_IMPLANTACOES_WAIPE,
 } from './_lib/clickup.js';
 import { sanearDadosTributarios, dadosTributariosParaGravar, lerArquivoAnexo } from './clickup.js';
+import { tratarFormularioCancelamento } from './_lib/cancelamento.js';
 
 // Mesmo teto de api/clickup.js (base64 do anexo + JSON ao redor) — duplicado
 // de propósito, é só uma constante pequena, não vale acoplar os arquivos.
@@ -50,6 +55,10 @@ export default async function handler(req, res) {
       return erro(res, 403, 'origem_nao_permitida', 'Origem não permitida.');
     }
     if (req.method === 'OPTIONS') return res.status(204).end();
+
+    // Formulário público de cancelamento — mora aqui só pelo teto de funções
+    // do plano Hobby (ver api/_lib/cancelamento.js, onde está toda a lógica).
+    if (req.query?.form === 'cancelamento') return await tratarFormularioCancelamento(req, res);
 
     if (req.query?.codigo !== undefined) return await linkCurtoAcao(res, req.query.codigo);
 
