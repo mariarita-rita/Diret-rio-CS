@@ -153,6 +153,11 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
 .timeline-content strong{display:block;margin-bottom:3px;font-size:12px;color:var(--strong)}
 .timeline-content p{margin:0 0 4px;color:#475467;font-size:11.5px;line-height:1.45;white-space:pre-wrap}
 .timeline-content time{color:var(--muted-2);font-size:10px}
+.timeline-item.os .timeline-dot{background:#7C3AED;box-shadow:0 0 0 1px #7C3AED}
+.timeline-item.os.cliente .timeline-dot{background:#fff;box-shadow:0 0 0 1px #7C3AED}
+.fonte-os{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#F3E8FF;color:#6B21A8;font-size:9.5px;font-weight:600;vertical-align:1px}
+.timeline-legenda{display:flex;gap:14px;flex-wrap:wrap;margin:-4px 0 14px;color:var(--muted);font-size:10.5px}
+.timeline-legenda i{display:inline-block;width:9px;height:9px;margin-right:5px;border-radius:50%;vertical-align:-1px}
 
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 13px;border:0;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700;color:#344054;background:#F2F4F7}
 .btn:hover{background:#E4E7EC}
@@ -217,6 +222,7 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
       <select id="f-gerente" onchange="render()" style="display:none"></select>
       <select id="f-origem" onchange="render()"><option value="">Todas as origens</option></select>
       <label><input type="checkbox" id="f-backup" onchange="render()"> Só backup pendente</label>
+      <label><input type="checkbox" id="f-acomp" onchange="render()"> Só sem acompanhamento real</label>
       <label><input type="checkbox" id="f-encerrados" onchange="render()" checked> Mostrar retidos e cancelados (últimos 90 dias)</label>
     </section>
   </div>
@@ -340,6 +346,8 @@ function montarFiltros(){
 
 function backupPendente(c){return c.status!=='retido'&&c.permiteBackup&&/pendente/i.test(c.backup||'');}
 function plural(n,um,varios){return n+' '+(n===1?um:varios);}
+function alertaAcomp(c){return (c.acompanhamento&&c.acompanhamento.alerta)||null;}
+function pesoAlerta(c){const a=alertaAcomp(c);return a?(a.nivel==='alto'?2:1):0;}
 function slaEstourado(c){return c.status==='pedido de cancelamento'&&!c.primeiroContato&&diasUteisDesde(c.criadoEm)>=1;}
 
 function filtrados(){
@@ -348,12 +356,14 @@ function filtrados(){
   const g=document.getElementById('f-gerente').value;
   const o=document.getElementById('f-origem').value;
   const sb=document.getElementById('f-backup').checked;
+  const sa=document.getElementById('f-acomp').checked;
   return casos.filter(c=>{
     if(q&&!(c.razao||'').toLowerCase().includes(q)&&!(qd&&String(c.cnpj||'').includes(qd)))return false;
     if(g==='__sem'&&c.gerente)return false;
     if(g&&g!=='__sem'&&c.gerente!==g)return false;
     if(o&&c.origem!==o)return false;
     if(sb&&!backupPendente(c))return false;
+    if(sa&&!alertaAcomp(c))return false;
     return true;
   });
 }
@@ -373,7 +383,7 @@ function render(){
       const soma=itens.reduce((s,c)=>s+(e.nome==='retido'?(c.novoValor??c.mensalidade??0):(c.mensalidade??0)),0);
       sub=`<div class="column-sub">${reais(soma)}/mês ${e.nome==='retido'?'retidos':'perdidos'}</div>`;
     }
-    itens.sort((a,b)=>(slaEstourado(b)-slaEstourado(a))||((b.mensalidade||0)-(a.mensalidade||0)));
+    itens.sort((a,b)=>(slaEstourado(b)-slaEstourado(a))||(pesoAlerta(b)-pesoAlerta(a))||((b.mensalidade||0)-(a.mensalidade||0)));
     const cls=e.nome==='retido'?'ganho':e.nome==='cancelado'?'perdido':'';
     return `<div class="column ${cls}">
       <div class="column-head"><span class="column-title"><span class="dot" style="background:${esc(e.cor||'#98A2B3')}"></span>${esc(NOMES_COLUNA[e.nome]||cap(e.nome))}</span><span class="count">${itens.length}</span></div>${sub}
@@ -386,6 +396,11 @@ function cap(s){return s.charAt(0).toUpperCase()+s.slice(1);}
 function selosDoCaso(c){
   const b=[];
   if(slaEstourado(c))b.push('<span class="bdg red">Sem contato há '+plural(diasUteisDesde(c.criadoEm),'dia útil','dias úteis')+'</span>');
+  const al=alertaAcomp(c);
+  if(al&&al.codigo==='etapa_sem_registro')b.push('<span class="bdg red" title="'+esc(al.texto)+'">Etapa sem registro de contato</span>');
+  else if(al)b.push('<span class="bdg yel" title="'+esc(al.texto)+'">Sem acompanhamento há '+al.dias+' dias</span>');
+  const proc=c.acompanhamento&&c.acompanhamento.clienteProcurou;
+  if(proc)b.push('<span class="bdg blu" title="O cliente falou conosco depois da última interação do time">Cliente procurou em '+dataBr(proc)+'</span>');
   if(backupPendente(c))b.push('<span class="bdg yel">Backup pendente</span>');
   if(/solicitado/i.test(c.backup||''))b.push('<span class="bdg blu">Backup solicitado</span>');
   if(c.analisado)b.push('<span class="bdg blu">Análise IA</span>');
@@ -419,7 +434,7 @@ function renderResumo(lista){
   const retMes=lista.filter(c=>c.status==='retido'&&doMes(c));
   const canMes=lista.filter(c=>c.status==='cancelado'&&doMes(c));
   const abertos=lista.filter(c=>!ENCERRADOS.has(c.status));
-  const sla=n(slaEstourado),bk=n(backupPendente);
+  const sla=n(slaEstourado),bk=n(backupPendente),sa=n(c=>!!alertaAcomp(c));
   const m=(v,rot,sub,extra)=>`<div class="metric ${extra||''}"><strong>${v}</strong><span>${rot}</span>${sub?`<span class="sub">${sub}</span>`:''}</div>`;
   document.getElementById('resumo').innerHTML=
     m(n(c=>c.status==='cliente em risco'),'Clientes em risco')+
@@ -428,9 +443,27 @@ function renderResumo(lista){
     m(retMes.length,'Retidos no mês',reais(retMes.reduce((s,c)=>s+(c.novoValor??c.mensalidade??0),0)))+
     m(canMes.length,'Cancelados no mês',reais(canMes.reduce((s,c)=>s+(c.mensalidade||0),0)))+
     m(sla,'Pedidos sem 1º contato','SLA de 1 dia útil',sla?'alerta':'')+
+    `<div class="metric ${sa?'alerta clicavel':''}" ${sa?'onclick="filtrarAcomp()" title="Ver só os casos sem acompanhamento real"':''}><strong>${sa}</strong><span>Sem acompanhamento real</span><span class="sub">segundo o Londrisoft OS</span></div>`+
     `<div class="metric ${bk?'alerta clicavel':''}" ${bk?'onclick="filtrarBackup()" title="Ver só os backups pendentes"':''}><strong>${bk}</strong><span>Backups a solicitar</span></div>`;
 }
 function filtrarBackup(){document.getElementById('f-backup').checked=true;render();}
+function filtrarAcomp(){document.getElementById('f-acomp').checked=true;render();}
+
+// Comentário da rotina: "[Londrisoft OS] ..." com uma linha por interação:
+// "- AAAA-MM-DD HH:MM | Canal | Time: Nome | Resumo" (Time:, Cliente: ou Suporte:), hora de Brasília.
+const RE_OS=/^\s*\[Londrisoft OS\]/i;
+function eventosDoOS(com){
+  const ev=[];
+  for(const linha of String(com.texto).split('\n')){
+    const m=linha.match(/^\s*[-•]\s*(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*(.+)$/);
+    if(!m)continue;
+    const data=Date.parse(`${m[1]}T${m[2]||'12:00'}:00-03:00`);
+    const quem=m[4];
+    ev.push({titulo:`${m[3]} · ${quem}`,texto:m[5].trim(),data:isNaN(data)?com.data:data,os:true,cliente:/^(cliente|suporte)/i.test(quem),semHora:!m[2]});
+  }
+  if(!ev.length)ev.push({titulo:'Londrisoft OS',texto:String(com.texto).replace(RE_OS,'').trim(),data:com.data,os:true});
+  return ev;
+}
 
 // ── detalhe ────────────────────────────────────────────────
 async function abrir(id){
@@ -497,8 +530,16 @@ function renderDrawer(){
   if(c.responsavel&&/^n/i.test(c.responsavel))avisos.push('<div class="aviso amarelo">Quem pediu <b>não é o responsável</b> pela empresa (disse que o responsável pediu). Confirme a autorização no contato.</div>');
   if(c.status==='ajuste financeiro'&&!c.formFinanceiro)avisos.push('<div class="aviso azul">Retido com ajuste: envie o formulário ao financeiro com o novo valor e as condições, e marque "Formulário ao financeiro enviado".</div>');
 
-  const eventos=outros.map(x=>({titulo:x.autor||'Comentário',texto:x.texto,data:x.data}));
+  const eventos=[];
+  for(const x of outros){
+    if(RE_OS.test(x.texto))eventos.push(...eventosDoOS(x));
+    else eventos.push({titulo:x.autor||'Comentário',texto:x.texto,data:x.data});
+  }
+  eventos.sort((a,b)=>(b.data||0)-(a.data||0));
   eventos.push({titulo:'Caso criado',texto:c.origem?'Origem: '+c.origem:'',data:c.criadoEm,cinza:true});
+  const ac=c.acompanhamento||{};
+  if(ac.alerta)avisos.unshift(`<div class="aviso ${ac.alerta.nivel==='alto'?'vermelho':'amarelo'}"><b>${ac.alerta.nivel==='alto'?'Etapa sem registro de contato':'Sem acompanhamento real'}.</b> ${esc(ac.alerta.texto)} Se o contato foi feito por outro meio, registre na linha do tempo.</div>`);
+  if(ac.clienteProcurou)avisos.push(`<div class="aviso azul">O cliente falou conosco em <b>${dataBr(ac.clienteProcurou,true)}</b>, depois da última interação do time. Veja na linha do tempo.</div>`);
 
   document.getElementById('dr-body').innerHTML=`
     <section class="summary">
@@ -518,6 +559,10 @@ function renderDrawer(){
       ${kv('Origem',esc(c.origem))}${kv('Primeiro contato',c.primeiroContato?dataBr(c.primeiroContato):'ainda não registrado')}
       ${kv('Tempo como cliente',esc(tempoDeCasa(c.clienteDesde)||'—')+(c.clienteDesde?` <span style="font-weight:500;color:var(--muted)">(desde ${dataBr(c.clienteDesde)})</span>`:''))}
       ${kv('Serviços citados',esc((c.servicos||[]).join(', ')))}
+      ${kv('Última interação do time (Londrisoft OS)',c.osUltimaInteracaoTime?dataBr(c.osUltimaInteracaoTime,true):(c.osSincronizadoAte?'nenhuma registrada':'—'))}
+      ${kv('Último contato do cliente (Londrisoft OS)',c.osUltimoContatoCliente?dataBr(c.osUltimoContatoCliente,true):(c.osSincronizadoAte?'nenhum registrado':'—'))}
+      ${kv('Na etapa atual desde',c.etapaDesde?dataBr(c.etapaDesde,true):'—')}
+      ${kv('Sincronizado com o Londrisoft OS até',c.osSincronizadoAte?dataBr(c.osSincronizadoAte,true):'ainda não sincronizado')}
     </div></section>
 
     <section class="sec"><h3>Motivo informado</h3>
@@ -577,8 +622,9 @@ function renderDrawer(){
     </section>
 
     <section class="sec"><h3>Linha do tempo</h3>
-      <ol class="timeline">${eventos.map(ev=>`<li class="timeline-item ${ev.cinza?'cinza':''}"><span class="timeline-dot"></span><div class="timeline-content">
-        <strong>${esc(ev.titulo)}</strong>${ev.texto?`<p>${esc(ev.texto)}</p>`:''}<time>${dataBr(ev.data,true)}</time></div></li>`).join('')}</ol>
+      <div class="timeline-legenda"><span><i style="background:var(--primary)"></i>Comentários do painel</span><span><i style="background:#7C3AED"></i>Time falou com o cliente</span><span><i style="background:#fff;box-shadow:0 0 0 1px #7C3AED"></i>Cliente nos procurou</span></div>
+      <ol class="timeline">${eventos.map(ev=>`<li class="timeline-item ${ev.cinza?'cinza':''} ${ev.os?'os':''} ${ev.cliente?'cliente':''}"><span class="timeline-dot"></span><div class="timeline-content">
+        <strong>${esc(ev.titulo)}${ev.os?'<span class="fonte-os">Londrisoft OS</span>':''}</strong>${ev.texto?`<p>${esc(ev.texto)}</p>`:''}<time>${dataBr(ev.data,!ev.semHora)}</time></div></li>`).join('')}</ol>
     </section>
 
     <section class="sec"><h3>Próxima ação</h3>

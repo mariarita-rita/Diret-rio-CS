@@ -152,6 +152,11 @@ Calculadas no envio do formulário, com a data do pedido (horário de Brasília)
 - Quadro por etapa, com retido e cancelado como ganho e perdido (últimos 90 dias). Resumo: em risco, pedidos sem tratativa, valor em risco, retidos e cancelados no mês, pedidos sem 1º contato (SLA 1 dia útil) e backups a solicitar.
 - Card: contato, risco, pedido do cliente, dados do cliente, cobrança e multa (com isenção), retenção, backup, análise IA (comentários `[Análise IA`) e comentários.
 - Regras automáticas ao mudar a etapa: "em contato" preenche a data do 1º contato se estiver vazia; "inativação financeira" ou "cancelado" marcam o backup como "Pendente de solicitação" (plano nuvem) ou "Não se aplica" (demais).
+- Toda mudança de etapa grava "Etapa desde".
+- Acompanhamento real: a rotina diária `docs/prompt-rotina-acompanhamento-os.md` traz as interações do Londrisoft OS para a linha do tempo e grava as datas "OS - ...". O painel sinaliza:
+  - etapa de contato sem registro;
+  - sem acompanhamento há mais dias que o limite da etapa;
+  - cliente que nos procurou depois do último contato do time.
 - Comentários feitos pelo painel saem com o nome de quem está logado (a chave do ClickUp é uma só).
 - **Responsável no ClickUp é opcional:** a lista é compartilhada só com a Maria, e o ClickUp recusa atribuir quem não tem acesso. O formulário e o painel tentam atribuir o gerente e seguem sem ele se não der.
 - Pedido de backup: cria a tarefa na Análises - ISSUE e **depois** muda para `aguardando jira` (a integração reage à mudança de status).

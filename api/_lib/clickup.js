@@ -2005,6 +2005,11 @@ export const CF_CANCELAMENTO = {
   NAO_COBRAR_MULTA: '79717ce2-9570-4707-b171-f0d2f05d0b88',
   MOTIVO_ISENCAO: '79f18c81-d159-4dd1-96fa-f63bed064720',
   JUSTIFICATIVA_ISENCAO: '84e90b87-d036-4698-bda0-098b4105907c',
+  // Acompanhamento real (rotina diária do Londrisoft OS + painel)
+  ETAPA_DESDE: '707b64eb-f02b-412f-962c-74f4c24e7e28',
+  OS_SINCRONIZADO_ATE: '57f9167e-d754-4f85-a4b0-6ebf6c637491',
+  OS_ULTIMA_INTERACAO_TIME: 'f94e0174-6f4d-46e6-b56c-2f492755ddbb',
+  OS_ULTIMO_CONTATO_CLIENTE: '282ce7ca-0310-406d-b6dc-27ee4cd6eca9',
 };
 
 /** Etapas em que o caso ainda está em aberto (retido/cancelado encerram). */

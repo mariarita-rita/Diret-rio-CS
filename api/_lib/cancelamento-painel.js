@@ -201,7 +201,86 @@ function mapCaso(t) {
     motivoIsencao: v(CF.MOTIVO_ISENCAO),
     motivoIsencaoId: cfOpcaoId(t, CF.MOTIVO_ISENCAO),
     justificativaIsencao: v(CF.JUSTIFICATIVA_ISENCAO),
+
+    etapaDesde: num(v(CF.ETAPA_DESDE)),
+    osSincronizadoAte: num(v(CF.OS_SINCRONIZADO_ATE)),
+    osUltimaInteracaoTime: num(v(CF.OS_ULTIMA_INTERACAO_TIME)),
+    osUltimoContatoCliente: num(v(CF.OS_ULTIMO_CONTATO_CLIENTE)),
   };
+}
+
+// ── Acompanhamento real (Londrisoft OS) ──────────────────────────────────
+//
+// A rotina diária do Claude lê o Londrisoft OS e grava nos campos "OS - ..."
+// a última ligação/mensagem/reunião do time e até quando já sincronizou.
+// Aqui só se compara datas; o alerta sai igual na lista e no detalhe.
+
+const DIA_MS = 86400000;
+const STATUS_ENCERRADOS = new Set(['retido', 'cancelado']);
+/** Etapas em que o gerente diz estar falando com o cliente. */
+export const ETAPAS_DE_CONTATO = new Set(['em contato', 'em acompanhamento', 'em negociação']);
+/** Dias sem interação do time até virar "sem acompanhamento real". */
+export const LIMITE_SEM_ACOMPANHAMENTO = {
+  'pedido de cancelamento': 2,
+  'em contato': 3,
+  'em negociação': 3,
+  'em acompanhamento': 7,
+  'cliente em risco': 7,
+};
+/** Interação até 2 dias antes da mudança de etapa ainda conta para ela. */
+const TOLERANCIA_ANTES_DA_ETAPA_MS = 2 * DIA_MS;
+/** Depois de mudar a etapa, o gerente tem 1 dia antes do alerta. */
+const CARENCIA_ETAPA_MS = DIA_MS;
+
+function diaMes(ms) {
+  const d = new Date(ms - 3 * 3600000);
+  return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+/**
+ * { alerta: {codigo, nivel, texto} | null, clienteProcurou: ms | null, sincronizado: bool }
+ * nivel: "alto" (etapa sem registro) ou "medio" (sem acompanhamento real).
+ */
+export function avaliarAcompanhamento(c, agora = Date.now()) {
+  const r = { alerta: null, clienteProcurou: null, sincronizado: !!c.osSincronizadoAte };
+  if (STATUS_ENCERRADOS.has(c.status) || !c.osSincronizadoAte) return r;
+  const sinc = c.osSincronizadoAte;
+  const ultTime = c.osUltimaInteracaoTime || 0;
+  const desde = c.etapaDesde || c.criadoEm || 0;
+
+  if (c.osUltimoContatoCliente && c.osUltimoContatoCliente > ultTime) r.clienteProcurou = c.osUltimoContatoCliente;
+
+  if (ETAPAS_DE_CONTATO.has(c.status) && desde && sinc >= desde && agora - desde >= CARENCIA_ETAPA_MS &&
+      ultTime < desde - TOLERANCIA_ANTES_DA_ETAPA_MS) {
+    r.alerta = {
+      codigo: 'etapa_sem_registro',
+      nivel: 'alto',
+      texto: `Em "${c.status}" desde ${diaMes(desde)}, mas sem ligação, mensagem ou reunião do time registrada no Londrisoft OS.`,
+    };
+    return r;
+  }
+
+  const limite = LIMITE_SEM_ACOMPANHAMENTO[c.status];
+  if (limite) {
+    const ref = Math.max(ultTime, c.criadoEm || 0);
+    const dias = Math.floor((agora - ref) / DIA_MS);
+    if (ref && dias > limite) {
+      r.alerta = {
+        codigo: 'sem_acompanhamento',
+        nivel: 'medio',
+        dias,
+        texto: ultTime
+          ? `Sem interação do time com o cliente há ${dias} dias (última em ${diaMes(ultTime)}, Londrisoft OS).`
+          : `Nenhuma interação do time com o cliente desde a abertura do caso (${dias} dias, Londrisoft OS).`,
+      };
+    }
+  }
+  return r;
+}
+
+
+function comAcompanhamento(caso, agora = Date.now()) {
+  return { ...caso, acompanhamento: avaliarAcompanhamento(caso, agora) };
 }
 
 function podeVer(sessao, caso) {
@@ -251,7 +330,8 @@ function assinatura(sessao) {
 
 async function listar(res, sessao) {
   const [tasks, m] = await Promise.all([listarCancelamentos(), meta()]);
-  const casos = tasks.map(mapCaso).filter((c) => podeVer(sessao, c));
+  const agora = Date.now();
+  const casos = tasks.map(mapCaso).filter((c) => podeVer(sessao, c)).map((c) => comAcompanhamento(c, agora));
   res.setHeader('Cache-Control', 'no-store');
   return res.status(200).json({ casos, meta: m, sessao: { nivel: sessao.nivel, csm: sessao.csm, nome: sessao.nome } });
 }
@@ -269,7 +349,7 @@ async function obter(req, res, sessao) {
     .sort((a, b) => (b.data || 0) - (a.data || 0));
   res.setHeader('Cache-Control', 'no-store');
   return res.status(200).json({
-    caso: r.caso,
+    caso: comAcompanhamento(r.caso),
     descricao: String(r.task.markdown_description || r.task.description || ''),
     comentarios,
   });
@@ -362,7 +442,10 @@ async function salvar(req, res, sessao) {
     if (x.valor === null) await limparCampo(caso.id, x.def.id);
     else await gravarCampo(caso.id, x.def.id, x.valor, x.def.tipo === 'data' ? { value_options: { time: true } } : {});
   }
-  if (status && status !== caso.status) await atualizarTask(caso.id, { status });
+  if (status && status !== caso.status) {
+    await atualizarTask(caso.id, { status });
+    await gravarCampo(caso.id, CF.ETAPA_DESDE, agora, { value_options: { time: true } }).catch(() => {});
+  }
   const troca = mudancas.find((x) => x.chave === 'gerente');
   if (troca && troca.valor) {
     const novoUser = usuarioGerente(rotuloOpcao(m, 'gerente', troca.valor));
@@ -377,7 +460,7 @@ async function salvar(req, res, sessao) {
   }
 
   const atualizado = await obterTaskComMarkdown(caso.id);
-  return res.status(200).json({ ok: true, caso: mapCaso(atualizado) });
+  return res.status(200).json({ ok: true, caso: comAcompanhamento(mapCaso(atualizado)) });
 }
 
 function rotuloOpcao(m, chave, idOpcao) {
@@ -509,4 +592,4 @@ export async function tratarPainelCancelamento(req, res, sessao, acao) {
 }
 
 // Para os testes.
-export const _interno = { mapCaso, converter, BACKUP_OPCAO, opcaoGerente };
+export const _interno = { mapCaso, converter, BACKUP_OPCAO, opcaoGerente, avaliarAcompanhamento };
