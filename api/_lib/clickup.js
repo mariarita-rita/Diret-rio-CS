@@ -900,12 +900,11 @@ export async function criarSubtaskAgente(parentId, payload) {
  * definir-gerente-contas em clickup.js) — não é ordem alfabética nem a
  * mesma do ClickUp.
  */
-// Guilherme Camargo (opção e9e55de1-cf37-48c9-9760-c6d50c474dde) saiu da equipe
-// em dez/2026 e saiu do rodízio. A opção continua existindo no ClickUp porque os
-// clientes dele ainda apontam para ela até serem redistribuídos.
+// Guilherme Camargo (opção e9e55de1-cf37-48c9-9760-c6d50c474dde) e Lucineia Felix
+// (cbcf04f4-da02-4ff7-8515-c2e3ab53961e) saíram da equipe em dez/2026: fora do
+// rodízio, e as carteiras deles foram redistribuídas entre Gian e Patricia.
 export const GERENTE_OPCOES = [
   { nome: 'Gian Luca', id: '7fe6407b-3c75-48b1-bfb5-d429be6d68d8' },
-  { nome: 'Lucineia Felix', id: 'cbcf04f4-da02-4ff7-8515-c2e3ab53961e' },
   { nome: 'Patricia Carvalho', id: 'c6e1ad22-ed55-42ea-9ea7-88ff3df65a18' },
 ];
 
@@ -1512,7 +1511,6 @@ export const ISM_OPCOES = [
  */
 export const CSM_OPCOES = [
   { id: 99916966, nome: 'Gian Luca' },
-  { id: 118095186, nome: 'Lucineia Felix' },
   { id: 118095192, nome: 'Patricia Carvalho' },
 ];
 

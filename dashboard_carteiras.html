@@ -64,8 +64,6 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--brand-bg);color:v
 .tab-item .dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex-shrink:0}
 .tab-item.active{color:var(--brand-night);border-bottom:2px solid var(--brand-night)}
 .tab-item[data-csm="Gian Luca"].active{color:#1B5E8C;border-bottom-color:#5BA4D4}
-.tab-item[data-csm="Lucineia Felix"].active{color:#5B3D8C;border-bottom-color:#A78BCA}
-.tab-item[data-csm="Guilherme Camargo"].active{color:#1A6B3A;border-bottom-color:#5BAF7A}
 .tab-item[data-csm="Patricia Carvalho"].active{color:#713F12;border-bottom-color:#CA8A04}
 .csm-banner{display:none;padding:8px 2rem;font-size:12px;font-weight:500;align-items:center;gap:8px}
 .csm-banner.visible{display:flex}
@@ -148,7 +146,7 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--brand-bg);color:v
    cartão fino anterior saíram junto com ele. */
 
 /* ── GESTÃO CARDS ── */
-.gestao-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:1.25rem}
+.gestao-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-bottom:1.25rem}
 .gestao-card{background:#fff;border-radius:14px;border:1px solid var(--neutral-200);
   padding:16px;border-top:3px solid var(--brand)}
 .gestao-card-nome{font-size:13px;font-weight:600;color:var(--brand-night);margin-bottom:10px;
@@ -503,7 +501,7 @@ tr:not(.row-cancelado):hover td{background:var(--brand-bg);cursor:pointer}
 const PAGE_SIZE        = 50;
 const MESES_A_FRENTE   = 2;
 const MESES = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
-const CSMS  = ['Gian Luca','Lucineia Felix','Guilherme Camargo','Patricia Carvalho'];
+const CSMS  = ['Gian Luca','Patricia Carvalho'];
 
 // Metas DESLIGADAS temporariamente (dez/2026: sem metas individuais nem de equipe).
 // Some com a barra de período, a régua individual, o bloco de equipe, os cards
@@ -526,8 +524,6 @@ const MOTIVO_MIGRACAO_CNPJ = '00c64f34-41e0-4fb2-8f70-17a55b803507';
 
 const CSM_COLORS = {
   'Gian Luca':         {dot:'#5BA4D4',bg:'#EBF4FB',text:'#1B5E8C',border:'#BDD9EE'},
-  'Lucineia Felix':    {dot:'#A78BCA',bg:'#F3EEF9',text:'#5B3D8C',border:'#D4BEF0'},
-  'Guilherme Camargo': {dot:'#5BAF7A',bg:'#EBF7EF',text:'#1A6B3A',border:'#B5DEC4'},
   'Patricia Carvalho': {dot:'#CA8A04',bg:'#FEFCE8',text:'#713F12',border:'#FDE68A'},
 };
 // Abas por nível de acesso
@@ -1170,7 +1166,7 @@ function renderAll(){
 
     metricsEl.className='metrics c4';
     metricsEl.innerHTML=
-      mHTML('Clientes',tot.toLocaleString('pt-BR'),'4 gerentes · ativos',accent)+
+      mHTML('Clientes',tot.toLocaleString('pt-BR'),CSMS.length+' gerentes · ativos',accent)+
       mHTML('MRR Total',fmtc(mrrTotal),'receita recorrente',accent)+
       mHTML('Em Risco 🔴',emRisco+'','MRR em risco: '+fmtc(mrrRisco),accent,'danger')+
       mHTML('Inadimplentes',inadim.toLocaleString('pt-BR'),'financeiro pendente',accent,'warn');

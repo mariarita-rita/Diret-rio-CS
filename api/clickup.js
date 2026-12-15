@@ -2505,7 +2505,7 @@ async function criarImplantacaoAcao(req, res, sessao) {
 }
 
 /**
- * Ordem do rodízio ANTES de dez/2026, quando o Guilherme saiu. Só serve para ler
+ * Ordem do rodízio ANTES de dez/2026, quando Guilherme e Lucineia saíram. Só serve para ler
  * o `rodizioIndex` dos projetos gravados antes de existir `rodizioGerente`: o
  * índice aponta para esta lista, não para a GERENTE_OPCOES atual.
  */
@@ -2515,7 +2515,7 @@ const RODIZIO_ORDEM_ANTIGA = ['Gian Luca', 'Guilherme Camargo', 'Lucineia Felix'
  * Índice em GERENTE_OPCOES de quem vem depois do último sorteado. Pelo NOME, e
  * não pelo índice: tirar alguém da lista desloca os índices e faria o rodízio
  * pular ou repetir gente. Se o último saiu da equipe, segue a ordem antiga até
- * achar alguém que ainda está (Guilherme -> Lucineia).
+ * achar alguém que ainda está (Guilherme ou Lucineia -> Patricia).
  */
 function proximoNoRodizio(ultimoEstado) {
   if (!ultimoEstado) return 0;

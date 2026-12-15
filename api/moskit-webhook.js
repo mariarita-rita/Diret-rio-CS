@@ -67,7 +67,6 @@ import {
 // das duas listas) cai no mesmo default seguro de CSM em branco.
 const CSM_CRIADOR_IDS = new Set([
   144977, // Gian Luca
-  153658, // Lucineia Felix
   156549, // Patrícia Carvalho
 ]);
 

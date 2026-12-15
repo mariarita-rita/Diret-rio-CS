@@ -107,7 +107,6 @@ Uma variável por perfil. O valor é sempre o **hash**, no formato
 | `AUTH_CONSULTA`       | Consulta Geral    | `consulta` | —            |
 | `AUTH_GESTAO`         | Gestão            | `gestao`   | todas        |
 | `AUTH_CSM_GIAN`       | Gian Luca         | `csm`      | Gian Luca         |
-| `AUTH_CSM_LUCINEIA`   | Lucineia Felix    | `csm`      | Lucineia Felix    |
 | `AUTH_CSM_PATRICIA`   | Patricia Carvalho | `csm`      | Patricia Carvalho |
 | `AUTH_ISM_BRUNO`      | Bruno Vaz         | `ism`      | implantação (igual gestão), agenda só a própria |
 | `AUTH_ISM_ERICA`      | Erica Fernanda    | `ism`      | implantação (igual gestão), agenda só a própria |

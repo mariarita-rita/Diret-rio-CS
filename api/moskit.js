@@ -33,7 +33,6 @@ const CREATED_BY = 133497;
 // Responsaveis no Moskit, resolvidos a partir do gerente registrado no ClickUp.
 const RESPONSAVEIS = {
   'Gian Luca': 144977,
-  'Lucineia Felix': 153658,
   'Patricia Carvalho': 156549,
 };
 

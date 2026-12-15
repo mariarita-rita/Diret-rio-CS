@@ -109,7 +109,6 @@ const stubClickup = `
   export function corpoDoModelo(description) { return description || ''; }
   export const GERENTE_OPCOES = [
     { nome: 'Gian Luca', id: 'stub-gerente-gian' },
-    { nome: 'Lucineia Felix', id: 'stub-gerente-lucineia' },
     { nome: 'Patricia Carvalho', id: 'stub-gerente-patricia' },
   ];
   export async function criarClienteCarteira() { return { id: 'stub-cliente-carteira' }; }
@@ -130,7 +129,6 @@ const stubClickup = `
   export async function atualizarComentario() { return {}; }
   export const CSM_OPCOES = [
     { id: 99916966, nome: 'Gian Luca' },
-    { id: 118095186, nome: 'Lucineia Felix' },
     { id: 118095192, nome: 'Patricia Carvalho' },
   ];
   export const PESSOAS_MENCIONAVEIS = [
@@ -4221,20 +4219,20 @@ console.log('\n[49] definir-gerente-contas: rodizio fixo + criacao na Carteira')
   checar('  grava rodizioIndex 0 e o CSM no projeto', escritasProjeto[0]?.markdown_description.includes('**CSM:** Gian Luca') && escritasProjeto[0]?.markdown_description.includes('"rodizioIndex":0'), true);
   checar('  cria o cliente na Carteira com idNucleo NUMERICO e o id da opcao certa', carteiraCriada[0]?.custom_fields?.some((c) => c.value === 123456) && carteiraCriada[0]?.custom_fields?.some((c) => c.value === '7fe6407b-3c75-48b1-bfb5-d429be6d68d8'), true);
 
-  // Rodizio seguinte: ja existe 1 projeto com rodizioIndex:0 (Gian) -> cai no proximo (Lucineia; Guilherme saiu em dez/2026).
+  // Rodizio seguinte: ja existe 1 projeto com rodizioIndex:0 (Gian) -> cai no proximo (Patricia; Guilherme e Lucineia sairam em dez/2026).
   projetosExistentes = [{ id: 'outroProjeto', description: `Contexto\n\n${JSON.stringify({ rodizioIndex: 0, rodizioEm: Date.now() - 1000 })}` }];
   escritasProjeto.length = 0;
   const segundoRodizio = await chamarPost(GESTAO, { id: 'tProjGerente' });
-  checar('definir-gerente-contas: rodizio seguinte -> 200, Lucineia Felix', [segundoRodizio.code, segundoRodizio.corpo.gerente], [200, 'Lucineia Felix']);
+  checar('definir-gerente-contas: rodizio seguinte -> 200, Patricia Carvalho', [segundoRodizio.code, segundoRodizio.corpo.gerente], [200, 'Patricia Carvalho']);
 
-  // Projeto antigo (sem rodizioGerente) com rodizioIndex:1 = Guilherme na ordem antiga -> segue para Lucineia.
+  // Projeto antigo (sem rodizioGerente) com rodizioIndex:1 = Guilherme na ordem antiga -> segue para Patricia.
   projetosExistentes = [{ id: 'outroProjeto', description: `Contexto
 
 ${JSON.stringify({ rodizioIndex: 1, rodizioEm: Date.now() - 1000 })}` }];
   escritasProjeto.length = 0;
   const aposGuilherme = await chamarPost(GESTAO, { id: 'tProjGerente' });
-  checar('definir-gerente-contas: ultimo foi o Guilherme (indice antigo) -> Lucineia Felix', [aposGuilherme.code, aposGuilherme.corpo.gerente], [200, 'Lucineia Felix']);
-  checar('  grava rodizioGerente pelo nome', escritasProjeto[0]?.markdown_description.includes('"rodizioGerente":"Lucineia Felix"'), true);
+  checar('definir-gerente-contas: ultimo foi o Guilherme (indice antigo) -> Patricia Carvalho', [aposGuilherme.code, aposGuilherme.corpo.gerente], [200, 'Patricia Carvalho']);
+  checar('  grava rodizioGerente pelo nome', escritasProjeto[0]?.markdown_description.includes('"rodizioGerente":"Patricia Carvalho"'), true);
 
   // CSM ja definido -> 409, nao roda de novo.
   estadoProjeto = { ...estadoProjeto };
