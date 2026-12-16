@@ -37,6 +37,8 @@ NO DIA A DIA
   painel troca de conversa sozinho. Fora de um atendimento, a conversa
   recomeça depois de 30 minutos parada. "Nova conversa" recomeça na hora.
 - "Copiar mensagem" copia só a sugestão de texto para o cliente.
+- Em cada resposta, marque 👍 (ajudou) ou 👎 (não ajudou). No 👎, conte em
+  poucas palavras o que faltou. Isso mostra à gestão o que precisa melhorar.
 
 PRIVACIDADE
 - Não cole senhas, senha de certificado digital, dados de cartão nem

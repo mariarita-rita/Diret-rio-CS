@@ -27,3 +27,19 @@ alter table assistente_conversas enable row level security;
 -- Projetos Supabase novos não dão acesso automático às tabelas criadas por
 -- SQL: libera só para o servidor (service_role). anon/authenticated ficam sem acesso.
 grant select, insert, update, delete on table assistente_conversas to service_role;
+
+-- Avaliação de cada resposta (👍/👎 no painel). Uma linha por resposta avaliada;
+-- clicar de novo troca a nota. "indice" é a posição da resposta em mensagens.
+create table if not exists assistente_avaliacoes (
+  conversa_id   uuid not null,
+  indice        int  not null,
+  email         text not null,
+  nota          smallint not null check (nota in (-1, 1)),
+  comentario    text,
+  criada_em     timestamptz not null default now(),
+  atualizada_em timestamptz not null default now(),
+  primary key (conversa_id, indice)
+);
+create index if not exists assistente_avaliacoes_atualizada_idx on assistente_avaliacoes (atualizada_em desc);
+alter table assistente_avaliacoes enable row level security;
+grant select, insert, update, delete on table assistente_avaliacoes to service_role;

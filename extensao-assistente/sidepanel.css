@@ -40,7 +40,13 @@ button { font: inherit; cursor: pointer; }
 .msg a { color: var(--azul); }
 .msg code { background: var(--fundo); padding: 1px 4px; border-radius: 4px; }
 .msg pre { background: var(--fundo); padding: 8px; border-radius: 6px; white-space: pre-wrap; margin: 4px 0 8px; }
-.msg .rodape { margin-top: 8px; text-align: right; }
+.msg .rodape { margin-top: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.avaliacao { display: inline-flex; align-items: center; gap: 4px; }
+.nota { background: none; border: 1px solid var(--borda); border-radius: 6px; padding: 0 6px; font-size: 13px; line-height: 22px; opacity: .7; }
+.nota:hover { opacity: 1; }
+.nota.marcada { opacity: 1; border-color: var(--azul); background: var(--azul-claro); }
+.comentario { display: flex; gap: 6px; margin-top: 6px; }
+.comentario input { flex: 1; min-width: 0; padding: 4px 8px; border: 1px solid var(--borda); border-radius: 6px; background: var(--fundo); color: var(--texto); font: inherit; font-size: 13px; }
 .pensando { color: var(--suave); font-style: italic; }
 
 .entrada { display: flex; gap: 8px; align-items: flex-end; padding: 10px 14px; background: var(--cartao);

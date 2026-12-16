@@ -66,11 +66,25 @@ export async function salvarConversaAssistente({ id, email, atendimento, mensage
   });
 }
 
-/** Apaga conversas paradas há mais de RETENCAO_DIAS (LGPD: guardar só o necessário). */
-export async function limparConversasAssistenteAntigas() {
-  const limite = new Date(Date.now() - RETENCAO_DIAS * 24 * 60 * 60 * 1000).toISOString();
-  await sb(`/assistente_conversas?atualizada_em=lt.${encodeURIComponent(limite)}`, {
-    method: 'DELETE',
-    headers: { Prefer: 'return=minimal' },
+/** Grava (ou troca) a avaliação 👍/👎 de uma resposta. */
+export async function salvarAvaliacaoAssistente({ conversaId, indice, email, nota, comentario }) {
+  await sb('/assistente_avaliacoes?on_conflict=conversa_id,indice', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify({
+      conversa_id: conversaId,
+      indice,
+      email,
+      nota,
+      comentario: comentario || null,
+      atualizada_em: new Date().toISOString(),
+    }),
   });
+}
+
+/** Apaga conversas e avaliações paradas há mais de RETENCAO_DIAS (LGPD: guardar só o necessário). */
+export async function limparConversasAssistenteAntigas() {
+  const limite = encodeURIComponent(new Date(Date.now() - RETENCAO_DIAS * 24 * 60 * 60 * 1000).toISOString());
+  await sb(`/assistente_conversas?atualizada_em=lt.${limite}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+  await sb(`/assistente_avaliacoes?atualizada_em=lt.${limite}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
 }

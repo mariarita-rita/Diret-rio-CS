@@ -122,7 +122,7 @@ function desenhar() {
   const caixa = $('mensagens');
   caixa.innerHTML = '';
   $('vazio').hidden = mensagens.length > 0;
-  for (const m of mensagens) {
+  for (const [indice, m] of mensagens.entries()) {
     const div = document.createElement('div');
     div.className = `msg ${m.papel === 'usuario' ? 'usuario' : 'assistente'}`;
     if (m.papel === 'usuario') {
@@ -152,8 +152,10 @@ function desenhar() {
         try { await navigator.clipboard.writeText(m.texto); copiar.textContent = 'Copiado'; } catch { copiar.textContent = 'Não copiou'; }
         setTimeout(() => { copiar.textContent = 'Copiar tudo'; }, 1500);
       });
+      rodape.appendChild(montarAvaliacao(m, indice));
       rodape.appendChild(copiar);
       div.appendChild(rodape);
+      if (m.nota === -1 && !m.comentarioEnviado) div.appendChild(montarComentario(m, indice));
     }
     caixa.appendChild(div);
   }
@@ -164,6 +166,78 @@ function desenhar() {
     caixa.appendChild(p);
   }
   $('conversa').scrollTop = $('conversa').scrollHeight;
+}
+
+// ── Avaliação 👍/👎 de cada resposta (vai para a gestão) ─────────────────
+async function enviarAvaliacao(m, indice, comentario) {
+  const conversa = conversas[chaveAtual];
+  if (!conversa) return false;
+  try {
+    const r = await fetch(`${API}?action=assistente-avaliar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ conversa_id: conversa.id, indice, nota: m.nota, comentario: comentario || '' }),
+    });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
+function montarAvaliacao(m, indice) {
+  const caixa = document.createElement('span');
+  caixa.className = 'avaliacao';
+  const rotulo = document.createElement('span');
+  rotulo.className = 'pequeno';
+  rotulo.textContent = 'Ajudou?';
+  caixa.appendChild(rotulo);
+  for (const [nota, icone, titulo] of [[1, '👍', 'Ajudou'], [-1, '👎', 'Não ajudou']]) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `nota${m.nota === nota ? ' marcada' : ''}`;
+    b.textContent = icone;
+    b.title = titulo;
+    b.setAttribute('aria-pressed', String(m.nota === nota));
+    b.addEventListener('click', async () => {
+      if (m.nota === nota) return;
+      m.nota = nota;
+      m.comentarioEnviado = false;
+      salvarConversas();
+      desenhar();
+      if (!(await enviarAvaliacao(m, indice))) mostrarErro('Não foi possível registrar a avaliação. Tente de novo.');
+    });
+    caixa.appendChild(b);
+  }
+  return caixa;
+}
+
+function montarComentario(m, indice) {
+  const form = document.createElement('form');
+  form.className = 'comentario';
+  const campo = document.createElement('input');
+  campo.type = 'text';
+  campo.maxLength = 1000;
+  campo.placeholder = 'O que faltou? (opcional)';
+  const ok = document.createElement('button');
+  ok.type = 'submit';
+  ok.className = 'link';
+  ok.textContent = 'Enviar';
+  form.append(campo, ok);
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const texto = campo.value.trim();
+    if (!texto) return;
+    ok.disabled = true;
+    if (await enviarAvaliacao(m, indice, texto)) {
+      m.comentarioEnviado = true;
+      salvarConversas();
+      form.replaceWith(Object.assign(document.createElement('p'), { className: 'pequeno', textContent: 'Obrigado! Isso ajuda a melhorar o assistente.' }));
+    } else {
+      ok.disabled = false;
+      mostrarErro('Não foi possível enviar o comentário. Tente de novo.');
+    }
+  });
+  return form;
 }
 
 function mostrarErro(texto) {
