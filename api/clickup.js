@@ -209,6 +209,7 @@ import {
   resolucaoDaDescricaoAtividade,
   responsavelDaDescricaoReserva,
   serieDaDescricaoReserva,
+  internaDaDescricaoReserva,
   soDigitos,
   statusDaDescricaoAtividade,
   statusDaDescricaoReserva,
@@ -3576,7 +3577,7 @@ function sanearListaEmails(lista) {
  * preservar um campo ao reescrever a description inteira (foi assim que
  * convidados quase se perdeu num reescrita anterior de atualizar-reserva).
  */
-export function linhasDescricaoReserva({ projetoId, linkReuniao, convidados, status, reagendadoPor, proximaReservaId, responsavelId, googleEventId, serie }) {
+export function linhasDescricaoReserva({ projetoId, linkReuniao, convidados, status, reagendadoPor, proximaReservaId, responsavelId, googleEventId, serie, interna }) {
   return [
     projetoId ? `**Projeto:** ${projetoId}` : null,
     // Ver responsavelIdDaReserva: gravado sempre, não só como fallback —
@@ -3596,6 +3597,8 @@ export function linhasDescricaoReserva({ projetoId, linkReuniao, convidados, sta
     // Série de repetição (ver serieDaDescricaoReserva) — preservada em TODA
     // reescrita da description, senão a marca se perderia ao colar um link.
     serie ? `**Serie:** ${serie.id}|${serie.indice}|${serie.total}|${serie.intervaloDias}` : null,
+    // Reunião interna (ver internaDaDescricaoReserva) — preservada em toda reescrita.
+    interna ? '**Tipo:** interna' : null,
   ].filter(Boolean).join('\n\n');
 }
 
@@ -3654,6 +3657,7 @@ function reservaParaFora(t) {
     reagendadoPor: reagendadoPorDaDescricaoReserva(t.description) || null,
     proximaReservaId: proximaReservaIdDaDescricaoReserva(t.description) || null,
     serie: serieDaDescricaoReserva(t.description),
+    interna: internaDaDescricaoReserva(t.description),
   };
 }
 
@@ -3882,6 +3886,8 @@ async function criarReservaAcao(req, res, sessao) {
     }
   }
 
+  const interna = corpo.interna === true;
+
   const resultado = await criarReservaComGoogle({ titulo, ismId, inicio, fim, convidados, projetoId, observacao });
   if (resultado.erro) {
     res.setHeader('Cache-Control', 'no-store');
@@ -3896,9 +3902,10 @@ async function criarReservaAcao(req, res, sessao) {
     due_date: fim,
     due_date_time: true,
     assignees: [ismId],
-    markdown_description: linhasDescricaoReserva({ projetoId, linkReuniao, convidados, responsavelId: ismId, googleEventId: resultado.googleEventId, serie }),
+    markdown_description: linhasDescricaoReserva({ projetoId, linkReuniao, convidados, responsavelId: ismId, googleEventId: resultado.googleEventId, serie, interna }),
   });
-  await autoDefinirFaseAgendado(projetoId);
+  // Reunião interna não é agendamento com o cliente: não avança a fase do projeto.
+  if (!interna) await autoDefinirFaseAgendado(projetoId);
   return res.status(200).json({ ok: true, id: nova.id, linkReuniao, convidados });
 }
 
@@ -3945,6 +3952,7 @@ async function atualizarReservaAcao(req, res, sessao) {
       responsavelId: responsavelIdDaReserva(tarefa),
       googleEventId: googleEventIdDaDescricaoReserva(tarefa.description),
       serie: serieDaDescricaoReserva(tarefa.description),
+      interna: internaDaDescricaoReserva(tarefa.description),
     }),
   });
   return res.status(200).json({ ok: true });
@@ -3976,6 +3984,9 @@ async function marcarComparecimentoReservaAcao(req, res, sessao) {
   if (!tarefa || String(tarefa.list?.id || '') !== LISTA_RESERVAS_AGENDA) {
     return erro(res, 404, 'nao_encontrado', 'Reserva não encontrada.');
   }
+  if (internaDaDescricaoReserva(tarefa.description)) {
+    return erro(res, 409, 'reuniao_interna', 'Reunião interna não tem comparecimento do cliente.');
+  }
   await atualizarTask(corpo.id, {
     markdown_description: linhasDescricaoReserva({
       projetoId: projetoDaDescricaoReserva(tarefa.description),
@@ -3985,6 +3996,7 @@ async function marcarComparecimentoReservaAcao(req, res, sessao) {
       responsavelId: responsavelIdDaReserva(tarefa),
       googleEventId: googleEventIdDaDescricaoReserva(tarefa.description),
       serie: serieDaDescricaoReserva(tarefa.description),
+      interna: internaDaDescricaoReserva(tarefa.description),
     }),
   });
   return res.status(200).json({ ok: true, status });
@@ -4055,7 +4067,7 @@ async function reagendarReservaAcao(req, res, sessao) {
     due_date: novoFim,
     due_date_time: true,
     assignees: [ismId],
-    markdown_description: linhasDescricaoReserva({ projetoId, linkReuniao: resultado.linkReuniao, convidados, responsavelId: ismId, googleEventId: resultado.googleEventId, serie: serieDaDescricaoReserva(tarefa.description) }),
+    markdown_description: linhasDescricaoReserva({ projetoId, linkReuniao: resultado.linkReuniao, convidados, responsavelId: ismId, googleEventId: resultado.googleEventId, serie: serieDaDescricaoReserva(tarefa.description), interna: internaDaDescricaoReserva(tarefa.description) }),
   });
 
   await atualizarTask(corpo.id, {
@@ -4069,6 +4081,7 @@ async function reagendarReservaAcao(req, res, sessao) {
       proximaReservaId: nova.id,
       googleEventId: googleEventIdDaDescricaoReserva(tarefa.description),
       serie: serieDaDescricaoReserva(tarefa.description),
+      interna: internaDaDescricaoReserva(tarefa.description),
     }),
   });
 
@@ -4470,6 +4483,7 @@ export function atividadesVirtuaisParadas(projetos, reservas) {
       if (diasUteis < DIAS_UTEIS_PARADO_MIN) return null;
       const temAgendamentoFuturo = reservas.some((r) =>
         projetoDaDescricaoReserva(r.description) === t.id &&
+        !internaDaDescricaoReserva(r.description) &&
         ['agendado', 'reagendado'].includes(statusDaDescricaoReserva(r.description)) &&
         Number(r.start_date) > agora);
       if (temAgendamentoFuturo) return null;

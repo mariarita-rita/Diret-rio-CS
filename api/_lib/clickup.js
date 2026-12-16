@@ -1639,6 +1639,16 @@ export function proximaReservaIdDaDescricaoReserva(description) {
 }
 
 /**
+ * Reunião INTERNA (alinhamento técnico/entre equipes, sem o cliente) —
+ * gravada como `**Tipo:** interna`. Interna não conta como agendamento com o
+ * cliente: sem comparecimento, fora das estatísticas de
+ * não comparecimento/reagendamento e do "projeto parado".
+ */
+export function internaDaDescricaoReserva(description) {
+  return /\*{0,2}Tipo:\*{0,2}\s*interna/i.test(String(description || ''));
+}
+
+/**
  * Série de repetição (ex: toda terça às 14h) a que a reserva pertence —
  * gravada como `**Serie:** <id>|<indice>|<total>|<frequencia>` (frequencia: 1 diária, 5 dias úteis, 7 semanal, 14 quinzenal, 30 mensal). Só serve
  * pra exibir "🔁 3 de 7" na Agenda; cada reserva da série é independente

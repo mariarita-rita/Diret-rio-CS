@@ -2227,7 +2227,7 @@
   }
 
   // ---- Atividade dos ISMs pela agenda (reservas) — hoje e esta semana ----
-  var ROTULO_STATUS_RESERVA = { agendado: "Agendado (a vencer)", compareceu: "Compareceu", nao_compareceu: "Não compareceu", reagendado: "Reagendado" };
+  var ROTULO_STATUS_RESERVA = { agendado: "Agendado (a vencer)", compareceu: "Compareceu", nao_compareceu: "Não compareceu", reagendado: "Reagendado", interna: "Interna" };
   function secaoAtividadeIsm(reservas){
     var hoje = chaveDataSP(Date.now());
     var inicioSemana = chaveInicioSemanaSP();
@@ -2237,7 +2237,7 @@
       var chaveData = chaveDataSP(r.inicio);
       if (!chaveData || chaveData < inicioSemana) return;
       if (!porIsm[nome]) porIsm[nome] = { hoje: {}, semana: {} };
-      var status = r.status || "agendado";
+      var status = r.interna ? "interna" : (r.status || "agendado");
       porIsm[nome].semana[status] = (porIsm[nome].semana[status] || 0) + 1;
       if (chaveData === hoje) porIsm[nome].hoje[status] = (porIsm[nome].hoje[status] || 0) + 1;
     });
@@ -3183,7 +3183,7 @@
     // (nao polui o card de todo projeto que ainda nem chegou nessa etapa).
     function sinalAgendamento(projetoId){
       var agora = Date.now();
-      var doProjeto = (reservasCache || []).filter(function(r){ return r.projetoId === projetoId; });
+      var doProjeto = (reservasCache || []).filter(function(r){ return r.projetoId === projetoId && !r.interna; });
       if (!doProjeto.length) return null;
       var atrasada = doProjeto.some(function(r){ return r.fim && r.fim < agora && (!r.status || r.status === "agendado"); });
       if (atrasada) return "atrasado";
@@ -5358,7 +5358,29 @@
       : '';
     var status = r.status || "agendado";
     var comparecimentoHtml;
-    if (status === "compareceu"){
+    if (r.interna && status === "agendado"){
+      // Reunião interna: sem comparecimento do cliente. Só reagendar (e cancelar).
+      var jaPassou = r.fim && r.fim < Date.now();
+      comparecimentoHtml = jaPassou ? '' :
+        '<div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">' +
+          '<button type="button" class="btn-flow-secondary" data-abrir-reagendar="' + esc(r.id) + '" data-ism-id="' + esc(r.ismId) + '" style="padding:4px 10px; font-size:12px;">🔁 Reagendar</button>' +
+        '</div>' +
+        '<div data-reagendar-painel="' + esc(r.id) + '" style="display:none; margin-top:8px; padding:8px; background:var(--surface-2); border-radius:8px;">' +
+          '<div data-cal-reagendar="' + esc(r.id) + '"></div>' +
+          '<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">' +
+            '<input type="date" class="form-input" data-reagendar-data="' + esc(r.id) + '" style="width:auto;">' +
+            '<input type="time" class="form-input" data-reagendar-hora-ini="' + esc(r.id) + '" style="width:auto;">' +
+            '<span style="font-size:12px; color:var(--muted);">até</span>' +
+            '<input type="time" class="form-input" data-reagendar-hora-fim="' + esc(r.id) + '" style="width:auto;">' +
+          '</div>' +
+          '<input type="radio" name="reagendadoPor-' + esc(r.id) + '" value="londrisoft" checked hidden>' +
+          '<div style="margin-top:6px;">' +
+            '<button type="button" class="btn-flow-secondary" data-confirmar-reagendar="' + esc(r.id) + '" style="padding:4px 10px; font-size:12px;">Confirmar</button> ' +
+            '<button type="button" class="btn-reset" data-cancelar-reagendar="' + esc(r.id) + '" style="font-size:12px;">Cancelar</button>' +
+          '</div>' +
+          '<div data-reagendar-erro="' + esc(r.id) + '" style="display:none; color:var(--danger); font-size:11px; margin-top:6px;"></div>' +
+        '</div>';
+    } else if (status === "compareceu"){
       comparecimentoHtml = '<div class="apmeta" style="margin-top:6px; color:var(--tag-ambos);">✅ Compareceu</div>';
     } else if (status === "nao_compareceu"){
       comparecimentoHtml = '<div class="apmeta" style="margin-top:6px; color:var(--danger);">❌ Não compareceu</div>';
@@ -5399,12 +5421,15 @@
     var cancelarBtn = status === "agendado"
       ? '<button type="button" class="btn-reset" data-cancelar-reserva="' + esc(r.id) + '" style="color:var(--danger); flex:0 0 auto;">Cancelar</button>'
       : '';
+    var seloInterna = r.interna
+      ? ' <span style="font-size:11px; font-weight:600; color:var(--muted); background:var(--surface-2); border-radius:999px; padding:1px 7px;">🏢 Interna</span>'
+      : '';
     var seloSerie = r.serie
       ? ' <span style="font-size:11px; font-weight:600; color:var(--muted); background:var(--surface-2); border-radius:999px; padding:1px 7px;">🔁 ' + (FREQ_ROTULO_BADGE[r.serie.intervaloDias] || "Recorrente") + ' · ' + r.serie.indice + ' de ' + r.serie.total + '</span>'
       : '';
     return '<div class="build-check" style="align-items:flex-start; flex-direction:column;">' +
       '<div style="display:flex; justify-content:space-between; width:100%; align-items:flex-start; gap:8px;">' +
-        '<span><b>' + esc(r.titulo) + '</b>' + seloSerie + ' — ' + esc(r.ismNome || "—") + '<br><span style="font-size:11px; color:var(--muted)">' + fmtDataHoraSim(r.inicio) + ' até ' + fmtDataHoraSim(r.fim) + '</span></span>' +
+        '<span><b>' + esc(r.titulo) + '</b>' + seloInterna + seloSerie + ' — ' + esc(r.ismNome || "—") + '<br><span style="font-size:11px; color:var(--muted)">' + fmtDataHoraSim(r.inicio) + ' até ' + fmtDataHoraSim(r.fim) + '</span></span>' +
         cancelarBtn +
       '</div>' +
       linkHtml +
@@ -5552,6 +5577,12 @@
         '</span>' +
       '</div>' +
       '<div id="novaReservaRepetePrevia" style="display:none; font-size:12px; color:var(--muted); margin-top:6px;"></div>' +
+      '<div style="margin-top:10px;">' +
+        '<label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer;">' +
+          '<input type="checkbox" id="novaReservaInterna"> <span><b>Reunião interna</b> (sem o cliente)</span>' +
+          infoTip("Pra procedimento técnico, verificação sobre o cliente ou alinhamento entre equipes. Não puxa o e-mail do cliente, não conta como agendamento com o cliente (sem Compareceu/Não compareceu, fora das estatísticas de não comparecimento e do aviso de projeto parado) e não muda a fase do projeto. Pode convidar colegas pelo campo de convidados.") +
+        '</label>' +
+      '</div>' +
       '<div style="margin-top:8px;">' +
         '<div class="sp-k" style="display:flex; align-items:center;">Convidados' + infoTip(
           (emailCliente ? "Já veio com o e-mail cadastrado do cliente — edite ou adicione mais separando por vírgula." : "Adicione os e-mails de quem vai participar, separados por vírgula.") +
@@ -5725,10 +5756,12 @@
         if (!window.confirm("Criar " + serie.length + " reservas, de " + fmtDiaSerie(serie[0].inicio) + " até " + fmtDiaSerie(serie[serie.length - 1].inicio) + "?")) return;
       }
 
+      var interna = !!(container.querySelector("#novaReservaInterna") || {}).checked;
       var serieId = Math.random().toString(36).slice(2, 10);
       function dadosReserva(ocorrencia, indice){
         var d = { projetoId: projetoId, titulo: titulo, ismId: ismId, inicio: ocorrencia.inicio, fim: ocorrencia.fim, convidados: convidados, observacao: observacao };
         if (serie.length > 1) d.serie = { id: serieId, indice: indice + 1, total: serie.length, intervaloDias: intervalo };
+        if (interna) d.interna = true;
         return d;
       }
       function mensagemConflito(e){
@@ -5803,7 +5836,7 @@
         else if (intervalo === 14) freqTxt = "A cada 2 semanas, " + (feminino ? "na " : "no ") + diaSemana;
         else if (intervalo === 30) freqTxt = "Todo mês, no dia " + diaMes + (diaMes > 28 ? " (em meses mais curtos, no último dia do mês)" : "");
         else freqTxt = (feminino ? "Toda " : "Todo ") + diaSemana;
-        return "🔁 Agendamento recorrente: " + titulo + "\n" +
+        return "🔁 Agendamento recorrente" + (interna ? " (reunião interna, sem o cliente)" : "") + ": " + titulo + "\n" +
           freqTxt + ", das " + hIni + " às " + hFim +
           ", de " + dIni + " até " + dFim + " (" + serie.length + " encontros previstos). Responsável: " + nomeResponsavel + ".";
       }
@@ -5841,6 +5874,23 @@
           btnReservar.disabled = false;
         });
     });
+
+    // Reunião interna: tira o e-mail do cliente dos convidados (e devolve se
+    // desmarcar com o campo ainda vazio).
+    var chkInterna = container.querySelector("#novaReservaInterna");
+    if (chkInterna){
+      chkInterna.addEventListener("change", function(){
+        var campo = container.querySelector("#novaReservaConvidados");
+        var emailCli = (dadosProjeto && dadosProjeto.projeto && dadosProjeto.projeto.email) || "";
+        if (chkInterna.checked){
+          if (campo.value.trim() === emailCli.trim()) campo.value = "";
+          campo.placeholder = "E-mails dos colegas (opcional), separados por vírgula";
+        } else {
+          if (!campo.value.trim() && emailCli) campo.value = emailCli;
+          campo.placeholder = "E-mails dos convidados, separados por vírgula";
+        }
+      });
+    }
 
     // Repetição: mostra/esconde "até" e a prévia dos dias.
     var selRepete = container.querySelector("#novaReservaRepete");
@@ -5881,8 +5931,11 @@
   var AGENDA_PROXIMOS_VISIVEIS = 3;
   function listaReservasHtml(reservas){
     if (!reservas.length) return '<div class="sub" style="margin-top:8px;">Nenhum horário registrado ainda.</div>';
-    var pendentes = reservas.filter(function(r){ return (r.status || "agendado") === "agendado"; });
-    var historico = reservas.filter(function(r){ return (r.status || "agendado") !== "agendado"; });
+    // Interna que já passou não tem comparecimento pra marcar: vai direto pro histórico.
+    var agoraLista = Date.now();
+    function ehPendente(r){ return (r.status || "agendado") === "agendado" && !(r.interna && r.fim && r.fim < agoraLista); }
+    var pendentes = reservas.filter(ehPendente);
+    var historico = reservas.filter(function(r){ return !ehPendente(r); });
     var visiveis = pendentes.slice(0, AGENDA_PROXIMOS_VISIVEIS);
     var resto = pendentes.slice(AGENDA_PROXIMOS_VISIVEIS);
     var html = visiveis.length ? visiveis.map(function(r){ return reservaHtml(r, reservas); }).join("") : '<div class="sub" style="margin-top:8px;">Nenhum compromisso pendente.</div>';

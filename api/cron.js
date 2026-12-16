@@ -14,7 +14,7 @@ import { aplicarCors, erro } from './_lib/http.js';
 import {
   listarImplantacoes, parseWaipeState, stringifyWaipeState, atualizarTask,
   listarReservas, listarTokensGoogle, projetoDaDescricaoReserva,
-  googleEventIdDaDescricaoReserva, responsavelDaDescricaoReserva, serieDaDescricaoReserva,
+  googleEventIdDaDescricaoReserva, responsavelDaDescricaoReserva, serieDaDescricaoReserva, internaDaDescricaoReserva,
   transcricaoAnalisadaDaDescricaoReserva, ISM_OPCOES,
   linkDaDescricaoReserva, convidadosDaDescricaoReserva, statusDaDescricaoReserva,
   reagendadoPorDaDescricaoReserva, proximaReservaIdDaDescricaoReserva,
@@ -158,6 +158,8 @@ async function jobAnaliseReunioes(res) {
 
   const alvos = reservas.filter((r) => {
     if (!projetoDaDescricaoReserva(r.description)) return false;
+    // Reunião interna não tem cliente: nada de comparecimento nem resumo de implantação.
+    if (internaDaDescricaoReserva(r.description)) return false;
     if (!googleEventIdDaDescricaoReserva(r.description)) return false;
     if (transcricaoAnalisadaDaDescricaoReserva(r.description)) return false;
     const fim = Number(r.due_date);
@@ -223,6 +225,7 @@ async function jobAnaliseReunioes(res) {
         responsavelId: ismId,
         googleEventId,
         serie: serieDaDescricaoReserva(reserva.description),
+        interna: internaDaDescricaoReserva(reserva.description),
       });
       await atualizarTask(reserva.id, {
         markdown_description: `${descricaoAtualizada}\n\n**TranscricaoAnalisada:** true`,

@@ -98,6 +98,7 @@ import {
   parseWaipeState,
   projetoDaDescricaoReserva,
   reagendadoPorDaDescricaoReserva,
+  internaDaDescricaoReserva,
   salvarConversaFlowIa,
   statusDaDescricaoReserva,
 } from './_lib/clickup.js';
@@ -729,7 +730,8 @@ export async function montarRelatorioFinalizacao(projeto) {
   // Comparecimento/reagendamento das reservas desse projeto — fato objetivo
   // pro relatorio (nao rascunho da IA), usado tambem pra disputa de
   // reembolso/multa: mostra se a demora foi falta do cliente ou nossa.
-  const reservasDoProjeto = (await listarReservas()).filter((t) => projetoDaDescricaoReserva(t.description) === projeto.id);
+  // Reunião interna (sem o cliente) fica fora das estatísticas de comparecimento/reagendamento.
+  const reservasDoProjeto = (await listarReservas()).filter((t) => projetoDaDescricaoReserva(t.description) === projeto.id && !internaDaDescricaoReserva(t.description));
   const naoComparecimentos = reservasDoProjeto.filter((t) => statusDaDescricaoReserva(t.description) === 'nao_compareceu').length;
   const reservasReagendadas = reservasDoProjeto.filter((t) => statusDaDescricaoReserva(t.description) === 'reagendado');
   const reagendamentos = reservasReagendadas.length;
