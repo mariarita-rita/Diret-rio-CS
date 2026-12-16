@@ -76,3 +76,12 @@ PASSO 3: RESUMO FINAL (na resposta desta execução)
 - Casos abertos sem interação do time há mais de 7 dias.
 - Erros (cliente não achado no Londrisoft OS, falhas).
 ```
+
+## Rotina de hora em hora (casos novos e "Atualizar histórico agora")
+
+Tarefa agendada `cancelamentos-os-urgentes`, nos dias úteis, a cada hora das 8h às 18h. Ela usa o mesmo roteiro da rotina diária, mas processa só dois tipos de caso aberto:
+
+- casos com "OS - sincronizado até" vazio, ou seja, casos novos;
+- casos com a caixa "OS - atualização pedida" marcada. O botão "Atualizar histórico agora" do painel marca essa caixa.
+
+Depois de sincronizar, a rotina desmarca a caixa. Para um caso novo, o período começa 2 dias antes da data da menção ou da criação do card, a que for mais antiga. O prompt completo está no app (Agendadas).

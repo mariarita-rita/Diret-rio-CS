@@ -153,7 +153,7 @@ export async function dadosClientePorDocumento(doc) {
       valor: Number(b.valor) || 0,
       pago: !!b.datapagamento || Number(b.valorpago) > 0,
       cancelado: !!b.datacancelamento,
-      descricao: String(b.descricao || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+      descricao: String(b.descricao || '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').trim().slice(0, 2000),
     })).filter((b) => b.vencimento),
   };
 }

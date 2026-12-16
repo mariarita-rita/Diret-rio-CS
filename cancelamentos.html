@@ -164,6 +164,15 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
 .btn.prim{color:#fff;background:var(--primary)}
 .btn.prim:hover{background:var(--primary-dark)}
 .btn:disabled{opacity:.55;cursor:not-allowed}
+.servicos-edit{display:flex;flex-wrap:wrap;gap:6px}
+.servicos-edit label{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border:1px solid var(--border);border-radius:999px;font-size:12px;font-weight:600;cursor:pointer;background:#fff}
+.servicos-edit label:has(input:checked){border-color:var(--primary);background:#F0F4FF;color:var(--primary-dark)}
+.servicos-edit input{accent-color:var(--primary);margin:0}
+.link-conf{margin-top:12px;padding:12px;border:1px solid #cfe0ff;border-radius:9px;background:#F0F4FF}
+.link-conf textarea{width:100%;min-height:120px;font-size:12px}
+.linha-acoes{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.selo-conf{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#F2F4F7;color:#344054}
+.selo-conf.ok{background:#ECFDF5;color:#047857}.selo-conf.esp{background:#FFFBEB;color:#B45309}.selo-conf.cor{background:#FEF2F2;color:#B91C1C}
 .drawer-footer{display:flex;align-items:center;gap:10px;padding:15px 24px;background:rgba(255,255,255,.96);border-top:1px solid var(--border);box-shadow:0 -5px 15px rgba(15,23,42,.04)}
 .drawer-footer .btn.prim{flex:1}
 .msg{font-size:11.5px;color:var(--muted)}
@@ -563,7 +572,10 @@ function renderDrawer(){
       ${kv('Último contato do cliente (Londrisoft OS)',c.osUltimoContatoCliente?dataBr(c.osUltimoContatoCliente,true):(c.osSincronizadoAte?'nenhum registrado':'—'))}
       ${kv('Na etapa atual desde',c.etapaDesde?dataBr(c.etapaDesde,true):'—')}
       ${kv('Sincronizado com o Londrisoft OS até',c.osSincronizadoAte?dataBr(c.osSincronizadoAte,true):'ainda não sincronizado')}
-    </div></section>
+    </div>
+    <div class="linha-acoes"><button class="btn" type="button" id="btn-os" onclick="pedirAtualizacaoOs()" ${c.osAtualizacaoPedida?'disabled':''}>${c.osAtualizacaoPedida?'Atualização do histórico pedida':'Atualizar histórico agora'}</button>
+      <span class="msg" id="msg-os">${c.osAtualizacaoPedida?'Entra na próxima rodada da rotina (de hora em hora, dias úteis, 8h às 18h).':''}</span></div>
+    </section>
 
     <section class="sec"><h3>Motivo informado</h3>
       <div class="highlight">
@@ -574,6 +586,32 @@ function renderDrawer(){
         ${!c.detalhe&&!c.sinalRisco&&!c.continuar?'<p>Veja a descrição completa abaixo.</p>':''}
       </div>
       ${atual.descricao?`<details style="margin-top:12px"><summary>Ver descrição completa do pedido</summary><div class="desc pre" style="margin-top:8px;white-space:normal">${md(atual.descricao)}</div></details>`:''}
+    </section>
+
+
+    <section class="sec"><h3>Pedido e confirmação do cliente</h3>
+      ${c.abertoPor||c.dataMencao?`<div class="grid">
+        ${kv('Registrado por',esc(c.abertoPor||'—'))}${kv('Data da menção',c.dataMencao?dataBr(c.dataMencao,true):'—')}
+        ${c.huggyUrl?kv('Atendimento no Huggy',`<a href="${esc(c.huggyUrl)}" target="_blank" rel="noopener">abrir ${ICONE.externo}</a>`):''}
+      </div>`:''}
+      <div class="campo" style="margin-top:12px"><label>Serviços a cancelar</label>
+        <div class="servicos-edit">${(meta.opcoes.servicos||[]).map(o=>`<label><input type="checkbox" value="${esc(o.id)}" ${(valorAtual('servicos','servicosIds')||[]).includes(o.id)?'checked':''} onchange="marcarServicos()"> ${esc(o.nome)}</label>`).join('')}</div></div>
+      <div class="grid" style="margin-top:12px">
+        <div class="campo"><label>Fator (motivo)</label>${sel('fator',c.fatorId,'Não informado')}</div>
+        <div class="campo"><label>Valor dos serviços cancelados (R$)</label><input type="number" min="0" step="0.01" value="${c.valorServicos??''}" oninput="marcar('valorServicos',this.value===''?null:Number(this.value))"></div>
+        <div class="campo"><label>Data considerada do pedido</label><input type="date" id="in-data-pedido" value="${isoDeMs(c.dataConsiderada)}" onchange="marcar('dataConsiderada',msDeIso(this.value))">
+          ${c.dataMencao?`<button class="btn" type="button" style="margin-top:6px" onclick="usarDataMencao()">Usar data da menção</button>`:''}</div>
+        <div class="kv"><small>Regra da data</small><div style="font-weight:500">Vazia = data em que o cliente confirmar. Define o boleto do mês (dias 1 a 3) e a multa.</div></div>
+        <div class="campo full"><label>Detalhamento (o que o cliente disse)</label><textarea oninput="marcar('detalhe',this.value)">${esc(c.detalhe||'')}</textarea></div>
+      </div>
+      <div class="linha-acoes">
+        <span class="selo-conf ${/confirmada/i.test(c.confirmacao||'')?'ok':/aguardando/i.test(c.confirmacao||'')?'esp':/corre/i.test(c.confirmacao||'')?'cor':''}">Confirmação: ${esc(c.confirmacao||'não enviada')}</span>
+        ${c.confirmacaoEnviada?`<span class="msg">link gerado em ${dataBr(c.confirmacaoEnviada,true)}</span>`:''}
+        ${c.confirmacaoRespondida?`<span class="msg">respondida em ${dataBr(c.confirmacaoRespondida,true)}</span>`:''}
+      </div>
+      ${/confirmada/i.test(c.confirmacao||'')?'':`<div class="linha-acoes"><button class="btn prim" type="button" id="btn-link-conf" onclick="gerarLinkConfirmacao()">${c.confirmacaoEnviada?'Gerar novo link de confirmação':'Gerar link de confirmação'}</button><span class="msg" id="msg-link-conf"></span></div>
+      <div class="msg" style="margin-top:6px">O cliente vê empresa, serviços, motivo, mensalidade dos serviços, multa e boletos em aberto. Gerar um novo link invalida o anterior.</div>`}
+      <div id="link-conf"></div>
     </section>
 
     <section class="sec"><h3>Classificação</h3>
@@ -672,6 +710,47 @@ function atualizarBackupUi(){
     </div>`;
 }
 
+function marcarServicos(){
+  const ids=[...document.querySelectorAll('.servicos-edit input:checked')].map(i=>i.value);
+  marcar('servicos',ids);
+}
+function usarDataMencao(){
+  const iso=isoDeMs(atual.caso.dataMencao);
+  document.getElementById('in-data-pedido').value=iso;
+  marcar('dataConsiderada',msDeIso(iso));
+}
+async function gerarLinkConfirmacao(){
+  const msg=document.getElementById('msg-link-conf'),btn=document.getElementById('btn-link-conf');
+  if(Object.keys(sujo).length){msg.className='msg erro';msg.textContent='Salve as alterações antes de gerar o link.';return;}
+  btn.disabled=true;msg.className='msg';msg.textContent='Gerando…';
+  try{
+    const r=await apiPost('/api/clickup?action=gerar-confirmacao-cancelamento',{id:atual.caso.id});
+    msg.textContent='';
+    document.getElementById('link-conf').innerHTML=`<div class="link-conf"><div class="campo"><label>Mensagem sugerida (copie e envie ao cliente)</label><textarea id="txt-link-conf" readonly>${esc(r.mensagem)}</textarea></div>
+      <div class="linha-acoes"><button class="btn prim" type="button" onclick="copiarLinkConf()">Copiar mensagem</button><span class="msg" id="msg-copia">Válido até ${dataBr(r.validoAte,true)}.</span></div></div>`;
+    atual.caso.confirmacaoEnviada=Date.now();
+  }catch(e){
+    if(e.message==='sessao')return;
+    msg.className='msg erro';msg.textContent=e.message;
+  }finally{btn.disabled=false;}
+}
+async function copiarLinkConf(){
+  const t=document.getElementById('txt-link-conf');
+  try{await navigator.clipboard.writeText(t.value);}catch(_){t.select();document.execCommand('copy');}
+  document.getElementById('msg-copia').textContent='Copiada.';
+}
+async function pedirAtualizacaoOs(){
+  const btn=document.getElementById('btn-os'),msg=document.getElementById('msg-os');
+  btn.disabled=true;msg.className='msg';msg.textContent='Pedindo…';
+  try{
+    await apiPost('/api/clickup?action=pedir-atualizacao-os',{id:atual.caso.id});
+    atual.caso.osAtualizacaoPedida=true;btn.textContent='Atualização do histórico pedida';
+    msg.textContent='Entra na próxima rodada da rotina (de hora em hora, dias úteis, 8h às 18h).';
+  }catch(e){
+    if(e.message==='sessao')return;
+    btn.disabled=false;msg.className='msg erro';msg.textContent=e.message;
+  }
+}
 async function salvar(){
   if(!atual)return;
   const msg=document.getElementById('msg-salvar'),btn=document.getElementById('btn-salvar');

@@ -2018,6 +2018,24 @@ export const CF_CANCELAMENTO = {
   OS_SINCRONIZADO_ATE: '57f9167e-d754-4f85-a4b0-6ebf6c637491',
   OS_ULTIMA_INTERACAO_TIME: 'f94e0174-6f4d-46e6-b56c-2f492755ddbb',
   OS_ULTIMO_CONTATO_CLIENTE: '282ce7ca-0310-406d-b6dc-27ee4cd6eca9',
+  OS_ATUALIZACAO_PEDIDA: '76930c54-72e1-4aa6-9009-c8d5afaa45b5',
+  // Pedido pela extensão do atendimento + confirmação do cliente (16/12/2026)
+  DATA_MENCAO: 'd19c09c5-770a-41e2-8c57-b48be1daaa93',
+  DATA_CONSIDERADA: 'f5b24ea6-ad7c-4c8f-80f2-335e9dbb105b',
+  VALOR_SERVICOS: '7c49e016-011e-4f00-a035-a30bffff01ff',
+  CONFIRMACAO: 'a8b4bf03-3c1a-4b5f-949e-40f6ab950566',
+  CONFIRMACAO_ENVIADA: '8953f2a6-af16-4f58-a803-219d7b5c24b2',
+  CONFIRMACAO_RESPONDIDA: '373adef6-17c4-4dd7-843b-0b449cbc076e',
+  ABERTO_POR: 'ad3be02f-4b42-48f4-aeae-bf5a175738d6',
+  HUGGY_ATENDIMENTO: '274db125-5ded-4de6-9418-1bc444f7b8ce',
+};
+
+/** Opções do campo "Confirmação do cliente". */
+export const CONFIRMACAO_OPCAO = {
+  naoEnviada: 'a9d01acd-d033-4bd1-a42f-1775c0d5a562',
+  aguardando: '85fc51fe-90aa-406f-b830-38e25b76b3f5',
+  confirmada: 'deaeb6a5-a230-4f6d-9b64-bf57656f18a1',
+  correcao: 'c7bce6b1-4ec5-4246-8529-5c2c7c8de238',
 };
 
 /** Etapas em que o caso ainda está em aberto (retido/cancelado encerram). */
@@ -2134,3 +2152,32 @@ export async function atribuirSePossivel(taskId, add = [], rem = []) {
 }
 
 export { cfVal, cfOpcaoId };
+
+// ── Membros do workspace (para "Solicitante" e responsáveis) ──────────────
+
+let membrosCache = null;
+const MEMBROS_TTL_MS = 60 * 60 * 1000;
+
+/** Id de membro do workspace pelo e-mail (cache de 1h). null se não achar. */
+export async function membroPorEmail(email) {
+  const e = String(email || '').trim().toLowerCase();
+  if (!e) return null;
+  if (!membrosCache || Date.now() - membrosCache.em > MEMBROS_TTL_MS) {
+    const r = await cu('/team');
+    const mapa = new Map();
+    for (const t of r.teams || []) {
+      for (const m of t.members || []) {
+        const u = m.user || {};
+        if (u.email && u.id) mapa.set(String(u.email).toLowerCase(), Number(u.id));
+      }
+    }
+    membrosCache = { em: Date.now(), mapa };
+  }
+  return membrosCache.mapa.get(e) || null;
+}
+
+/** Campos (com opções) de uma lista qualquer — usado para achar opções pelo nome. */
+export async function camposDaLista(listaId) {
+  const r = await cu(`/list/${listaId}/field`);
+  return r.fields || [];
+}

@@ -19,6 +19,11 @@
   </div>
 </header>
 
+<nav class="abas" id="abas" role="tablist" hidden>
+  <button type="button" role="tab" class="aba ativa" id="aba-assistente" aria-selected="true" aria-controls="conversa">Assistente</button>
+  <button type="button" role="tab" class="aba" id="aba-solicitacoes" aria-selected="false" aria-controls="solicitacoes">Solicitações</button>
+</nav>
+
 <section id="tela-login" class="tela-login" hidden>
   <p>Descreva a situação do cliente e o assistente ajuda no diagnóstico, indica o destino certo e busca artigos na base de conhecimento.</p>
   <button type="button" class="primario" id="entrar">Entrar com Google</button>
@@ -42,6 +47,39 @@
   <p class="aviso">Uma conversa por atendimento. As conversas são registradas para a gestão melhorar os processos. Não cole senhas nem dados de cartão.</p>
 </form>
 
+<main id="solicitacoes" class="solicitacoes" role="tabpanel" hidden>
+  <section class="bloco" id="bloco-cliente">
+    <div class="bloco-titulo">Cliente</div>
+    <div class="linha">
+      <input type="text" id="sol-doc" inputmode="numeric" placeholder="CPF ou CNPJ" maxlength="18" autocomplete="off">
+      <button type="button" class="secundario" id="sol-buscar">Buscar</button>
+    </div>
+    <div id="sol-cliente" class="cliente-info"></div>
+  </section>
+
+  <section class="bloco">
+    <div class="bloco-titulo">Tipo de solicitação</div>
+    <div class="tipos" role="radiogroup">
+      <button type="button" class="tipo" data-tipo="analise" role="radio">Abrir análise</button>
+      <button type="button" class="tipo" data-tipo="cancelamento" role="radio">Pedido de cancelamento</button>
+      <button type="button" class="tipo" data-tipo="financeiro" role="radio">Financeiro</button>
+      <button type="button" class="tipo" data-tipo="cs" role="radio">CS / gerente de contas</button>
+    </div>
+    <p class="pequeno" id="sol-tipo-ajuda"></p>
+  </section>
+
+  <form id="sol-form" class="bloco" hidden novalidate>
+    <div id="sol-campos"></div>
+    <div id="sol-erro" class="msg erro" hidden></div>
+    <div id="sol-ok" class="msg ok" hidden></div>
+    <div class="linha fim">
+      <button type="button" class="link" id="sol-limpar">Limpar rascunho</button>
+      <button type="submit" class="primario" id="sol-enviar">Enviar</button>
+    </div>
+  </form>
+</main>
+
 <script src="sidepanel.js"></script>
+<script src="solicitacoes.js"></script>
 </body>
 </html>

@@ -40,6 +40,23 @@ NO DIA A DIA
 - Em cada resposta, marque 👍 (ajudou) ou 👎 (não ajudou). No 👎, conte em
   poucas palavras o que faltou. Isso mostra à gestão o que precisa melhorar.
 
+ABA "SOLICITAÇÕES"
+- O cliente é identificado pelo CPF/CNPJ do contato no Huggy. Se o contato não
+  tiver documento, digite e clique em Buscar.
+- Abrir análise: cria a tarefa em "Análises - ISSUE" no ClickUp. Produto,
+  ambiente, versão, nº de série e e-mail de login vêm do cadastro; você
+  escreve o título e a descrição. Aceita até 3 prints (1,5 MB cada).
+- Pedido de cancelamento: quando o cliente menciona cancelar (ou outro setor
+  avisa), registre aqui. O caso vai para o gerente de contas no Painel de
+  Cancelamentos. NÃO envie o formulário de cancelamento ao cliente: o gerente
+  conversa com ele e, se for o caso, manda um link para ele confirmar.
+- Financeiro (#atend-financeiro) e CS (#cs-e-atendimento): a mensagem sai no
+  Slack com o seu nome e marca você; as respostas chegam na thread.
+- Peça ao assistente para montar a descrição da análise ou o detalhamento do
+  cancelamento: a resposta vem num bloco com o botão "Usar no formulário".
+- Cada atendimento tem o seu rascunho. Trocar de aba ou de atendimento não
+  perde o que foi escrito (os anexos, sim, se o painel for fechado).
+
 PRIVACIDADE
 - Não cole senhas, senha de certificado digital, dados de cartão nem
   documentos completos do cliente.

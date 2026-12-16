@@ -45,7 +45,14 @@ chrome.runtime.onMessage.addListener((msg, sender, responder) => {
   }
   if (msg?.tipo === 'atendimento' && sender.tab) {
     const id = typeof msg.id === 'string' && /^[0-9A-Za-z_-]{1,40}$/.test(msg.id) ? msg.id : null;
-    chrome.storage.session.set({ huggyAtendimento: { id, em: Date.now() } }).catch(() => {});
+    let url = null;
+    try {
+      const u = new URL(String(msg.url || ''));
+      if (id && u.protocol === 'https:' && /(^|\.)huggy\.app$/.test(u.hostname) && u.searchParams.get('chat') === id) url = u.href;
+    } catch {
+      url = null;
+    }
+    chrome.storage.session.set({ huggyAtendimento: { id, url, em: Date.now() } }).catch(() => {});
     return false;
   }
   if (msg?.tipo === 'entrar') {

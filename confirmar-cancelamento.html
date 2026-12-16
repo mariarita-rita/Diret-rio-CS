@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Confirmação do cancelamento — Londrisoft</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{--primary:#3A86FF;--primary-dark:#0A41B4;--primary-light:#F0F4FF;--text:#172033;--muted:#667085;--border:#d9dee8;--background:#F7F8FC;--white:#fff;--danger:#c62828;--verde:#16A34A;--verdebg:#ECFDF5;--amarelo:#B45309;--amarelobg:#FFFBEB}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;padding:40px 16px;background:var(--background);color:var(--text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+  main{width:min(100%,640px);margin:0 auto;padding:32px;background:var(--white);border:1px solid #e8ecf3;border-radius:14px;box-shadow:0 12px 35px rgba(29,48,82,.08)}
+  .brand{display:inline-flex;align-items:center;gap:8px;margin-bottom:24px;color:#1b4d91;font-size:13px;font-weight:700}
+  h1{margin:0 0 8px;font-size:clamp(22px,4vw,28px);line-height:1.2}
+  .intro{margin:0;color:var(--muted);font-size:14px;line-height:1.55}
+  section{margin-top:26px;padding-top:22px;border-top:1px solid #edf0f5}
+  h2{margin:0 0 12px;font-size:14px;font-weight:800;letter-spacing:.03em;text-transform:uppercase}
+  dl{display:grid;grid-template-columns:minmax(120px,36%) 1fr;gap:10px 14px;margin:0;font-size:14px}
+  dt{color:var(--muted);font-weight:600}
+  dd{margin:0;font-weight:500;white-space:pre-wrap;word-break:break-word}
+  .destaque{padding:14px 16px;border-radius:10px;background:var(--primary-light);border:1px solid #cfe0ff;font-size:14px;line-height:1.5}
+  .destaque.aviso{background:var(--amarelobg);border-color:#FDE68A;color:#78350F}
+  .valor{font-size:20px;font-weight:800;color:var(--text)}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{padding:10px 8px;text-align:left;border-bottom:1px solid #edf0f5}
+  th{color:var(--muted);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.03em}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700}
+  .badge.vencido{background:#FEF2F2;color:#991B1B}
+  .badge.avencer{background:var(--primary-light);color:var(--primary-dark)}
+  .vazio{color:var(--muted);font-size:14px}
+  .field{display:flex;flex-direction:column;gap:7px;margin-bottom:14px}
+  label{color:#344054;font-size:13px;font-weight:700}
+  input[type=text],textarea{width:100%;min-height:46px;padding:12px 13px;color:var(--text);border:1px solid var(--border);border-radius:8px;outline:none;font:inherit;font-size:14px}
+  textarea{min-height:110px;resize:vertical}
+  input:focus,textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(58,134,255,.15)}
+  .termo{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;margin-bottom:10px;background:#FAFAFA;border:1px solid var(--border);border-radius:10px;font-size:13.5px;line-height:1.5;cursor:pointer}
+  .termo:has(input:checked){border-color:var(--primary);background:var(--primary-light)}
+  .termo input{width:17px;height:17px;margin-top:2px;flex:0 0 auto;accent-color:var(--primary)}
+  .acoes{display:flex;gap:12px;margin-top:22px}
+  button{min-height:48px;border:0;border-radius:8px;cursor:pointer;font:inherit;font-size:14px;font-weight:700;padding:0 20px}
+  .primario{flex:1;color:#fff;background:var(--primary)}
+  .primario:hover{background:var(--primary-dark)}
+  .primario:disabled{background:#e4e8ef;color:var(--muted);cursor:not-allowed}
+  .secundario{color:#475467;background:#f1f4f8}
+  .secundario:hover{background:#e7ebf1}
+  .erro{margin-top:14px;padding:12px 14px;background:#FEF2F2;border-left:4px solid var(--danger);border-radius:0 8px 8px 0;color:#991B1B;font-size:13.5px}
+  .estado{text-align:center;padding:20px 0}
+  .selo{width:56px;height:56px;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto 16px}
+  .selo.ok{background:var(--verdebg);color:var(--verde)}
+  .selo.info{background:var(--primary-light);color:var(--primary)}
+  .carregando{color:var(--muted);font-size:14px;text-align:center;padding:30px 0}
+  .nota{margin:18px 0 0;color:var(--muted);font-size:12px;line-height:1.5}
+  [hidden]{display:none!important}
+  @media (max-width:620px){
+    body{padding:16px 10px}
+    main{padding:24px 18px}
+    dl{grid-template-columns:1fr;gap:2px}
+    dd{margin-bottom:10px}
+    .acoes{flex-direction:column-reverse}
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#3A86FF"/><path d="M7 8.5v3a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-3" stroke="#fff" stroke-width="1.6"/><circle cx="6" cy="6" r="2" fill="#fff"/><circle cx="18" cy="6" r="2" fill="#fff"/><circle cx="12" cy="18" r="2" fill="#fff"/></svg>
+    Londrisoft
+  </div>
+
+  <div id="carregando" class="carregando">Carregando o resumo do seu pedido…</div>
+
+  <!-- Estados finais (link inválido, expirado, já respondido) -->
+  <div id="estado" class="estado" hidden>
+    <div class="selo info" id="estadoSelo" aria-hidden="true">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+    </div>
+    <h1 id="estadoTitulo"></h1>
+    <p class="intro" id="estadoTexto"></p>
+  </div>
+
+  <div id="conteudo" hidden>
+    <h1>Confira seu pedido de cancelamento</h1>
+    <p class="intro">Este é o resumo do que conversamos. Se estiver tudo certo, confirme no fim da página. Se algo estiver diferente do combinado, peça a correção.</p>
+
+    <section aria-labelledby="t-resumo">
+      <h2 id="t-resumo">Resumo</h2>
+      <dl>
+        <dt>Empresa</dt><dd id="rEmpresa"></dd>
+        <dt>Serviços a cancelar</dt><dd id="rServicos"></dd>
+        <dt>Motivo</dt><dd id="rMotivo"></dd>
+        <dt>Data do pedido</dt><dd id="rData"></dd>
+        <dt>Mensalidade dos serviços</dt><dd id="rMensalidade"></dd>
+      </dl>
+    </section>
+
+    <section aria-labelledby="t-valores">
+      <h2 id="t-valores">Valores</h2>
+      <div class="destaque" id="rMulta"></div>
+      <p class="intro" id="rRegra" style="margin-top:12px"></p>
+    </section>
+
+    <section aria-labelledby="t-pendencias">
+      <h2 id="t-pendencias">Boletos em aberto</h2>
+      <div id="rPendencias"></div>
+    </section>
+
+    <section aria-labelledby="t-confirmar" id="blocoConfirmar">
+      <h2 id="t-confirmar">Confirmação</h2>
+      <div class="field">
+        <label for="fNome">Seu nome completo *</label>
+        <input type="text" id="fNome" maxlength="120" autocomplete="name">
+      </div>
+      <div class="field">
+        <label for="fCargo">Cargo ou relação com a empresa *</label>
+        <input type="text" id="fCargo" maxlength="80" placeholder="Ex.: sócio, proprietário, gerente administrativo">
+      </div>
+      <label class="termo"><input type="checkbox" id="tBackup"> <span>Em caso de sistema local, o backup é de inteira responsabilidade do cliente, pois não temos acesso ao armazenamento dos dados. <strong>Estou ciente.</strong></span></label>
+      <label class="termo"><input type="checkbox" id="tBloqueio"> <span>Por se tratar de uma prestação de serviços, ao realizar o cancelamento meu acesso ao sistema será bloqueado. <strong>Estou ciente.</strong></span></label>
+      <div id="erro" class="erro" role="alert" hidden></div>
+      <div class="acoes">
+        <button type="button" class="secundario" id="btnCorrigir">Pedir correção</button>
+        <button type="button" class="primario" id="btnConfirmar" disabled>Confirmar cancelamento</button>
+      </div>
+    </section>
+
+    <section id="blocoCorrigir" hidden aria-labelledby="t-corrigir">
+      <h2 id="t-corrigir">O que precisa ser corrigido?</h2>
+      <div class="field">
+        <label for="cNome">Seu nome completo *</label>
+        <input type="text" id="cNome" maxlength="120" autocomplete="name">
+      </div>
+      <div class="field">
+        <label for="cTexto">Conte o que está diferente do combinado *</label>
+        <textarea id="cTexto" maxlength="2000"></textarea>
+      </div>
+      <div id="erroC" class="erro" role="alert" hidden></div>
+      <div class="acoes">
+        <button type="button" class="secundario" id="btnVoltar">Voltar</button>
+        <button type="button" class="primario" id="btnEnviarCorrecao">Enviar pedido de correção</button>
+      </div>
+    </section>
+
+    <p class="nota">Ao confirmar, registramos seu nome, cargo, data, hora e endereço de rede como comprovante desta confirmação.</p>
+  </div>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  var t = new URLSearchParams(location.search).get('t') || '';
+  var API = '/api/formulario-tributario?form=confirmacao';
+  var $ = function (id) { return document.getElementById(id); };
+
+  var ESTADOS = {
+    invalido: ['Link inválido', 'Este link não é válido. Fale com seu gerente de contas para receber um novo.'],
+    expirado: ['Link expirado', 'Este link venceu (ele vale 7 dias). Fale com seu gerente de contas para receber um novo.'],
+    substituido: ['Link substituído', 'Um link mais novo foi enviado para você. Use o link mais recente que recebeu.'],
+    confirmada: ['Cancelamento confirmado', 'Recebemos sua confirmação. Seu gerente de contas seguirá com os próximos passos.'],
+    correcao: ['Correção recebida', 'Recebemos seu pedido de correção. Seu gerente de contas vai ajustar e enviar um novo link.'],
+  };
+
+  function mostrarEstado(chave) {
+    var e = ESTADOS[chave] || ['Algo deu errado', 'Não foi possível carregar agora. Tente de novo em alguns minutos.'];
+    $('carregando').hidden = true;
+    $('conteudo').hidden = true;
+    $('estado').hidden = false;
+    $('estadoTitulo').textContent = e[0];
+    $('estadoTexto').textContent = e[1];
+    if (chave === 'confirmada' || chave === 'correcao') {
+      $('estadoSelo').className = 'selo ok';
+      $('estadoSelo').innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+    }
+    window.scrollTo(0, 0);
+  }
+
+  function preencher(r) {
+    $('rEmpresa').textContent = [r.empresa, r.documento].filter(Boolean).join(' — ');
+    $('rServicos').textContent = (r.servicos || []).join(', ') || '—';
+    $('rMotivo').textContent = [r.fator, r.motivo].filter(Boolean).join('\n') || '—';
+    $('rData').textContent = r.dataPedido;
+    $('rMensalidade').textContent = r.mensalidadeServicos || '—';
+    var multa = $('rMulta');
+    if (r.semMulta) {
+      multa.textContent = 'Não há multa por quebra de contrato neste cancelamento.';
+    } else {
+      multa.className = 'destaque aviso';
+      multa.innerHTML = 'Multa por quebra de contrato (primeiro ano de contrato):<br><span class="valor"></span>';
+      multa.querySelector('.valor').textContent = r.multa;
+    }
+    $('rRegra').textContent = r.regraMes;
+    var box = $('rPendencias');
+    if (!r.pendencias || !r.pendencias.length) {
+      box.innerHTML = '<p class="vazio">Nenhum boleto em aberto.</p>';
+    } else {
+      var tb = document.createElement('table');
+      tb.innerHTML = '<thead><tr><th scope="col">Vencimento</th><th scope="col">Situação</th><th scope="col" style="text-align:right">Valor</th></tr></thead><tbody></tbody><tfoot><tr><th colspan="2">Total em aberto</th><td class="num"><strong></strong></td></tr></tfoot>';
+      var body = tb.querySelector('tbody');
+      r.pendencias.forEach(function (p) {
+        var tr = document.createElement('tr');
+        var c1 = document.createElement('td'); c1.textContent = p.vencimento;
+        var c2 = document.createElement('td'); var b = document.createElement('span');
+        b.className = 'badge ' + (p.situacao === 'Vencido' ? 'vencido' : 'avencer'); b.textContent = p.situacao; c2.appendChild(b);
+        var c3 = document.createElement('td'); c3.className = 'num'; c3.textContent = p.valor;
+        tr.appendChild(c1); tr.appendChild(c2); tr.appendChild(c3); body.appendChild(tr);
+      });
+      tb.querySelector('tfoot strong').textContent = r.totalPendente;
+      box.appendChild(tb);
+    }
+    $('carregando').hidden = true;
+    $('conteudo').hidden = false;
+  }
+
+  function atualizarBotao() {
+    $('btnConfirmar').disabled = !($('fNome').value.trim().length >= 3 && $('fCargo').value.trim() && $('tBackup').checked && $('tBloqueio').checked);
+  }
+  ['fNome', 'fCargo'].forEach(function (id) { $(id).addEventListener('input', atualizarBotao); });
+  ['tBackup', 'tBloqueio'].forEach(function (id) { $(id).addEventListener('change', atualizarBotao); });
+
+  function erro(el, msg) { el.textContent = msg; el.hidden = !msg; }
+
+  function enviar(corpo, botao, caixaErro) {
+    botao.disabled = true;
+    var texto = botao.textContent;
+    botao.textContent = 'Enviando…';
+    erro(caixaErro, '');
+    corpo.t = t;
+    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })
+      .then(function (r) { return r.json().then(function (j) { return { status: r.status, j: j }; }); })
+      .then(function (x) {
+        if (x.j && x.j.estado && (x.j.ok || x.status === 409)) return mostrarEstado(x.j.estado);
+        throw new Error((x.j && x.j.error) || 'Não foi possível enviar.');
+      })
+      .catch(function (e) {
+        erro(caixaErro, e.message || 'Não foi possível enviar. Tente de novo.');
+        botao.textContent = texto;
+        botao.disabled = false;
+      });
+  }
+
+  $('btnConfirmar').addEventListener('click', function () {
+    enviar({ acao: 'confirmar', nome: $('fNome').value.trim(), cargo: $('fCargo').value.trim(), termoBackup: $('tBackup').checked, termoBloqueio: $('tBloqueio').checked }, this, $('erro'));
+  });
+  $('btnCorrigir').addEventListener('click', function () {
+    $('blocoConfirmar').hidden = true; $('blocoCorrigir').hidden = false;
+    $('cNome').value = $('cNome').value || $('fNome').value; $('cTexto').focus();
+  });
+  $('btnVoltar').addEventListener('click', function () { $('blocoCorrigir').hidden = true; $('blocoConfirmar').hidden = false; });
+  $('btnEnviarCorrecao').addEventListener('click', function () {
+    enviar({ acao: 'corrigir', nome: $('cNome').value.trim(), texto: $('cTexto').value.trim() }, this, $('erroC'));
+  });
+
+  if (!t) return mostrarEstado('invalido');
+  fetch(API + '&t=' + encodeURIComponent(t))
+    .then(function (r) { return r.json(); })
+    .then(function (j) { if (j.estado === 'aguardando' && j.resumo) preencher(j.resumo); else mostrarEstado(j.estado); })
+    .catch(function () { mostrarEstado('erro'); });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,451 @@
+// Aba "Solicitações" do painel: abre análise (ClickUp), registra pedido de
+// cancelamento (Painel de Cancelamentos) e envia pedidos ao financeiro e ao CS
+// (Slack). Usa o token, o atendimento aberto e o $ de sidepanel.js.
+//
+// Um rascunho por atendimento do Huggy, guardado em chrome.storage.session
+// (some ao fechar o navegador). Trocar de aba ou de atendimento não perde nada.
+// Anexos não entram no rascunho (são grandes): ficam só enquanto o painel está aberto.
+
+const MAX_ANEXOS = 3;
+const MAX_BYTES_ANEXO = 1.5 * 1024 * 1024;
+
+const TIPOS = {
+  analise: { ajuda: 'Cria a tarefa em "Análises - ISSUE" (status novo pedido) no ClickUp.', botao: 'Abrir análise' },
+  cancelamento: { ajuda: 'Cria o caso no Painel de Cancelamentos para o gerente de contas falar com o cliente. O cliente não recebe formulário agora.', botao: 'Registrar pedido' },
+  financeiro: { ajuda: 'Envia para o canal #atend-financeiro no Slack. As respostas chegam na thread.', botao: 'Enviar ao financeiro' },
+  cs: { ajuda: 'Envia para o canal #cs-e-atendimento no Slack. As respostas chegam na thread.', botao: 'Enviar ao CS' },
+};
+const PRODUTOS = ['Gestor', 'Unique', 'Simplaz', 'Bime', 'Analytics', 'IA', 'Workspace', 'Núcleo', 'Infra'];
+const ASSUNTOS = {
+  financeiro: [['boleto', '2ª via de boleto'], ['desbloqueio', 'Desbloqueio de acesso'], ['outro', 'Outro assunto financeiro']],
+  cs: [['treinamento', 'Treinamento'], ['contato', 'Contato do gerente de contas'], ['negociacao', 'Negociação']],
+};
+const MODELO_ANALISE = 'Problema relatado:\nPasso a passo para reproduzir:\nResultado esperado:\nResultado obtido:\nMensagem de erro:\nDesde quando / frequência:\nO que já foi testado:';
+
+let rascunhos = {}; // chave do atendimento -> rascunho
+let clientes = {}; // chave do atendimento -> dados do cliente (só na memória do painel)
+let anexos = {}; // chave -> [{ nome, mime, base64 }]
+let abaAtual = 'assistente';
+let enviandoSol = false;
+
+const rascunhoAtual = () => (rascunhos[chaveAtual] ||= { tipo: null, doc: '', c: {} });
+const clienteAtual = () => clientes[chaveAtual] || null;
+async function salvarRascunhos() {
+  await chrome.storage.session.set({ solicitacoesRascunhos: rascunhos }).catch(() => {});
+}
+function soDigitos(v) {
+  return String(v || '').replace(/\D/g, '');
+}
+function formatarDoc(d) {
+  d = soDigitos(d);
+  if (d.length === 14) return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+  if (d.length === 11) return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
+  return d;
+}
+
+// ── Abas ──────────────────────────────────────────────────────────────────
+function mostrarAba(aba) {
+  abaAtual = aba;
+  const sol = aba === 'solicitacoes';
+  $('aba-assistente').classList.toggle('ativa', !sol);
+  $('aba-solicitacoes').classList.toggle('ativa', sol);
+  $('aba-assistente').setAttribute('aria-selected', String(!sol));
+  $('aba-solicitacoes').setAttribute('aria-selected', String(sol));
+  $('conversa').hidden = sol;
+  $('form').hidden = sol;
+  $('nova').hidden = sol;
+  $('solicitacoes').hidden = !sol;
+  if (sol) desenharSolicitacao();
+}
+$('aba-assistente').addEventListener('click', () => mostrarAba('assistente'));
+$('aba-solicitacoes').addEventListener('click', () => mostrarAba('solicitacoes'));
+
+// Chamados por sidepanel.js
+window.solicitacoesLogado = async function () {
+  $('abas').hidden = false;
+  const salvo = await chrome.storage.session.get('solicitacoesRascunhos').catch(() => ({}));
+  rascunhos = salvo.solicitacoesRascunhos && typeof salvo.solicitacoesRascunhos === 'object' ? salvo.solicitacoesRascunhos : {};
+  mostrarAba(abaAtual);
+};
+window.solicitacoesDeslogado = function () {
+  $('abas').hidden = true;
+  $('solicitacoes').hidden = true;
+  rascunhos = {};
+  clientes = {};
+  anexos = {};
+  chrome.storage.session.remove('solicitacoesRascunhos').catch(() => {});
+};
+window.solicitacoesTrocouAtendimento = function () {
+  if (abaAtual === 'solicitacoes') desenharSolicitacao();
+};
+
+/** Botão "Usar no formulário" das respostas do assistente. */
+window.usarNoFormulario = function (texto) {
+  const r = rascunhoAtual();
+  // Texto com a estrutura de análise vai sempre para "Abrir análise"; o resto, para o tipo escolhido.
+  if (/passo a passo|resultado esperado|problema relatado/i.test(texto)) r.tipo = 'analise';
+  else if (!r.tipo) r.tipo = 'cancelamento';
+  delete r.resultado;
+  const campo = r.tipo === 'analise' ? 'descricao' : r.tipo === 'cancelamento' ? 'motivo' : 'detalhe';
+  r.c[campo] = texto.trim();
+  salvarRascunhos();
+  mostrarAba('solicitacoes');
+};
+
+// ── Cliente ───────────────────────────────────────────────────────────────
+async function buscarCliente({ doc, chat } = {}) {
+  const chave = chaveAtual;
+  const params = doc ? `doc=${encodeURIComponent(doc)}` : `chat=${encodeURIComponent(chat)}`;
+  clientes[chave] = { carregando: true };
+  if (chave === chaveAtual) desenharCliente();
+  try {
+    const r = await fetch(`${API}?action=assistente-cliente&${params}`, { headers: { Authorization: `Bearer ${token}` } });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401) return sessaoExpirada();
+    if (!r.ok) throw new Error(j.error || 'Não foi possível buscar o cliente.');
+    clientes[chave] = j;
+    const rasc = (rascunhos[chave] ||= { tipo: null, doc: '', c: {} });
+    if (j.documento) rasc.doc = j.documento;
+    salvarRascunhos();
+  } catch (e) {
+    clientes[chave] = { erro: e.message || 'Falha de conexão.' };
+  }
+  if (chave === chaveAtual) desenharSolicitacao();
+}
+async function sessaoExpirada() {
+  await chrome.storage.local.remove('assistenteToken');
+  token = null;
+  mostrarLogin();
+}
+
+function desenharCliente() {
+  const caixa = $('sol-cliente');
+  const r = rascunhoAtual();
+  const c = clienteAtual();
+  $('sol-doc').value = r.doc ? formatarDoc(r.doc) : '';
+  caixa.innerHTML = '';
+  if (!c) {
+    caixa.innerHTML = '<span class="pequeno">Digite o CPF/CNPJ e clique em Buscar.</span>';
+    return;
+  }
+  if (c.carregando) {
+    caixa.innerHTML = '<span class="pequeno">Buscando o cliente…</span>';
+    return;
+  }
+  if (c.erro) {
+    caixa.appendChild(Object.assign(document.createElement('div'), { className: 'alerta', textContent: c.erro }));
+    return;
+  }
+  if (c.aviso) caixa.appendChild(Object.assign(document.createElement('div'), { className: 'pequeno', textContent: c.aviso }));
+  if (!c.documento) return;
+  if (!c.encontrado) {
+    caixa.appendChild(Object.assign(document.createElement('div'), { className: 'alerta', textContent: 'Documento não encontrado no cadastro (LondriConnect). Confira o número.' }));
+    return;
+  }
+  const razao = Object.assign(document.createElement('div'), { className: 'razao', textContent: c.razao });
+  const partes = [
+    c.idNucleo ? `ID Núcleo ${c.idNucleo}` : '',
+    c.situacao,
+    c.plano ? `Plano ${c.plano}` : '',
+    c.gerente ? `Gerente: ${c.gerente}` : 'Sem gerente na Carteira',
+  ].filter(Boolean);
+  const meta = Object.assign(document.createElement('div'), { className: 'meta', textContent: partes.join(' · ') });
+  const serv = Object.assign(document.createElement('div'), { className: 'meta', textContent: c.servicos?.length ? `Serviços: ${c.servicos.join(', ')}` : '' });
+  caixa.append(razao, meta, serv);
+  if (c.fonte === 'huggy') caixa.appendChild(Object.assign(document.createElement('div'), { className: 'meta', textContent: 'Identificado pelo contato do Huggy.' }));
+  if (c.cancelamentoAberto) {
+    caixa.appendChild(Object.assign(document.createElement('div'), {
+      className: 'alerta',
+      textContent: `Já existe caso de cancelamento aberto (etapa: ${c.cancelamentoAberto.etapa}). Um novo pedido vira comentário nesse caso.`,
+    }));
+  }
+}
+
+// ── Formulários ───────────────────────────────────────────────────────────
+function el(tag, props = {}, filhos = []) {
+  const e = Object.assign(document.createElement(tag), props);
+  for (const f of [].concat(filhos)) if (f) e.append(f);
+  return e;
+}
+function campo(rotulo, controle, opcional) {
+  const id = `sc-${Math.random().toString(36).slice(2, 8)}`;
+  controle.id = id;
+  const lab = el('label', { htmlFor: id, textContent: rotulo });
+  if (opcional) lab.append(' ', el('span', { className: 'opcional', textContent: '(opcional)' }));
+  return el('div', { className: 'campo' }, [lab, controle]);
+}
+function ligar(controle, chave, padrao = '') {
+  const r = rascunhoAtual();
+  const v = r.c[chave];
+  if (controle.type === 'checkbox') controle.checked = v ?? padrao;
+  else controle.value = v ?? padrao;
+  if (r.c[chave] === undefined && padrao !== '') r.c[chave] = padrao;
+  controle.addEventListener(controle.tagName === 'SELECT' || controle.type === 'checkbox' ? 'change' : 'input', () => {
+    r.c[chave] = controle.type === 'checkbox' ? controle.checked : controle.value;
+    salvarRascunhos();
+  });
+  return controle;
+}
+function selecao(opcoes, chave, padrao) {
+  const s = el('select');
+  for (const o of opcoes) {
+    const [valor, rotulo] = Array.isArray(o) ? o : [o, o];
+    s.append(el('option', { value: valor, textContent: rotulo }));
+  }
+  return ligar(s, chave, padrao);
+}
+function texto(chave, padrao, props = {}) {
+  return ligar(el('input', { type: 'text', ...props }), chave, padrao);
+}
+function area(chave, props = {}) {
+  return ligar(el('textarea', props), chave, '');
+}
+
+function camposAnalise(caixa, c) {
+  caixa.append(
+    el('div', { className: 'dupla' }, [
+      campo('Produto *', selecao([['', 'Escolha…'], ...PRODUTOS], 'produto', c?.produto || '')),
+      campo('Ambiente', selecao([['', 'Não sei'], 'Nuvem', 'Local'], 'ambiente', c?.ambiente || '')),
+    ]),
+    el('div', { className: 'dupla' }, [
+      campo('Tipo', selecao(['Análise', 'Bug', 'Tarefa'], 'tipoSolicitacao', 'Análise')),
+      campo('Urgência', selecao(['Normal', 'Alta', 'Baixa'], 'urgencia', 'Normal')),
+    ]),
+    campo('Título curto *', texto('titulo', '', { maxLength: 120, placeholder: 'Ex.: erro ao emitir NF-e de devolução' })),
+    campo('Quem relatou', texto('quemRelatou', c?.contato || '', { maxLength: 120 }), true),
+    campo('Descrição *', area('descricao', { className: 'grande', maxLength: 8000, placeholder: MODELO_ANALISE })),
+  );
+  const r = rascunhoAtual();
+  if (!r.c.descricao) {
+    const b = el('button', { type: 'button', className: 'link', textContent: 'Inserir modelo da descrição' });
+    b.addEventListener('click', () => {
+      r.c.descricao = MODELO_ANALISE;
+      salvarRascunhos();
+      desenharSolicitacao();
+    });
+    caixa.append(el('div', { className: 'campo' }, b));
+  }
+  const det = el('details', {}, [el('summary', { textContent: 'Dados do sistema (preenchidos pelo cadastro)' })]);
+  det.append(
+    el('div', { className: 'dupla' }, [
+      campo('Versão', texto('versao', c?.versao || '', { maxLength: 60 })),
+      campo('Nº de série', texto('nrSerie', c?.nrSerie || '', { maxLength: 60 })),
+    ]),
+    campo('E-mail de login', texto('emailLogin', c?.emailLogin || '', { maxLength: 160 })),
+  );
+  caixa.append(det);
+
+  const lista = el('div', { className: 'anexos-lista' });
+  const desenharLista = () => {
+    const a = anexos[chaveAtual] || [];
+    lista.textContent = a.length ? a.map((x) => x.nome).join(', ') : 'Até 3 imagens ou PDF, 1,5 MB cada.';
+  };
+  const input = el('input', { type: 'file', multiple: true, accept: 'image/png,image/jpeg,image/webp,image/gif,application/pdf' });
+  input.addEventListener('change', async () => {
+    const lst = (anexos[chaveAtual] ||= []);
+    for (const f of input.files) {
+      if (lst.length >= MAX_ANEXOS) break;
+      if (f.size > MAX_BYTES_ANEXO) {
+        mostrarErroSol(`"${f.name}" passa de 1,5 MB.`);
+        continue;
+      }
+      const base64 = await new Promise((ok, falha) => {
+        const leitor = new FileReader();
+        leitor.onload = () => ok(String(leitor.result).split(',')[1] || '');
+        leitor.onerror = falha;
+        leitor.readAsDataURL(f);
+      });
+      lst.push({ nome: f.name, mime: f.type, base64 });
+    }
+    input.value = '';
+    desenharLista();
+  });
+  const limpar = el('button', { type: 'button', className: 'link', textContent: 'Remover anexos' });
+  limpar.addEventListener('click', () => { anexos[chaveAtual] = []; desenharLista(); });
+  const rot = el('div', { className: 'rotulo', textContent: 'Anexos ' });
+  rot.append(el('span', { className: 'opcional', textContent: '(opcional)' }));
+  caixa.append(el('div', { className: 'campo' }, [rot, input, lista, limpar]));
+  desenharLista();
+}
+
+function camposCancelamento(caixa, c) {
+  const r = rascunhoAtual();
+  r.c.origem ||= 'atendimento';
+  const origem = el('div', { className: 'marcas' });
+  for (const [valor, rotulo] of [['atendimento', 'Mencionou no atendimento'], ['interno', 'Pedido de outro setor']]) {
+    const i = el('input', { type: 'radio', name: 'sol-origem', value: valor, checked: r.c.origem === valor });
+    i.addEventListener('change', () => { r.c.origem = valor; salvarRascunhos(); desenharSolicitacao(); });
+    origem.append(el('label', {}, [i, rotulo]));
+  }
+  caixa.append(el('div', { className: 'campo' }, [el('div', { className: 'rotulo', textContent: 'Como chegou o pedido' }), origem]));
+  if (r.c.origem === 'interno') caixa.append(campo('Setor *', texto('setor', '', { maxLength: 60, placeholder: 'Ex.: Financeiro (ligação do cliente)' })));
+
+  const lista = ['Todos', ...((c && c.servicos) || [])];
+  r.c.servicos ||= [];
+  const marcas = el('div', { className: 'marcas' });
+  for (const s of lista) {
+    const i = el('input', { type: 'checkbox', value: s, checked: r.c.servicos.includes(s) });
+    i.addEventListener('change', () => {
+      const set = new Set(r.c.servicos);
+      if (i.checked) set.add(s); else set.delete(s);
+      r.c.servicos = [...set];
+      salvarRascunhos();
+    });
+    marcas.append(el('label', {}, [i, s]));
+  }
+  const rotS = el('div', { className: 'rotulo', textContent: 'Serviços citados ' });
+  rotS.append(el('span', { className: 'opcional', textContent: '(opcional)' }));
+  caixa.append(el('div', { className: 'campo' }, [rotS, marcas]));
+  if (!c?.servicos?.length) caixa.append(el('p', { className: 'pequeno', textContent: 'Busque o cliente para listar os serviços do cadastro.' }));
+  caixa.append(campo('O que o cliente disse / motivo', area('motivo', { maxLength: 4000, placeholder: 'Ex.: disse que vai trocar de sistema por causa do preço; citou só o Unique.' }), true));
+  caixa.append(el('p', { className: 'pequeno', textContent: 'O gerente de contas recebe o caso e entra em contato. Se o cliente quiser formalizar, ele confirma depois por um link, sem refazer o formulário.' }));
+}
+
+function camposSlack(caixa, tipo, c) {
+  caixa.append(
+    campo('Assunto *', selecao([['', 'Escolha…'], ...ASSUNTOS[tipo]], 'assunto', '')),
+    campo('Detalhe *', area('detalhe', { maxLength: 3000, placeholder: tipo === 'financeiro' ? 'Ex.: cliente pediu 2ª via do boleto de dezembro com novo vencimento.' : 'Ex.: cliente quer treinamento do módulo fiscal para 2 usuários.' })),
+  );
+  const u = ligar(el('input', { type: 'checkbox' }), 'urgente', false);
+  caixa.append(el('label', { className: 'campo', style: 'flex-direction:row;align-items:center;gap:6px;font-size:12px' }, [u, 'Urgente']));
+  if (tipo === 'cs' && c?.gerente) caixa.append(el('p', { className: 'pequeno', textContent: `Gerente de contas: ${c.gerente}.` }));
+}
+
+function desenharSolicitacao() {
+  if ($('solicitacoes').hidden) return;
+  const r = rascunhoAtual();
+  const c = clienteAtual();
+  // Primeira vez neste atendimento: identifica o cliente pelo Huggy.
+  if (!c && chaveAtual !== LIVRE && !r.doc) {
+    buscarCliente({ chat: chaveAtual });
+    return;
+  }
+  if (!c && r.doc && soDigitos(r.doc).length >= 11) {
+    buscarCliente({ doc: r.doc });
+    return;
+  }
+  desenharCliente();
+  document.querySelectorAll('.tipo').forEach((b) => {
+    const ativo = b.dataset.tipo === r.tipo;
+    b.classList.toggle('ativo', ativo);
+    b.setAttribute('aria-checked', String(ativo));
+  });
+  $('sol-tipo-ajuda').textContent = r.tipo ? TIPOS[r.tipo].ajuda : 'Escolha o que precisa abrir.';
+  $('sol-form').hidden = !r.tipo;
+  $('sol-erro').hidden = true;
+  const caixa = $('sol-campos');
+  caixa.innerHTML = '';
+  if (!r.tipo) return;
+  $('sol-enviar').textContent = TIPOS[r.tipo].botao;
+  const dados = c && c.encontrado ? c : null;
+  if (r.tipo === 'analise') camposAnalise(caixa, dados);
+  else if (r.tipo === 'cancelamento') camposCancelamento(caixa, dados);
+  else camposSlack(caixa, r.tipo, dados);
+  if (r.resultado) mostrarOk(r.resultado);
+  else $('sol-ok').hidden = true;
+}
+
+function mostrarErroSol(t) {
+  $('sol-erro').textContent = t;
+  $('sol-erro').hidden = !t;
+}
+function mostrarOk(res) {
+  const box = $('sol-ok');
+  box.innerHTML = '';
+  box.append(el('div', { textContent: res.texto }));
+  if (res.link) box.append(el('a', { href: res.link, target: '_blank', rel: 'noopener noreferrer', textContent: res.rotuloLink || 'Abrir' }));
+  box.hidden = false;
+}
+
+// ── Envio ─────────────────────────────────────────────────────────────────
+function validar(r) {
+  const c = r.c;
+  if (soDigitos(r.doc).length !== 11 && soDigitos(r.doc).length !== 14) return 'Informe e busque o CPF/CNPJ do cliente.';
+  if (r.tipo === 'analise') {
+    if (!c.produto) return 'Escolha o produto.';
+    if (String(c.titulo || '').trim().length < 5) return 'Escreva um título curto para a análise.';
+    if (String(c.descricao || '').trim().length < 20 || String(c.descricao || '').trim() === MODELO_ANALISE) return 'Descreva o problema com mais detalhes.';
+  }
+  if (r.tipo === 'cancelamento' && c.origem === 'interno' && !String(c.setor || '').trim()) return 'Informe de qual setor veio o pedido.';
+  if ((r.tipo === 'financeiro' || r.tipo === 'cs') && !c.assunto) return 'Escolha o assunto.';
+  if ((r.tipo === 'financeiro' || r.tipo === 'cs') && String(c.detalhe || '').trim().length < 5) return 'Descreva a solicitação.';
+  return null;
+}
+
+async function enviarSolicitacao(ev) {
+  ev.preventDefault();
+  if (enviandoSol) return;
+  const r = rascunhoAtual();
+  const chave = chaveAtual;
+  const problema = validar(r);
+  if (problema) return mostrarErroSol(problema);
+  mostrarErroSol('');
+  const salvo = await chrome.storage.session.get('huggyAtendimento').catch(() => ({}));
+  const huggyUrl = chave !== LIVRE && salvo.huggyAtendimento?.id === chave ? salvo.huggyAtendimento.url || '' : '';
+  const corpo = { tipo: r.tipo, doc: soDigitos(r.doc), huggyUrl, ...r.c };
+  if (r.tipo === 'analise') corpo.anexos = anexos[chave] || [];
+  if (r.tipo === 'cancelamento') corpo.servicos = r.c.servicos || [];
+  if (r.tipo === 'financeiro' || r.tipo === 'cs') corpo.urgente = r.c.urgente === true;
+
+  enviandoSol = true;
+  const btn = $('sol-enviar');
+  const rotulo = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Enviando…';
+  try {
+    const resp = await fetch(`${API}?action=assistente-solicitar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(corpo),
+    });
+    const j = await resp.json().catch(() => ({}));
+    if (resp.status === 401) return sessaoExpirada();
+    if (!resp.ok || !j.ok) throw new Error(j.error || 'Não foi possível enviar.');
+    let res;
+    if (j.tipo === 'analise') {
+      res = { texto: `Análise aberta no ClickUp.${j.anexosFalharam ? ` ${j.anexosFalharam} anexo(s) não subiram; anexe direto no card.` : ''}`, link: j.link, rotuloLink: 'Abrir no ClickUp' };
+    } else if (j.tipo === 'cancelamento') {
+      res = { texto: j.existente ? 'O cliente já tinha caso aberto: o pedido foi registrado como comentário nele.' : `Caso criado no Painel de Cancelamentos${j.gerente ? ` para ${j.gerente}` : ''}.`, link: 'https://diretoriocs.vercel.app/cancelamentos.html', rotuloLink: 'Abrir o painel' };
+    } else {
+      res = { texto: `Enviado ao Slack.${j.marcado ? ' Você foi marcado na mensagem e será avisado das respostas.' : ''}`, link: j.link, rotuloLink: 'Abrir no Slack' };
+    }
+    // Rascunho limpo; o resultado fica visível até a próxima solicitação.
+    rascunhos[chave] = { tipo: r.tipo, doc: r.doc, c: {}, resultado: res };
+    anexos[chave] = [];
+    salvarRascunhos();
+    if (chave === chaveAtual) desenharSolicitacao();
+  } catch (e) {
+    if (chave === chaveAtual) mostrarErroSol(e.message || 'Falha de conexão. Tente de novo.');
+  } finally {
+    enviandoSol = false;
+    btn.disabled = false;
+    btn.textContent = rotulo;
+  }
+}
+
+// ── Eventos ───────────────────────────────────────────────────────────────
+document.querySelectorAll('.tipo').forEach((b) => b.addEventListener('click', () => {
+  const r = rascunhoAtual();
+  if (r.tipo !== b.dataset.tipo) {
+    r.tipo = b.dataset.tipo;
+    delete r.resultado;
+    salvarRascunhos();
+  }
+  desenharSolicitacao();
+}));
+$('sol-buscar').addEventListener('click', () => {
+  const d = soDigitos($('sol-doc').value);
+  if (d.length !== 11 && d.length !== 14) return mostrarErroSol('CPF tem 11 dígitos e CNPJ, 14.');
+  rascunhoAtual().doc = d;
+  salvarRascunhos();
+  buscarCliente({ doc: d });
+});
+$('sol-doc').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); $('sol-buscar').click(); } });
+$('sol-form').addEventListener('submit', enviarSolicitacao);
+$('sol-limpar').addEventListener('click', () => {
+  const r = rascunhoAtual();
+  rascunhos[chaveAtual] = { tipo: r.tipo, doc: r.doc, c: {} };
+  anexos[chaveAtual] = [];
+  salvarRascunhos();
+  desenharSolicitacao();
+});

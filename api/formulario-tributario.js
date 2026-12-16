@@ -42,6 +42,7 @@ import {
 } from './_lib/clickup.js';
 import { sanearDadosTributarios, dadosTributariosParaGravar, lerArquivoAnexo } from './clickup.js';
 import { tratarFormularioCancelamento } from './_lib/cancelamento.js';
+import { tratarConfirmacaoCancelamento } from './_lib/confirmacao-cancelamento.js';
 
 // Mesmo teto de api/clickup.js (base64 do anexo + JSON ao redor) — duplicado
 // de propósito, é só uma constante pequena, não vale acoplar os arquivos.
@@ -59,6 +60,8 @@ export default async function handler(req, res) {
     // Formulário público de cancelamento — mora aqui só pelo teto de funções
     // do plano Hobby (ver api/_lib/cancelamento.js, onde está toda a lógica).
     if (req.query?.form === 'cancelamento') return await tratarFormularioCancelamento(req, res);
+    // Confirmação do cancelamento pelo cliente (link gerado no painel).
+    if (req.query?.form === 'confirmacao') return await tratarConfirmacaoCancelamento(req, res);
 
     if (req.query?.codigo !== undefined) return await linkCurtoAcao(res, req.query.codigo);
 

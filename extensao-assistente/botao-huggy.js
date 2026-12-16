@@ -54,7 +54,9 @@
     if (!forcar && id === ultimo) return;
     ultimo = id;
     try {
-      chrome.runtime.sendMessage({ tipo: 'atendimento', id });
+      // Só o endereço do chat (sem os demais parâmetros), para o link no card/Slack.
+      const url = id ? `${location.origin}${location.pathname}?chat=${encodeURIComponent(id)}` : null;
+      chrome.runtime.sendMessage({ tipo: 'atendimento', id, url });
     } catch {
       // Extensão recarregada: esta página precisa ser atualizada (F5).
     }

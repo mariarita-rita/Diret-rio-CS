@@ -31,6 +31,9 @@ import {
   criarComentario,
   gravarCampo,
   atribuirSePossivel,
+  camposDaLista,
+  LISTA_CANCELAMENTOS,
+  CONFIRMACAO_OPCAO,
 } from './clickup.js';
 import {
   documentoValido,
@@ -193,7 +196,7 @@ export const PERCENTUAL_MULTA = 0.3;
 /** Pedido até este dia do mês: o boleto do mês atual não é cobrado. */
 export const DIA_LIMITE_SEM_BOLETO_DO_MES = 3;
 
-function normalizar(v) {
+export function normalizar(v) {
   return String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 }
 
@@ -223,7 +226,7 @@ export function planoPermiteBackup(planoRotulo) {
   return /^(nfe|basico|intermediario|avancado) (cloud|nuvem)$/.test(n);
 }
 
-function partesBrasilia(ms) {
+export function partesBrasilia(ms) {
   const f = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' });
   const [ano, mes, dia] = f.format(new Date(ms)).split('-').map(Number);
   return { ano, mes, dia, iso: `${ano}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}` };
@@ -423,7 +426,7 @@ function dataBrParaMs(iso) {
   return Date.parse(`${iso}T12:00:00-03:00`);
 }
 
-function formatarDoc(doc) {
+export function formatarDoc(doc) {
   if (doc.length === 14) return doc.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
   return doc.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
 }
@@ -472,11 +475,13 @@ export function montarCampos(d, info, carteira, agoraMs) {
     { id: CF.EMAIL, value: d.email },
     { id: CF.TELEFONE, value: d.telefone },
     { id: CF.RESPONSAVEL, value: RESPONSAVEL[d.responsavel] },
-    { id: CF.SERVICOS, value: [...new Set(d.servicos.map((s) => SERVICOS[categoriaServico(s)]))] },
+    { id: CF.SERVICOS, value: opcoesServicos(d.servicos) },
     { id: CF.OUTRO_CNPJ, value: OUTRO_CNPJ[d.outroCnpj].id },
     { id: CF.FATOR, value: FATORES[d.fator].id },
     { id: CF.ACEITE, value: agoraMs, value_options: { time: true } },
     { id: CF.ORIGEM, value: ORIGEM_FORMULARIO },
+    // Formulário preenchido pelo próprio cliente = pedido formal nesta data.
+    { id: CF.DATA_CONSIDERADA, value: agoraMs, value_options: { time: true } },
   ];
   if (d.horario) campos.push({ id: CF.HORARIO, value: d.horario });
   if (d.outrosCnpjs) campos.push({ id: CF.OUTROS_CNPJS, value: d.outrosCnpjs });
@@ -485,7 +490,22 @@ export function montarCampos(d, info, carteira, agoraMs) {
     .filter(Boolean).join('\n');
   if (detalhe) campos.push({ id: CF.DETALHE, value: detalhe });
   if (d.continuar) campos.push({ id: CF.CONTINUAR, value: d.continuar });
+  campos.push(...camposEnriquecimento(info, carteira, { agoraMs, servicos: d.servicos }));
+  return campos;
+}
 
+/** Serviços escritos -> opções (sem repetição) do campo "Serviços a cancelar". */
+export function opcoesServicos(servicos) {
+  return [...new Set((servicos || []).map((s) => SERVICOS[categoriaServico(s)]))];
+}
+
+/**
+ * Campos que vêm do LondriConnect e da Carteira CSM (cadastro, plano, gerente,
+ * valor dos serviços e cobrança). Usado pelo formulário, pela menção no
+ * atendimento e pelo recálculo do painel.
+ */
+export function camposEnriquecimento(info, carteira, { agoraMs, servicos = [], valorServicos = null }) {
+  const campos = [];
   if (info) {
     if (info.idNucleo) campos.push({ id: CF.ID_NUCLEO, value: info.idNucleo });
     if (info.status) campos.push({ id: CF.SITUACAO_NUCLEO, value: info.status });
@@ -506,22 +526,191 @@ export function montarCampos(d, info, carteira, agoraMs) {
   if (info) {
     if (info.contrato?.inicio) campos.push({ id: CF.CONTRATO_INICIO, value: info.contrato.inicio });
     if (info.contrato?.fim) campos.push({ id: CF.CONTRATO_FIM, value: info.contrato.fim });
-    const cobranca = analisarCobranca({
-      agoraMs,
-      boletos: info.boletos,
-      contrato: info.contrato,
-      clienteDesde: info.clienteDesde,
-      mensalidade: carteira?.mrr || 0,
-    });
-    if (cobranca.ultimo) {
-      campos.push({ id: CF.BOLETO_VENC, value: Date.parse(`${cobranca.ultimo.vencimento}T12:00:00-03:00`) });
-      campos.push({ id: CF.BOLETO_VALOR, value: cobranca.ultimo.valor });
-      campos.push({ id: CF.BOLETO_SITUACAO, value: BOLETO_SITUACAO[cobranca.ultimo.situacao] });
-    }
-    if (cobranca.multa !== null) campos.push({ id: CF.MULTA_ESTIMADA, value: cobranca.multa });
-    campos.push({ id: CF.SUGESTAO_COBRANCA, value: cobranca.texto });
+    const valor = valorServicos !== null && valorServicos !== undefined
+      ? { valor: valorServicos, fonte: 'manual' }
+      : valorDosServicos({ boletos: info.boletos, servicos, mensalidade: carteira?.mrr || 0 });
+    if (valor.valor > 0 && valor.fonte !== 'manual') campos.push({ id: CF.VALOR_SERVICOS, value: valor.valor });
+    campos.push(...camposCobranca(info, { agoraMs, mensalidade: valor.valor, fonteValor: valor.fonte }));
   }
   return campos;
+}
+
+/** Boleto, multa e sugestão de cobrança para uma data de pedido e um valor de mensalidade. */
+export function camposCobranca(info, { agoraMs, mensalidade, fonteValor = null }) {
+  const campos = [];
+  const cobranca = analisarCobranca({
+    agoraMs,
+    boletos: info.boletos,
+    contrato: info.contrato,
+    clienteDesde: info.clienteDesde,
+    mensalidade: mensalidade || 0,
+  });
+  if (cobranca.ultimo) {
+    campos.push({ id: CF.BOLETO_VENC, value: Date.parse(`${cobranca.ultimo.vencimento}T12:00:00-03:00`) });
+    campos.push({ id: CF.BOLETO_VALOR, value: cobranca.ultimo.valor });
+    campos.push({ id: CF.BOLETO_SITUACAO, value: BOLETO_SITUACAO[cobranca.ultimo.situacao] });
+  }
+  if (cobranca.multa !== null) campos.push({ id: CF.MULTA_ESTIMADA, value: cobranca.multa });
+  const nota = {
+    boleto: 'Base da multa: mensalidade só dos serviços cancelados, lida da descrição do boleto (editável no painel).',
+    mensalidade: 'Base da multa: mensalidade total da Carteira CSM — não foi possível separar o valor por serviço pelo boleto (ajuste no painel se precisar).',
+    manual: 'Base da multa: valor dos serviços cancelados informado no painel.',
+  }[fonteValor];
+  campos.push({ id: CF.SUGESTAO_COBRANCA, value: nota ? `${cobranca.texto}\n${nota}` : cobranca.texto });
+  return campos;
+}
+
+// ── Valor por serviço (descrição do boleto) e boletos pendentes ───────────
+
+const RE_ITEM_BOLETO = /^(.+?)\s+-\s+R\$\s*([\d.]+,\d{2})\s*$/;
+
+/**
+ * Itens da descrição do boleto ("Item - R$ 1.299,00", um por linha). O mesmo
+ * item repetido é histórico de reajuste: vale a ÚLTIMA linha dele.
+ */
+export function itensDoBoleto(descricao) {
+  const itens = new Map();
+  for (const linha of String(descricao || '').split('\n')) {
+    const m = linha.trim().match(RE_ITEM_BOLETO);
+    if (!m) continue;
+    const nome = m[1].trim();
+    const valor = Number(m[2].replace(/\./g, '').replace(',', '.'));
+    if (!Number.isFinite(valor)) continue;
+    itens.delete(nome); // reinsere no fim: ordem = última aparição
+    itens.set(nome, valor);
+  }
+  return [...itens].map(([nome, valor]) => ({ nome, valor, familia: familiaItemBoleto(nome) }));
+}
+
+/** Item do boleto -> família de serviço (mesmos nomes do campo Serviços). null = ignorar (rescisão). */
+export function familiaItemBoleto(nome) {
+  const n = normalizar(nome);
+  if (/rescis|multa|juros/.test(n)) return null;
+  if (/^(nfe|basico|intermediario|avancado|gerenciamento|gestor)\b/.test(n)) return 'Gestor';
+  if (/unique/.test(n)) return 'Unique';
+  if (/simplaz/.test(n)) return 'Simplaz';
+  if (/analytics/.test(n)) return 'Analytics';
+  if (/bime/.test(n)) return 'Bime';
+  if (/waipe/.test(n)) return 'Waipe';
+  return 'Outro';
+}
+
+/**
+ * Mensalidade dos serviços que estão sendo cancelados. Usa o boleto mais
+ * recente cuja descrição fecha com o valor (soma dos itens = valor do boleto);
+ * se nenhum fecha, ou o serviço não aparece nos itens, cai na mensalidade total.
+ * @returns {{ valor: number, fonte: 'boleto'|'mensalidade', itens?: object[] }}
+ */
+export function valorDosServicos({ boletos = [], servicos = [], mensalidade = 0 }) {
+  const todos = !servicos.length || servicos.some((s) => categoriaServico(s) === 'Todos');
+  const familias = new Set(servicos.map(categoriaServico));
+  for (const b of boletos) {
+    if (b.cancelado) continue;
+    const itens = itensDoBoleto(b.descricao);
+    if (!itens.length || itens.some((i) => i.familia === null)) continue;
+    const soma = Math.round(itens.reduce((t, i) => t + i.valor, 0) * 100) / 100;
+    if (Math.abs(soma - b.valor) > 0.05) continue;
+    const escolhidos = todos ? itens : itens.filter((i) => familias.has(i.familia));
+    const valor = Math.round(escolhidos.reduce((t, i) => t + i.valor, 0) * 100) / 100;
+    if (valor > 0) return { valor, fonte: 'boleto', itens: escolhidos };
+    break;
+  }
+  return { valor: Number(mensalidade) || 0, fonte: 'mensalidade' };
+}
+
+/** Boletos não pagos e não cancelados, do mais antigo ao mais novo. */
+export function boletosPendentes(boletos = [], agoraMs = Date.now()) {
+  const hoje = partesBrasilia(agoraMs).iso;
+  return boletos
+    .filter((b) => !b.pago && !b.cancelado)
+    .map((b) => ({ vencimento: b.vencimento, valor: b.valor, situacao: b.vencimento < hoje ? 'Vencido' : 'A vencer' }))
+    .sort((a, b) => a.vencimento.localeCompare(b.vencimento));
+}
+
+// ── Pedido registrado pela equipe (extensão do atendimento) ───────────────
+
+const ORIGEM_MANUAL = '5ccfac29-7a25-439c-85a5-ed860a4543d6';
+let origensCache = null;
+
+/** Opção do campo Origem pelo nome (as opções novas são criadas à mão no ClickUp). */
+async function opcaoOrigem(tipo) {
+  if (!origensCache || Date.now() - origensCache.em > 10 * 60 * 1000) {
+    const campos = await camposDaLista(LISTA_CANCELAMENTOS).catch(() => []);
+    const f = campos.find((c) => c.id === CF.ORIGEM);
+    origensCache = { em: Date.now(), opcoes: (f?.type_config?.options || []).map((o) => ({ id: o.id, nome: normalizar(o.name) })) };
+  }
+  const re = tipo === 'atendimento' ? /mencao|atendimento/ : /interna|outro setor/;
+  return origensCache.opcoes.find((o) => re.test(o.nome))?.id || ORIGEM_MANUAL;
+}
+
+const ROTULO_ORIGEM = { atendimento: 'Menção no atendimento', interno: 'Solicitação interna (outro setor)' };
+
+/**
+ * Cliente mencionou cancelamento (atendimento, ligação ao financeiro...).
+ * Cria o card em "pedido de cancelamento" para o gerente de contas — ou, se já
+ * há caso aberto para o documento, comenta nele.
+ * @returns {Promise<{ id: string, url: string, existente: boolean, gerente: string|null }>}
+ */
+export async function registrarMencaoCancelamento({ doc, servicos = [], motivo = '', origem = 'atendimento', setor = '', abertoPor, huggyUrl = '' }) {
+  const info = await dadosClientePorDocumento(doc).catch((e) => {
+    if (e instanceof ErroConfigLondriConnect) throw e;
+    return null;
+  });
+  const carteira = info?.idNucleo ? await carteiraPorIdNucleoFiltrada(info.idNucleo).catch(() => null) : null;
+  const agora = Date.now();
+  const quando = new Date(agora).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  const razao = info?.razao || '';
+  const rotulo = ROTULO_ORIGEM[origem] || ROTULO_ORIGEM.atendimento;
+  const quem = `${abertoPor.nome} (${abertoPor.email})${setor ? ` — ${setor}` : ''}`;
+
+  const linhas = [
+    `**Cancelamento mencionado** em ${quando} — ${rotulo}.`,
+    '',
+    `- **Empresa:** ${razao || '(não localizada no LondriConnect)'} — ${formatarDoc(doc)}`,
+    `- **Registrado por:** ${quem}`,
+    `- **Serviços citados:** ${servicos.length ? servicos.join(', ') : 'não informado'}`,
+  ];
+  if (huggyUrl) linhas.push(`- **Atendimento no Huggy:** ${huggyUrl}`);
+  if (motivo) linhas.push('', '**O que o cliente disse (registro da equipe):**', '', `> ${motivo.replace(/\n/g, '\n> ')}`);
+  linhas.push('', '_Próximo passo: o gerente de contas entra em contato. Se o cliente quiser formalizar, gere o link de confirmação no Painel de Cancelamentos._');
+  const descricao = linhas.join('\n');
+
+  const abertos = await cancelamentosAbertosPorDocumento(doc);
+  if (abertos.length) {
+    const t = abertos[0];
+    await criarComentario(t.id, `Nova menção de cancelamento registrada pela equipe.\n\n${descricao}`);
+    if (!cfValLocal(t, CF.DATA_MENCAO)) await gravarCampo(t.id, CF.DATA_MENCAO, agora, { value_options: { time: true } }).catch(() => {});
+    if (huggyUrl && !cfValLocal(t, CF.HUGGY_ATENDIMENTO)) await gravarCampo(t.id, CF.HUGGY_ATENDIMENTO, huggyUrl).catch(() => {});
+    return { id: t.id, url: t.url || `https://app.clickup.com/t/${t.id}`, existente: true, gerente: carteira?.gerente || null };
+  }
+
+  const campos = [
+    { id: CF.CNPJ, value: doc },
+    { id: CF.ORIGEM, value: await opcaoOrigem(origem) },
+    { id: CF.DATA_MENCAO, value: agora, value_options: { time: true } },
+    { id: CF.ABERTO_POR, value: quem.slice(0, 250) },
+    { id: CF.CONFIRMACAO, value: CONFIRMACAO_OPCAO.naoEnviada },
+  ];
+  if (servicos.length) campos.push({ id: CF.SERVICOS, value: opcoesServicos(servicos) });
+  if (motivo) campos.push({ id: CF.DETALHE, value: motivo });
+  if (huggyUrl) campos.push({ id: CF.HUGGY_ATENDIMENTO, value: huggyUrl });
+  campos.push(...camposEnriquecimento(info, carteira, { agoraMs: agora, servicos }));
+
+  const criado = await criarTaskCancelamento({
+    name: `${razao || 'Empresa não localizada'} — ${formatarDoc(doc)}`,
+    markdown_description: descricao,
+    status: STATUS_PEDIDO,
+    priority: 2,
+    custom_fields: campos,
+  });
+  const gerenteId = carteira ? usuarioGerente(carteira.gerente) : null;
+  if (gerenteId) await atribuirSePossivel(criado.id, [gerenteId]).catch(() => false);
+  return { id: criado.id, url: criado.url || `https://app.clickup.com/t/${criado.id}`, existente: false, gerente: carteira?.gerente || null };
+}
+
+function cfValLocal(t, id) {
+  const f = (t.custom_fields || []).find((c) => c.id === id);
+  return f && f.value !== undefined && f.value !== null && f.value !== '' ? f.value : null;
 }
 
 async function enviar(req, res) {

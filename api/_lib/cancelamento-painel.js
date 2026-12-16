@@ -32,12 +32,14 @@ import {
   metaListaCancelamentos,
   obterTaskComMarkdown,
 } from './clickup.js';
-import { planoPermiteBackup, opcaoGerente, usuarioGerente } from './cancelamento.js';
+import { planoPermiteBackup, opcaoGerente, usuarioGerente, camposCobranca, valorDosServicos } from './cancelamento.js';
+import { gerarLinkConfirmacao } from './confirmacao-cancelamento.js';
 import { dadosClientePorDocumento } from './londriconnect.js';
 
 export const ACOES_PAINEL_CANCELAMENTO = new Set([
   'cancelamentos', 'obter-cancelamento', 'salvar-cancelamento', 'comentar-cancelamento',
   'previa-backup-cancelamento', 'solicitar-backup-cancelamento',
+  'gerar-confirmacao-cancelamento', 'pedir-atualizacao-os',
 ]);
 const NIVEIS_PAINEL = new Set(['gestao', 'csm']);
 
@@ -93,7 +95,15 @@ const EDITAVEIS = {
   justificativaIsencao: { id: CF.JUSTIFICATIVA_ISENCAO, tipo: 'texto' },
   nivelRisco: { id: CF.NIVEL_RISCO, tipo: 'opcao' },
   gerente: { id: CF.GERENTE, tipo: 'opcao', soGestao: true },
+  // Pedido pela extensão + confirmação do cliente
+  fator: { id: CF.FATOR, tipo: 'opcao' },
+  detalhe: { id: CF.DETALHE, tipo: 'texto' },
+  servicos: { id: CF.SERVICOS, tipo: 'rotulos' },
+  valorServicos: { id: CF.VALOR_SERVICOS, tipo: 'valor' },
+  dataConsiderada: { id: CF.DATA_CONSIDERADA, tipo: 'data' },
 };
+/** Mudanças que pedem novo cálculo de boleto/multa. */
+const AFETAM_COBRANCA = new Set(['dataConsiderada', 'valorServicos', 'servicos']);
 
 // ── Metadados (etapas e opções), em cache curto ──────────────────────────
 
@@ -105,9 +115,9 @@ async function meta() {
   const { statuses, campos } = await metaListaCancelamentos();
   const opcoes = {};
   for (const [chave, def] of Object.entries(EDITAVEIS)) {
-    if (def.tipo !== 'opcao') continue;
+    if (def.tipo !== 'opcao' && def.tipo !== 'rotulos') continue;
     const f = campos.find((c) => c.id === def.id);
-    opcoes[chave] = (f?.type_config?.options || []).map((o) => ({ id: o.id, nome: o.name, cor: o.color || null }));
+    opcoes[chave] = (f?.type_config?.options || []).map((o) => ({ id: o.id, nome: o.name || o.label, cor: o.color || null }));
   }
   const valor = {
     etapas: statuses
@@ -129,6 +139,12 @@ const num = (v) => (v === null || v === undefined || v === '' ? null : Number(v)
 
 function razaoDoNome(nome) {
   return String(nome || '').split(' — ')[0].trim();
+}
+
+/** Ids das opções marcadas num campo de rótulos. */
+function rotulosIds(t, id) {
+  const f = (t.custom_fields || []).find((c) => c.id === id);
+  return Array.isArray(f?.value) ? f.value.map((x) => (typeof x === 'object' && x ? x.id : x)).filter(Boolean) : [];
 }
 
 /** Projeção de um card para o painel. Telefone e e-mail só vão porque o gerente precisa ligar. */
@@ -206,6 +222,18 @@ function mapCaso(t) {
     osSincronizadoAte: num(v(CF.OS_SINCRONIZADO_ATE)),
     osUltimaInteracaoTime: num(v(CF.OS_ULTIMA_INTERACAO_TIME)),
     osUltimoContatoCliente: num(v(CF.OS_ULTIMO_CONTATO_CLIENTE)),
+    osAtualizacaoPedida: !!v(CF.OS_ATUALIZACAO_PEDIDA),
+
+    fatorId: cfOpcaoId(t, CF.FATOR),
+    servicosIds: rotulosIds(t, CF.SERVICOS),
+    dataMencao: num(v(CF.DATA_MENCAO)),
+    dataConsiderada: num(v(CF.DATA_CONSIDERADA)),
+    valorServicos: num(v(CF.VALOR_SERVICOS)),
+    confirmacao: v(CF.CONFIRMACAO),
+    confirmacaoEnviada: num(v(CF.CONFIRMACAO_ENVIADA)),
+    confirmacaoRespondida: num(v(CF.CONFIRMACAO_RESPONDIDA)),
+    abertoPor: v(CF.ABERTO_POR),
+    huggyUrl: v(CF.HUGGY_ATENDIMENTO),
   };
 }
 
@@ -369,6 +397,10 @@ function converter(def, valor, opcoesValidas) {
     return Number.isFinite(n) && n > 0 ? n : undefined;
   }
   if (def.tipo === 'texto') return texto(valor, 2000) || null;
+  if (def.tipo === 'rotulos') {
+    if (!Array.isArray(valor) || valor.length > 20) return undefined;
+    return valor.every((x) => opcoesValidas.some((o) => o.id === x)) ? [...new Set(valor)] : undefined;
+  }
   return undefined;
 }
 
@@ -404,6 +436,7 @@ async function salvar(req, res, sessao) {
   const final = { ...caso };
   for (const x of mudancas) {
     if (x.def.tipo === 'opcao') final[`${x.chave}Id`] = x.valor;
+    else if (x.def.tipo === 'rotulos') { final.servicosNovos = x.valor || []; final.servicos = x.valor || []; }
     else final[x.chave] = x.valor;
   }
   if (final.naoCobrarMulta) {
@@ -439,7 +472,7 @@ async function salvar(req, res, sessao) {
 
   // 3) Grava.
   for (const x of mudancas) {
-    if (x.valor === null) await limparCampo(caso.id, x.def.id);
+    if (x.valor === null || (x.def.tipo === 'rotulos' && !x.valor.length)) await limparCampo(caso.id, x.def.id);
     else await gravarCampo(caso.id, x.def.id, x.valor, x.def.tipo === 'data' ? { value_options: { time: true } } : {});
   }
   if (status && status !== caso.status) {
@@ -458,9 +491,55 @@ async function salvar(req, res, sessao) {
   if (status && status !== caso.status) {
     await criarComentario(caso.id, `${assinatura(sessao)} (painel) moveu o caso de "${caso.status}" para "${status}".`).catch(() => {});
   }
+  if (mudancas.some((x) => AFETAM_COBRANCA.has(x.chave))) {
+    await recalcularCobranca(caso, final, mudancas, sessao, m).catch((e) => {
+      console.error(`[painel-cancelamento] recálculo falhou em ${caso.id}: ${e?.name} ${e?.message}`);
+    });
+  }
 
   const atualizado = await obterTaskComMarkdown(caso.id);
   return res.status(200).json({ ok: true, caso: comAcompanhamento(mapCaso(atualizado)) });
+}
+
+const dataBrMs = (ms) => new Date(ms).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+
+/**
+ * Data do pedido, valor ou serviços mudaram: recalcula boleto, multa e
+ * sugestão com dados frescos do LondriConnect. Serviços mudaram e o valor não
+ * foi digitado junto -> o valor volta a ser lido do boleto.
+ */
+async function recalcularCobranca(caso, final, mudancas, sessao, m) {
+  const doc = String(caso.cnpj || '').replace(/\D/g, '');
+  const info = doc ? await dadosClientePorDocumento(doc) : null;
+  const notas = [];
+  const mudou = (k) => mudancas.find((x) => x.chave === k);
+
+  let valor = final.valorServicos;
+  let fonte = 'manual';
+  if (mudou('servicos') && !mudou('valorServicos') && info) {
+    const nomes = rotulosNomes(m, final);
+    const v = valorDosServicos({ boletos: info.boletos, servicos: nomes, mensalidade: caso.mensalidade || 0 });
+    valor = v.valor;
+    fonte = v.fonte;
+    if (valor > 0) await gravarCampo(caso.id, CF.VALOR_SERVICOS, valor);
+    notas.push(`serviços alterados (${nomes.join(', ') || 'nenhum'}); valor dos serviços recalculado: R$ ${Number(valor || 0).toFixed(2).replace('.', ',')}`);
+  }
+  if (mudou('valorServicos')) notas.push(`valor dos serviços cancelados: ${valor === null ? 'apagado' : `R$ ${Number(valor).toFixed(2).replace('.', ',')}`}`);
+  const dataPedido = final.dataConsiderada || caso.dataMencao || caso.criadoEm || Date.now();
+  if (mudou('dataConsiderada')) notas.push(`data considerada do pedido: ${final.dataConsiderada ? dataBrMs(final.dataConsiderada) : 'apagada (volta a ser a data da confirmação)'}`);
+
+  if (info) {
+    const base = valor || caso.mensalidade || 0;
+    for (const c of camposCobranca(info, { agoraMs: dataPedido, mensalidade: base, fonteValor: valor ? fonte : 'mensalidade' })) {
+      await gravarCampo(caso.id, c.id, c.value).catch(() => {});
+    }
+  }
+  await criarComentario(caso.id, `${assinatura(sessao)} (painel) alterou: ${notas.join('; ')}. Boleto e multa recalculados com a data ${dataBrMs(dataPedido)}.`).catch(() => {});
+}
+
+function rotulosNomes(m, final) {
+  const ids = final.servicosNovos || final.servicosIds || [];
+  return ids.map((id) => (m.opcoes.servicos || []).find((o) => o.id === id)?.nome).filter(Boolean);
 }
 
 function rotuloOpcao(m, chave, idOpcao) {
@@ -571,6 +650,40 @@ async function solicitarBackup(req, res, sessao) {
   return res.status(200).json({ ok: true, tarefa: { id: criada.id, url: link } });
 }
 
+/**
+ * Link de confirmação para o cliente. Exige serviços e motivo (fator) no card:
+ * é exatamente o que o cliente vai conferir.
+ */
+async function gerarConfirmacao(req, res, sessao) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const r = await carregarComPermissao(res, sessao, String(corpo.id || ''));
+  if (!r) return undefined;
+  const { caso } = r;
+  if (STATUS_ENCERRADOS.has(caso.status)) return erro(res, 409, 'encerrado', 'Caso encerrado: não dá para pedir confirmação.');
+  if (!caso.servicos.length) return erro(res, 400, 'servicos', 'Marque os serviços que serão cancelados antes de gerar o link.');
+  if (!caso.fatorId) return erro(res, 400, 'fator', 'Escolha o fator (motivo) do cancelamento antes de gerar o link.');
+  const link = await gerarLinkConfirmacao(caso.id);
+  await criarComentario(caso.id, `${assinatura(sessao)} (painel) gerou o link de confirmação para o cliente (válido até ${new Date(link.validoAte).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}). Links anteriores deixaram de valer.`).catch(() => {});
+  const mensagem = [
+    'Olá! Conforme conversamos, segue o resumo do seu pedido de cancelamento para você conferir.',
+    'Se estiver tudo certo, é só confirmar pelo link. Se algo estiver diferente do combinado, você pode pedir a correção por lá mesmo.',
+    link.url,
+    'O link vale por 7 dias.',
+  ].join('\n\n');
+  return res.status(200).json({ ok: true, url: link.url, validoAte: link.validoAte, mensagem });
+}
+
+/** Marca o caso para a próxima rodada (de hora em hora) da rotina do Londrisoft OS. */
+async function pedirAtualizacaoOs(req, res, sessao) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const r = await carregarComPermissao(res, sessao, String(corpo.id || ''));
+  if (!r) return undefined;
+  await gravarCampo(r.caso.id, CF.OS_ATUALIZACAO_PEDIDA, true);
+  return res.status(200).json({ ok: true });
+}
+
 /** Ponto de entrada, chamado por api/clickup.js depois de exigirSessao. */
 export async function tratarPainelCancelamento(req, res, sessao, acao) {
   if (!NIVEIS_PAINEL.has(sessao.nivel)) {
@@ -588,6 +701,8 @@ export async function tratarPainelCancelamento(req, res, sessao, acao) {
   if (post && acao === 'comentar-cancelamento') return comentar(req, res, sessao);
   if (get && acao === 'previa-backup-cancelamento') return previaBackup(req, res, sessao);
   if (post && acao === 'solicitar-backup-cancelamento') return solicitarBackup(req, res, sessao);
+  if (post && acao === 'gerar-confirmacao-cancelamento') return gerarConfirmacao(req, res, sessao);
+  if (post && acao === 'pedir-atualizacao-os') return pedirAtualizacaoOs(req, res, sessao);
   return erro(res, 405, 'metodo_nao_permitido', 'Método não permitido para esta ação.');
 }
 

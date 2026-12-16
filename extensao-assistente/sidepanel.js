@@ -107,6 +107,8 @@ function mostrarLogin() {
   $('nova').hidden = true;
   $('sair').hidden = true;
   $('quem').textContent = '';
+  $('abas').hidden = true;
+  $('solicitacoes').hidden = true;
 }
 function mostrarConversa() {
   $('tela-login').hidden = true;
@@ -116,6 +118,7 @@ function mostrarConversa() {
   $('sair').hidden = false;
   atualizarCabecalho();
   desenhar();
+  window.solicitacoesLogado?.();
 }
 
 function desenhar() {
@@ -141,6 +144,15 @@ function desenhar() {
           setTimeout(() => { b.textContent = 'Copiar mensagem'; }, 1500);
         });
         bq.after(b);
+      });
+      // Texto pronto para formulário (bloco de código): leva para a aba Solicitações.
+      div.querySelectorAll('pre').forEach((pre) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'link usar-form';
+        b.textContent = 'Usar no formulário';
+        b.addEventListener('click', () => window.usarNoFormulario?.(pre.textContent));
+        pre.after(b);
       });
       const rodape = document.createElement('div');
       rodape.className = 'rodape';
@@ -326,6 +338,7 @@ $('sair').addEventListener('click', async () => {
   conversas = {};
   mensagens = [];
   token = null;
+  window.solicitacoesDeslogado?.();
   mostrarLogin();
 });
 $('nova').addEventListener('click', () => {
@@ -352,9 +365,10 @@ chrome.storage.onChanged.addListener((mudancas, area) => {
     const id = mudancas.huggyAtendimento.newValue?.id || LIVRE;
     if (id === chaveAtual) return;
     selecionar(id);
-    if (token && !$('conversa').hidden) {
+    if (token && $('tela-login').hidden) {
       atualizarCabecalho();
       desenhar();
+      window.solicitacoesTrocouAtendimento?.();
     }
   }
 });

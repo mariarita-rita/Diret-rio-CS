@@ -1,7 +1,8 @@
 {
   "rewrites": [
     { "source": "/formulario-tributario/:codigo", "destination": "/api/formulario-tributario?codigo=:codigo" },
-    { "source": "/cancelamento", "destination": "/formulario-cancelamento.html" }
+    { "source": "/cancelamento", "destination": "/formulario-cancelamento.html" },
+    { "source": "/confirmar-cancelamento", "destination": "/confirmar-cancelamento.html" }
   ],
   "headers": [
     {
