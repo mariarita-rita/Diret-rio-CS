@@ -28,13 +28,32 @@
     boxShadow: '0 2px 8px rgba(0,0,0,.25)',
   });
 
+  // Quando a extensão é atualizada ou recarregada, este script antigo continua na
+  // página, mas perde a ligação com ela ("Extension context invalidated").
+  // Aí só atualizar a página do Huggy (F5) resolve.
+  function extensaoAtiva() {
+    try {
+      return Boolean(chrome.runtime && chrome.runtime.id);
+    } catch {
+      return false;
+    }
+  }
+  function avisarAtualizarPagina() {
+    alert('O Assistente de Atendimento foi atualizado. Atualize esta página do Huggy (tecla F5) para voltar a usar o botão.');
+  }
+
   botao.addEventListener('click', () => {
+    if (!extensaoAtiva()) return avisarAtualizarPagina();
     avisarAtendimento(true);
-    chrome.runtime.sendMessage({ tipo: 'alternar-painel' }, (r) => {
-      if (chrome.runtime.lastError || !r?.ok) {
-        alert('Clique no ícone da extensão "Assistente de Atendimento" (barra do navegador) para abrir o painel.');
-      }
-    });
+    try {
+      chrome.runtime.sendMessage({ tipo: 'alternar-painel' }, (r) => {
+        if (chrome.runtime.lastError || !r?.ok) {
+          alert('Clique no ícone da extensão "Assistente de Atendimento" (barra do navegador) para abrir o painel.');
+        }
+      });
+    } catch {
+      avisarAtualizarPagina();
+    }
   });
 
   document.body.appendChild(botao);
@@ -49,6 +68,7 @@
     }
   }
   function avisarAtendimento(forcar) {
+    if (!extensaoAtiva()) return clearInterval(vigia);
     if (document.visibilityState !== 'visible') return;
     const id = atendimentoAtual();
     if (!forcar && id === ultimo) return;
@@ -62,7 +82,7 @@
     }
   }
   // O Huggy troca de chat sem recarregar a página: confere o endereço a cada segundo.
-  setInterval(() => avisarAtendimento(false), 1000);
+  const vigia = setInterval(() => avisarAtendimento(false), 1000);
   document.addEventListener('visibilitychange', () => avisarAtendimento(true));
   window.addEventListener('focus', () => avisarAtendimento(true));
   avisarAtendimento(true);
