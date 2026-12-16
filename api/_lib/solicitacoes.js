@@ -38,13 +38,11 @@ const ANALISE = {
   AMBIENTE: '9c32558a-a7c2-4792-8969-80a151c837a0',
   TIPO: '033ba41b-87d4-4a72-b315-8e3c07be9d3e',
   ORIGEM: '3b57994d-bc18-477c-96d6-60c610c10ba8',
-  URGENCIA: '4504a7ba-1e18-4973-b95f-1c230be0eafe',
   EMAIL: 'fff670ed-0523-4b57-aaf6-0158996093ca',
   VERSAO: '1361f92c-6766-4287-840c-8fb06e0c5d3b',
   NR_SERIE: '8a4270c4-4cae-4407-ba17-6ee8b71bc87f',
   SOLICITANTE: '329ce990-7626-4ca2-946e-9966ae696784',
 };
-const ORIGEM_ATENDIMENTO = '27a69957-4e9e-449e-bb70-eabfa485a6fa';
 
 export const OPCOES_ANALISE = {
   produtos: {
@@ -64,11 +62,14 @@ export const OPCOES_ANALISE = {
     Bug: '297d3b83-1d91-4d1a-ab9b-4359d04afc56',
     Tarefa: '0a7b6d41-b1d7-45ae-94d6-c64600c55224',
   },
-  urgencias: {
-    Normal: '400f9ece-bdac-4420-b972-ef399bebfdd5',
-    Alta: '71b246a0-7a1e-4837-ac08-71fd2d93950f',
-    Baixa: '0df61756-a443-48c2-a7e8-6695fb7dc7ce',
+  origens: {
+    Atendimento: '27a69957-4e9e-449e-bb70-eabfa485a6fa',
+    'Acompanhamento CS': 'a94a8271-8cc3-44cb-8bdf-c93e1ee742f1',
+    Implantação: '98d60c41-d19d-4fef-97ba-9b7c34c4d927',
+    Comercial: '0bbbd05a-cfff-45f6-bfea-933c49cf6dc1',
   },
+  // "Prioridade" do formulário do ClickUp = prioridade da própria tarefa (1 urgente ... 4 baixa).
+  prioridades: { Urgente: 1, Alta: 2, Normal: 3, Baixa: 4 },
 };
 
 const ASSUNTOS = {
@@ -212,8 +213,12 @@ async function enviarAnalise(res, c, doc, huggyUrl, autor) {
   const descricao = texto(c.descricao, 8000);
   if (descricao.length < 20) return erro(res, 400, 'descricao', 'Descreva o problema com mais detalhes.');
   const ambiente = OPCOES_ANALISE.ambientes[c.ambiente] ? c.ambiente : null;
-  const tipo = OPCOES_ANALISE.tipos[c.tipoSolicitacao] ? c.tipoSolicitacao : 'Análise';
-  const urgencia = OPCOES_ANALISE.urgencias[c.urgencia] ? c.urgencia : 'Normal';
+  if (!ambiente) return erro(res, 400, 'ambiente', 'Escolha o ambiente (Nuvem ou Local).');
+  const tipo = OPCOES_ANALISE.tipos[c.tipoSolicitacao] ? c.tipoSolicitacao : null;
+  if (!tipo) return erro(res, 400, 'tipo', 'Escolha o tipo de solicitação.');
+  const prioridade = OPCOES_ANALISE.prioridades[c.prioridade] ? c.prioridade : null;
+  if (!prioridade) return erro(res, 400, 'prioridade', 'Escolha a prioridade.');
+  const origem = OPCOES_ANALISE.origens[c.origemAnalise] ? c.origemAnalise : 'Atendimento';
   const anexos = Array.isArray(c.anexos) ? c.anexos.slice(0, MAX_ANEXOS) : [];
   for (const a of anexos) {
     if (!MIME_ANEXO.has(a?.mime) || typeof a.base64 !== 'string') return erro(res, 400, 'anexo', 'Anexo inválido (use imagem ou PDF).');
@@ -221,29 +226,28 @@ async function enviarAnalise(res, c, doc, huggyUrl, autor) {
   }
 
   const info = await dadosClientePorDocumento(doc).catch(() => null);
-  const razao = info?.razao || texto(c.razao, 160) || 'Cliente não localizado';
+  // O atendente pode corrigir razão social e ID Núcleo (vêm do cadastro, editáveis).
+  const razao = texto(c.razao, 160) || info?.razao || '';
+  if (!razao) return erro(res, 400, 'razao', 'Informe a razão social do cliente.');
+  const idNucleoDigitado = Number(String(c.idNucleo ?? '').replace(/\D/g, ''));
+  const idNucleo = idNucleoDigitado > 0 ? idNucleoDigitado : info?.idNucleo || null;
   const quemRelatou = texto(c.quemRelatou, 120);
   const quando = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
 
-  const linhas = [
-    `**Aberta pelo atendimento** em ${quando}, por ${autor.nome} (${autor.email}), pela extensão.`,
-    '',
-    `- **Cliente:** ${razao} — ${formatarDoc(doc)}${info?.idNucleo ? ` · ID Núcleo ${info.idNucleo}` : ''}`,
-  ];
-  if (quemRelatou) linhas.push(`- **Quem relatou:** ${quemRelatou}`);
-  if (huggyUrl) linhas.push(`- **Atendimento no Huggy:** ${huggyUrl}`);
-  linhas.push('', '**Descrição:**', '', descricao);
+  // Descrição primeiro (é o que vai para o Jira); dados de origem no fim.
+  const linhas = [descricao, '', '---', `_Aberta pela extensão do atendimento em ${quando}, por ${autor.nome} (${autor.email})._`];
+  if (quemRelatou) linhas.push(`_Quem relatou: ${quemRelatou}_`);
+  if (huggyUrl) linhas.push(`_Atendimento no Huggy: ${huggyUrl}_`);
 
   const campos = [
     { id: ANALISE.CLIENTE, value: razao },
     { id: ANALISE.CNPJ, value: doc },
     { id: ANALISE.PRODUTO, value: OPCOES_ANALISE.produtos[produto] },
     { id: ANALISE.TIPO, value: OPCOES_ANALISE.tipos[tipo] },
-    { id: ANALISE.URGENCIA, value: OPCOES_ANALISE.urgencias[urgencia] },
-    { id: ANALISE.ORIGEM, value: ORIGEM_ATENDIMENTO },
+    { id: ANALISE.ORIGEM, value: OPCOES_ANALISE.origens[origem] },
+    { id: ANALISE.AMBIENTE, value: OPCOES_ANALISE.ambientes[ambiente] },
   ];
-  if (ambiente) campos.push({ id: ANALISE.AMBIENTE, value: OPCOES_ANALISE.ambientes[ambiente] });
-  if (info?.idNucleo) campos.push({ id: ANALISE.ID_NUCLEO, value: info.idNucleo });
+  if (idNucleo) campos.push({ id: ANALISE.ID_NUCLEO, value: idNucleo });
   const versao = texto(c.versao, 60);
   const nrSerie = texto(c.nrSerie, 60);
   const emailLogin = texto(c.emailLogin, 160);
@@ -255,11 +259,20 @@ async function enviarAnalise(res, c, doc, huggyUrl, autor) {
     name: `${produto} - ${razao} - ${titulo}`.slice(0, 250),
     markdown_description: linhas.join('\n'),
     status: 'novo pedido',
-    priority: urgencia === 'Alta' ? 2 : 3,
+    priority: OPCOES_ANALISE.prioridades[prioridade],
     custom_fields: campos,
   });
+  // Solicitante = quem está abrindo (usuário do ClickUp com o mesmo e-mail do login da extensão).
+  let solicitante = false;
   const membro = await membroPorEmail(autor.email).catch(() => null);
-  if (membro) await gravarCampo(criada.id, ANALISE.SOLICITANTE, { add: [membro] }).catch(() => {});
+  if (membro) {
+    solicitante = await gravarCampo(criada.id, ANALISE.SOLICITANTE, { add: [membro], rem: [] })
+      .then(() => true)
+      .catch((e) => {
+        console.error(`[solicitacoes] solicitante falhou em ${criada.id}: ${e?.status || e?.name}`);
+        return false;
+      });
+  }
   let anexados = 0;
   for (const [i, a] of anexos.entries()) {
     const nome = texto(a.nome, 100).replace(/[^\w.\- ]/g, '_') || `anexo-${i + 1}`;
@@ -276,6 +289,7 @@ async function enviarAnalise(res, c, doc, huggyUrl, autor) {
     link: criada.url || `https://app.clickup.com/t/${criada.id}`,
     anexados,
     anexosFalharam: anexos.length - anexados,
+    solicitante,
     lista: LISTA_ANALISES_ISSUE,
   });
 }

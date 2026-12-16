@@ -20,7 +20,7 @@ const ASSUNTOS = {
   financeiro: [['boleto', '2ª via de boleto'], ['desbloqueio', 'Desbloqueio de acesso'], ['outro', 'Outro assunto financeiro']],
   cs: [['treinamento', 'Treinamento'], ['contato', 'Contato do gerente de contas'], ['negociacao', 'Negociação']],
 };
-const MODELO_ANALISE = 'Problema relatado:\nPasso a passo para reproduzir:\nResultado esperado:\nResultado obtido:\nMensagem de erro:\nDesde quando / frequência:\nO que já foi testado:';
+const MODELO_ANALISE = '1. O que o usuário pretendia fazer? (A Jornada)\n\n2. O que ocorreu de errado? (O Sintoma)\n\n3. Como deveria ser o resultado? (A Regra)\n\n4. Abrangência:';
 
 let rascunhos = {}; // chave do atendimento -> rascunho
 let clientes = {}; // chave do atendimento -> dados do cliente (só na memória do painel)
@@ -83,7 +83,7 @@ window.solicitacoesTrocouAtendimento = function () {
 window.usarNoFormulario = function (texto) {
   const r = rascunhoAtual();
   // Texto com a estrutura de análise vai sempre para "Abrir análise"; o resto, para o tipo escolhido.
-  if (/passo a passo|resultado esperado|problema relatado/i.test(texto)) r.tipo = 'analise';
+  if (/\(a jornada\)|\(o sintoma\)|\(a regra\)|abrang[êe]ncia|passo a passo|resultado esperado/i.test(texto)) r.tipo = 'analise';
   else if (!r.tipo) r.tipo = 'cancelamento';
   delete r.resultado;
   const campo = r.tipo === 'analise' ? 'descricao' : r.tipo === 'cancelamento' ? 'motivo' : 'detalhe';
@@ -202,18 +202,17 @@ function area(chave, props = {}) {
 }
 
 function camposAnalise(caixa, c) {
+  // Mesmos campos do formulário "Solicitação de Análise" do ClickUp (* = obrigatório lá).
   caixa.append(
+    el('div', { className: 'bloco-titulo', textContent: 'Cliente' }),
+    campo('Razão social *', texto('razao', c?.razao || '', { maxLength: 160 })),
     el('div', { className: 'dupla' }, [
-      campo('Produto *', selecao([['', 'Escolha…'], ...PRODUTOS], 'produto', c?.produto || '')),
-      campo('Ambiente', selecao([['', 'Não sei'], 'Nuvem', 'Local'], 'ambiente', c?.ambiente || '')),
+      campo('CPF/CNPJ', el('input', { type: 'text', value: formatarDoc(rascunhoAtual().doc), readOnly: true, title: 'Vem do campo Cliente, no topo' })),
+      campo('ID Núcleo', texto('idNucleo', c?.idNucleo ? String(c.idNucleo) : '', { inputMode: 'numeric', maxLength: 12 })),
     ]),
-    el('div', { className: 'dupla' }, [
-      campo('Tipo', selecao(['Análise', 'Bug', 'Tarefa'], 'tipoSolicitacao', 'Análise')),
-      campo('Urgência', selecao(['Normal', 'Alta', 'Baixa'], 'urgencia', 'Normal')),
-    ]),
-    campo('Título curto *', texto('titulo', '', { maxLength: 120, placeholder: 'Ex.: erro ao emitir NF-e de devolução' })),
-    campo('Quem relatou', texto('quemRelatou', c?.contato || '', { maxLength: 120 }), true),
-    campo('Descrição *', area('descricao', { className: 'grande', maxLength: 8000, placeholder: MODELO_ANALISE })),
+    el('div', { className: 'bloco-titulo', textContent: 'Problema' }),
+    campo('Assunto (título do problema) *', texto('titulo', '', { maxLength: 120, placeholder: 'Ex.: erro ao emitir NF-e de devolução' })),
+    campo('Descrição do problema *', area('descricao', { className: 'grande', maxLength: 8000, placeholder: MODELO_ANALISE })),
   );
   const r = rascunhoAtual();
   if (!r.c.descricao) {
@@ -225,20 +224,31 @@ function camposAnalise(caixa, c) {
     });
     caixa.append(el('div', { className: 'campo' }, b));
   }
-  const det = el('details', {}, [el('summary', { textContent: 'Dados do sistema (preenchidos pelo cadastro)' })]);
-  det.append(
+  caixa.append(campo('Quem relatou', texto('quemRelatou', c?.contato || '', { maxLength: 120 }), true));
+  caixa.append(
+    el('div', { className: 'bloco-titulo', textContent: 'Sistema' }),
     el('div', { className: 'dupla' }, [
-      campo('Versão', texto('versao', c?.versao || '', { maxLength: 60 })),
+      campo('Versão do sistema', texto('versao', c?.versao || '', { maxLength: 60 })),
       campo('Nº de série', texto('nrSerie', c?.nrSerie || '', { maxLength: 60 })),
     ]),
     campo('E-mail de login', texto('emailLogin', c?.emailLogin || '', { maxLength: 160 })),
+    el('div', { className: 'dupla' }, [
+      campo('Ambiente *', selecao([['', 'Escolha…'], 'Nuvem', 'Local'], 'ambiente', c?.ambiente || '')),
+      campo('Produto de análise *', selecao([['', 'Escolha…'], ...PRODUTOS], 'produto', c?.produto || '')),
+    ]),
+    el('div', { className: 'bloco-titulo', textContent: 'Classificação' }),
+    el('div', { className: 'dupla' }, [
+      campo('Prioridade *', selecao([['', 'Escolha…'], 'Urgente', 'Alta', 'Normal', 'Baixa'], 'prioridade', '')),
+      campo('Tipo de solicitação *', selecao([['', 'Escolha…'], 'Análise', 'Bug', 'Tarefa'], 'tipoSolicitacao', '')),
+    ]),
+    campo('Origem da solicitação *', selecao(['Atendimento', 'Acompanhamento CS', 'Implantação', 'Comercial'], 'origemAnalise', 'Atendimento')),
+    el('p', { className: 'pequeno', textContent: `Solicitante da análise: ${nomeUsuario || 'você'} (quem está logado na extensão).` }),
   );
-  caixa.append(det);
 
   const lista = el('div', { className: 'anexos-lista' });
   const desenharLista = () => {
     const a = anexos[chaveAtual] || [];
-    lista.textContent = a.length ? a.map((x) => x.nome).join(', ') : 'Até 3 imagens ou PDF, 1,5 MB cada.';
+    lista.textContent = a.length ? a.map((x) => x.nome).join(', ') : 'Até 3 prints ou PDF, 1,5 MB cada. Vídeo: anexe direto no card do ClickUp depois de abrir.';
   };
   const input = el('input', { type: 'file', multiple: true, accept: 'image/png,image/jpeg,image/webp,image/gif,application/pdf' });
   input.addEventListener('change', async () => {
@@ -362,9 +372,13 @@ function validar(r) {
   const c = r.c;
   if (soDigitos(r.doc).length !== 11 && soDigitos(r.doc).length !== 14) return 'Informe e busque o CPF/CNPJ do cliente.';
   if (r.tipo === 'analise') {
-    if (!c.produto) return 'Escolha o produto.';
-    if (String(c.titulo || '').trim().length < 5) return 'Escreva um título curto para a análise.';
+    if (!String(c.razao || clienteAtual()?.razao || '').trim()) return 'Informe a razão social.';
+    if (String(c.titulo || '').trim().length < 5) return 'Escreva o assunto (título do problema).';
     if (String(c.descricao || '').trim().length < 20 || String(c.descricao || '').trim() === MODELO_ANALISE) return 'Descreva o problema com mais detalhes.';
+    if (!c.ambiente) return 'Escolha o ambiente.';
+    if (!c.produto) return 'Escolha o produto de análise.';
+    if (!c.prioridade) return 'Escolha a prioridade.';
+    if (!c.tipoSolicitacao) return 'Escolha o tipo de solicitação.';
   }
   if (r.tipo === 'cancelamento' && c.origem === 'interno' && !String(c.setor || '').trim()) return 'Informe de qual setor veio o pedido.';
   if ((r.tipo === 'financeiro' || r.tipo === 'cs') && !c.assunto) return 'Escolha o assunto.';
@@ -403,7 +417,11 @@ async function enviarSolicitacao(ev) {
     if (!resp.ok || !j.ok) throw new Error(j.error || 'Não foi possível enviar.');
     let res;
     if (j.tipo === 'analise') {
-      res = { texto: `Análise aberta no ClickUp.${j.anexosFalharam ? ` ${j.anexosFalharam} anexo(s) não subiram; anexe direto no card.` : ''}`, link: j.link, rotuloLink: 'Abrir no ClickUp' };
+      res = {
+        texto: `Análise aberta no ClickUp.${j.anexosFalharam ? ` ${j.anexosFalharam} anexo(s) não subiram; anexe direto no card.` : ''}${j.solicitante ? '' : ' O Solicitante não foi preenchido (seu e-mail não tem usuário no ClickUp): preencha no card.'}`,
+        link: j.link,
+        rotuloLink: 'Abrir no ClickUp',
+      };
     } else if (j.tipo === 'cancelamento') {
       res = { texto: j.existente ? 'O cliente já tinha caso aberto: o pedido foi registrado como comentário nele.' : `Caso criado no Painel de Cancelamentos${j.gerente ? ` para ${j.gerente}` : ''}.`, link: 'https://diretoriocs.vercel.app/cancelamentos.html', rotuloLink: 'Abrir o painel' };
     } else {
