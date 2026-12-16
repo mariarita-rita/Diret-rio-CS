@@ -45,15 +45,20 @@ ABA "SOLICITAÇÕES"
   tiver documento, digite e clique em Buscar.
 - Abrir análise: cria a tarefa em "Análises - ISSUE" no ClickUp. Produto,
   ambiente, versão, nº de série e e-mail de login vêm do cadastro; você
-  escreve o título e a descrição. Aceita até 3 prints (1,5 MB cada).
+  escreve o título e a descrição e confirma com o cliente nome, e-mail e
+  WhatsApp do contato (obrigatórios pela IT-SUP-002). O ID da conversa do
+  Huggy entra no título sozinho. Aceita até 3 prints (1,5 MB cada).
 - Pedido de cancelamento: quando o cliente menciona cancelar (ou outro setor
   avisa), registre aqui. O caso vai para o gerente de contas no Painel de
   Cancelamentos. NÃO envie o formulário de cancelamento ao cliente: o gerente
   conversa com ele e, se for o caso, manda um link para ele confirmar.
 - Financeiro (#atend-financeiro) e CS (#cs-e-atendimento): a mensagem sai no
   Slack com o seu nome e marca você; as respostas chegam na thread.
-- Peça ao assistente para montar a descrição da análise ou o detalhamento do
-  cancelamento: a resposta vem num bloco com o botão "Usar no formulário".
+- Escreva "me ajude a formalizar um pedido de análise": o assistente diz o
+  que ainda falta coletar com o cliente (seguindo a IT-SUP-002), sugere a
+  mensagem e, com as respostas, monta título e descrição num bloco com o
+  botão "Usar no formulário". Também diz quais prints e arquivos anexar.
+  Para o cancelamento, peça o detalhamento do mesmo jeito.
 - Cada atendimento tem o seu rascunho. Trocar de aba ou de atendimento não
   perde o que foi escrito (os anexos, sim, se o painel for fechado).
 

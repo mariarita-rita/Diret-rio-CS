@@ -20,7 +20,16 @@ const ASSUNTOS = {
   financeiro: [['boleto', '2ª via de boleto'], ['desbloqueio', 'Desbloqueio de acesso'], ['outro', 'Outro assunto financeiro']],
   cs: [['treinamento', 'Treinamento'], ['contato', 'Contato do gerente de contas'], ['negociacao', 'Negociação']],
 };
-const MODELO_ANALISE = '1. O que o usuário pretendia fazer? (A Jornada)\n\n2. O que ocorreu de errado? (O Sintoma)\n\n3. Como deveria ser o resultado? (A Regra)\n\n4. Abrangência:';
+const MODELO_ANALISE = '1. O que o usuário pretendia fazer? (A Jornada)\n\n2. O que ocorreu de errado? (O Sintoma)\n\n3. Como deveria ser o resultado? (A Regra)\n\n4. Abrangência:\n\n5. Testes realizados:\n\n6. Evidências e arquivos:';
+// Campos que vêm do cadastro do cliente (trocam quando se busca outro CPF/CNPJ).
+const CAMPOS_DO_CLIENTE = ['razao', 'idNucleo', 'versao', 'nrSerie', 'emailLogin', 'ambiente', 'produto', 'servicos'];
+// Ambiente sugerido: Unique é sempre local; nos demais, plano Cloud/Nuvem = Nuvem, senão Local.
+function ambienteSugerido(produto, c) {
+  if (produto === 'Unique') return 'Local';
+  if (/cloud|nuvem/i.test(c?.plano || '')) return 'Nuvem';
+  return c?.plano || produto ? 'Local' : '';
+}
+const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 let rascunhos = {}; // chave do atendimento -> rascunho
 let clientes = {}; // chave do atendimento -> dados do cliente (só na memória do painel)
@@ -87,7 +96,14 @@ window.usarNoFormulario = function (texto) {
   else if (!r.tipo) r.tipo = 'cancelamento';
   delete r.resultado;
   const campo = r.tipo === 'analise' ? 'descricao' : r.tipo === 'cancelamento' ? 'motivo' : 'detalhe';
-  r.c[campo] = texto.trim();
+  let corpo = texto.trim();
+  // Na análise, o assistente manda o título na primeira linha ("Assunto: ...").
+  const assunto = r.tipo === 'analise' && corpo.match(/^assunto:\s*(.+)\n+/i);
+  if (assunto) {
+    r.c.titulo = assunto[1].trim().slice(0, 120);
+    corpo = corpo.slice(assunto[0].length).trim();
+  }
+  r.c[campo] = corpo;
   salvarRascunhos();
   mostrarAba('solicitacoes');
 };
@@ -96,6 +112,7 @@ window.usarNoFormulario = function (texto) {
 async function buscarCliente({ doc, chat } = {}) {
   const chave = chaveAtual;
   const params = doc ? `doc=${encodeURIComponent(doc)}` : `chat=${encodeURIComponent(chat)}`;
+  const docAnterior = clientes[chave]?.documento || rascunhos[chave]?.doc || '';
   clientes[chave] = { carregando: true };
   if (chave === chaveAtual) desenharCliente();
   try {
@@ -105,6 +122,11 @@ async function buscarCliente({ doc, chat } = {}) {
     if (!r.ok) throw new Error(j.error || 'Não foi possível buscar o cliente.');
     clientes[chave] = j;
     const rasc = (rascunhos[chave] ||= { tipo: null, doc: '', c: {} });
+    // Outro CPF/CNPJ: os dados do cliente anterior saem do rascunho e o formulário
+    // volta a ser preenchido com o cadastro do documento buscado.
+    if (j.documento && docAnterior && soDigitos(docAnterior) !== j.documento) {
+      for (const k of CAMPOS_DO_CLIENTE) delete rasc.c[k];
+    }
     if (j.documento) rasc.doc = j.documento;
     salvarRascunhos();
   } catch (e) {
@@ -210,6 +232,10 @@ function camposAnalise(caixa, c) {
       campo('CPF/CNPJ', el('input', { type: 'text', value: formatarDoc(rascunhoAtual().doc), readOnly: true, title: 'Vem do campo Cliente, no topo' })),
       campo('ID Núcleo', texto('idNucleo', c?.idNucleo ? String(c.idNucleo) : '', { inputMode: 'numeric', maxLength: 12 })),
     ]),
+    el('div', {
+      className: 'conferir',
+      textContent: 'Confira com o cliente se é este CPF/CNPJ que está com o problema. Quem tem mais de uma empresa pode estar falando de outra. Se for outro, digite o documento no campo Cliente, no topo, e clique em Buscar: os dados do formulário são trocados.',
+    }),
     el('div', { className: 'bloco-titulo', textContent: 'Problema' }),
     campo('Assunto (título do problema) *', texto('titulo', '', { maxLength: 120, placeholder: 'Ex.: erro ao emitir NF-e de devolução' })),
     campo('Descrição do problema *', area('descricao', { className: 'grande', maxLength: 8000, placeholder: MODELO_ANALISE })),
@@ -224,7 +250,15 @@ function camposAnalise(caixa, c) {
     });
     caixa.append(el('div', { className: 'campo' }, b));
   }
-  caixa.append(campo('Quem relatou', texto('quemRelatou', c?.contato || '', { maxLength: 120 }), true));
+  caixa.append(
+    el('div', { className: 'bloco-titulo', textContent: 'Contato do cliente' }),
+    el('p', { className: 'pequeno', textContent: 'Confirme com o cliente: o retorno da análise vai por e-mail e as orientações podem ir pelo WhatsApp.' }),
+    campo('Nome do contato *', texto('quemRelatou', c?.contato || '', { maxLength: 120 })),
+    el('div', { className: 'dupla' }, [
+      campo('E-mail do contato *', texto('contatoEmail', '', { type: 'email', maxLength: 160 })),
+      campo('WhatsApp com DDD *', texto('contatoWhats', '', { inputMode: 'tel', maxLength: 20, placeholder: '(43) 99999-9999' })),
+    ]),
+  );
   caixa.append(
     el('div', { className: 'bloco-titulo', textContent: 'Sistema' }),
     el('div', { className: 'dupla' }, [
@@ -232,14 +266,28 @@ function camposAnalise(caixa, c) {
       campo('Nº de série', texto('nrSerie', c?.nrSerie || '', { maxLength: 60 })),
     ]),
     campo('E-mail de login', texto('emailLogin', c?.emailLogin || '', { maxLength: 160 })),
-    el('div', { className: 'dupla' }, [
-      campo('Ambiente *', selecao([['', 'Escolha…'], 'Nuvem', 'Local'], 'ambiente', c?.ambiente || '')),
-      campo('Produto de análise *', selecao([['', 'Escolha…'], ...PRODUTOS], 'produto', c?.produto || '')),
-    ]),
+    el('div', {
+      className: 'conferir',
+      textContent: 'Confirme com o cliente o e-mail que ele usa para entrar no sistema. Este é o e-mail do cadastro, que nem sempre é o do login.',
+    }),
+  );
+  const selProduto = selecao([['', 'Escolha…'], ...PRODUTOS], 'produto', c?.produto || '');
+  const selAmbiente = selecao([['', 'Escolha…'], 'Nuvem', 'Local'], 'ambiente', ambienteSugerido(r.c.produto ?? c?.produto, c));
+  // Trocou o produto: o ambiente acompanha (Unique = Local; demais pelo plano).
+  selProduto.addEventListener('change', () => {
+    const sug = ambienteSugerido(selProduto.value, c);
+    if (sug) {
+      selAmbiente.value = sug;
+      r.c.ambiente = sug;
+      salvarRascunhos();
+    }
+  });
+  caixa.append(
+    el('div', { className: 'dupla' }, [campo('Ambiente *', selAmbiente), campo('Produto de análise *', selProduto)]),
     el('div', { className: 'bloco-titulo', textContent: 'Classificação' }),
     el('div', { className: 'dupla' }, [
-      campo('Prioridade *', selecao([['', 'Escolha…'], 'Urgente', 'Alta', 'Normal', 'Baixa'], 'prioridade', '')),
-      campo('Tipo de solicitação *', selecao([['', 'Escolha…'], 'Análise', 'Bug', 'Tarefa'], 'tipoSolicitacao', '')),
+      campo('Prioridade *', selecao([['', 'Escolha…'], 'Urgente', 'Alta', 'Normal', 'Baixa'], 'prioridade', 'Normal')),
+      campo('Tipo de solicitação *', selecao([['', 'Escolha…'], 'Análise', 'Bug', 'Tarefa'], 'tipoSolicitacao', 'Análise')),
     ]),
     campo('Origem da solicitação *', selecao(['Atendimento', 'Acompanhamento CS', 'Implantação', 'Comercial'], 'origemAnalise', 'Atendimento')),
     el('p', { className: 'pequeno', textContent: `Solicitante da análise: ${nomeUsuario || 'você'} (quem está logado na extensão).` }),
@@ -248,7 +296,9 @@ function camposAnalise(caixa, c) {
   const lista = el('div', { className: 'anexos-lista' });
   const desenharLista = () => {
     const a = anexos[chaveAtual] || [];
-    lista.textContent = a.length ? a.map((x) => x.nome).join(', ') : 'Até 3 prints ou PDF, 1,5 MB cada. Vídeo: anexe direto no card do ClickUp depois de abrir.';
+    lista.textContent = a.length
+      ? a.map((x) => x.nome).join(', ')
+      : 'Prints do caminho, dos filtros e do erro (até 3, imagem ou PDF, 1,5 MB cada). Sem print, justifique na descrição. Backup, TXT, XML ou vídeo: anexe no card do ClickUp ou mande o link do Drive na descrição.';
   };
   const input = el('input', { type: 'file', multiple: true, accept: 'image/png,image/jpeg,image/webp,image/gif,application/pdf' });
   input.addEventListener('change', async () => {
@@ -375,6 +425,10 @@ function validar(r) {
     if (!String(c.razao || clienteAtual()?.razao || '').trim()) return 'Informe a razão social.';
     if (String(c.titulo || '').trim().length < 5) return 'Escreva o assunto (título do problema).';
     if (String(c.descricao || '').trim().length < 20 || String(c.descricao || '').trim() === MODELO_ANALISE) return 'Descreva o problema com mais detalhes.';
+    if (String(c.quemRelatou || '').trim().length < 2) return 'Informe o nome do contato do cliente.';
+    if (!RE_EMAIL.test(String(c.contatoEmail || '').trim())) return 'Informe um e-mail válido do contato (confirme com o cliente).';
+    const whats = soDigitos(c.contatoWhats);
+    if (whats.length < 10 || whats.length > 13) return 'Informe o WhatsApp do contato com DDD.';
     if (!c.ambiente) return 'Escolha o ambiente.';
     if (!c.produto) return 'Escolha o produto de análise.';
     if (!c.prioridade) return 'Escolha a prioridade.';
@@ -397,7 +451,10 @@ async function enviarSolicitacao(ev) {
   const salvo = await chrome.storage.session.get('huggyAtendimento').catch(() => ({}));
   const huggyUrl = chave !== LIVRE && salvo.huggyAtendimento?.id === chave ? salvo.huggyAtendimento.url || '' : '';
   const corpo = { tipo: r.tipo, doc: soDigitos(r.doc), huggyUrl, ...r.c };
-  if (r.tipo === 'analise') corpo.anexos = anexos[chave] || [];
+  if (r.tipo === 'analise') {
+    corpo.anexos = anexos[chave] || [];
+    if (chave !== LIVRE) corpo.huggyId = String(chave);
+  }
   if (r.tipo === 'cancelamento') corpo.servicos = r.c.servicos || [];
   if (r.tipo === 'financeiro' || r.tipo === 'cs') corpo.urgente = r.c.urgente === true;
 

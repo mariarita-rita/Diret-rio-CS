@@ -151,7 +151,8 @@ export async function clienteParaSolicitacao(req, res) {
     situacao: info?.status || '',
     servicos,
     plano: plano || '',
-    ambiente: plano ? (/cloud/i.test(plano) ? 'Nuvem' : 'Local') : '',
+    // Unique é sempre local; nos demais, plano Cloud/Nuvem = Nuvem, senão Local.
+    ambiente: produtoPrincipal(servicos) === 'Unique' ? 'Local' : plano ? (/cloud|nuvem/i.test(plano) ? 'Nuvem' : 'Local') : '',
     produto: produtoPrincipal(servicos),
     gerente: carteira?.gerente || '',
     versao: info?.versaoSistema || '',
@@ -231,12 +232,28 @@ async function enviarAnalise(res, c, doc, huggyUrl, autor) {
   if (!razao) return erro(res, 400, 'razao', 'Informe a razão social do cliente.');
   const idNucleoDigitado = Number(String(c.idNucleo ?? '').replace(/\D/g, ''));
   const idNucleo = idNucleoDigitado > 0 ? idNucleoDigitado : info?.idNucleo || null;
+  // Contato do cliente (IT-SUP-002, obrigatório): vai na descrição para o retorno da análise.
   const quemRelatou = texto(c.quemRelatou, 120);
+  if (quemRelatou.length < 2) return erro(res, 400, 'contato', 'Informe o nome do contato do cliente.');
+  const contatoEmail = texto(c.contatoEmail, 160);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(contatoEmail)) return erro(res, 400, 'contato', 'Informe um e-mail válido do contato.');
+  const whats = String(c.contatoWhats ?? '').replace(/\D/g, '');
+  if (whats.length < 10 || whats.length > 13) return erro(res, 400, 'contato', 'Informe o WhatsApp do contato com DDD.');
+  const huggyId = /^[0-9A-Za-z_-]{1,40}$/.test(String(c.huggyId ?? '')) ? String(c.huggyId) : '';
   const quando = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
 
   // Descrição primeiro (é o que vai para o Jira); dados de origem no fim.
-  const linhas = [descricao, '', '---', `_Aberta pela extensão do atendimento em ${quando}, por ${autor.nome} (${autor.email})._`];
-  if (quemRelatou) linhas.push(`_Quem relatou: ${quemRelatou}_`);
+  const linhas = [
+    descricao,
+    '',
+    'Contato do cliente (confirmado no atendimento):',
+    `• Nome: ${quemRelatou}`,
+    `• E-mail: ${contatoEmail}`,
+    `• WhatsApp: ${texto(c.contatoWhats, 20)}`,
+    '',
+    '---',
+    `_Aberta pela extensão do atendimento em ${quando}, por ${autor.nome} (${autor.email})._`,
+  ];
   if (huggyUrl) linhas.push(`_Atendimento no Huggy: ${huggyUrl}_`);
 
   const campos = [
@@ -256,7 +273,8 @@ async function enviarAnalise(res, c, doc, huggyUrl, autor) {
   if (emailLogin) campos.push({ id: ANALISE.EMAIL, value: emailLogin });
 
   const criada = await criarTaskAnaliseIssue({
-    name: `${produto} - ${razao} - ${titulo}`.slice(0, 250),
+    // IT-SUP-002: o ID da conversa do Huggy vai no título.
+    name: `${produto} - ${razao} - ${titulo}`.slice(0, huggyId ? 230 : 250) + (huggyId ? ` — HUGGY #${huggyId}` : ''),
     markdown_description: linhas.join('\n'),
     status: 'novo pedido',
     priority: OPCOES_ANALISE.prioridades[prioridade],

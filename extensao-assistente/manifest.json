@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Londrisoft - Assistente de Atendimento",
-  "version": "1.3.2",
-  "description": "Painel lateral com o assistente de triagem: ajuda a diagnosticar o caso do cliente, indica o destino certo e busca artigos na base de conhecimento. Aba SolicitaÃ§Ãµes: abre anÃ¡lise, pedido de cancelamento e pedidos ao financeiro e ao CS.",
+  "version": "1.4.0",
+  "description": "Painel lateral com o assistente de triagem: ajuda a diagnosticar o caso do cliente, indica o destino certo e busca artigos na base de conhecimento. Aba Solicitações: abre análise, pedido de cancelamento e pedidos ao financeiro e ao CS.",
   "permissions": ["sidePanel", "storage"],
   "host_permissions": ["https://diretoriocs.vercel.app/*"],
   "background": { "service_worker": "background.js" },
