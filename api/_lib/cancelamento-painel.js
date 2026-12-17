@@ -117,6 +117,10 @@ const EDITAVEIS = {
   servicos: { id: CF.SERVICOS, tipo: 'rotulos' },
   valorServicos: { id: CF.VALOR_SERVICOS, tipo: 'valor' },
   dataConsiderada: { id: CF.DATA_CONSIDERADA, tipo: 'data' },
+  // Informados pelo gerente quando o LondriConnect não tem (vale para a multa e para métricas).
+  clienteDesde: { id: CF.CLIENTE_DESDE, tipo: 'dia' },
+  contratoInicio: { id: CF.CONTRATO_INICIO, tipo: 'dia' },
+  contratoFim: { id: CF.CONTRATO_FIM, tipo: 'dia' },
   // Contatos, itens em risco e desfecho (JSON). id resolvido pelo nome do campo.
   painel: { id: null, tipo: 'painel' },
 };
@@ -217,7 +221,21 @@ function lerPainel(t) {
   }
 }
 /** Mudanças que pedem novo cálculo de boleto/multa. */
-const AFETAM_COBRANCA = new Set(['dataConsiderada', 'valorServicos', 'servicos']);
+const AFETAM_COBRANCA = new Set(['dataConsiderada', 'valorServicos', 'servicos', 'clienteDesde', 'contratoInicio', 'contratoFim']);
+
+/**
+ * Vigência do contrato e "cliente desde" informados pelo gerente (marcados em
+ * painel.informado) valem no lugar do LondriConnect; sem marca, o que estiver
+ * no card só entra quando o LondriConnect não tem o dado.
+ */
+export function comInformado(info, caso) {
+  const inf = caso.painel?.informado || {};
+  const out = { ...info };
+  const contratoCard = caso.contratoFim ? { inicio: caso.contratoInicio || null, fim: caso.contratoFim } : null;
+  if ((inf.contrato || !info.contrato?.fim) && contratoCard) out.contrato = contratoCard;
+  if ((inf.clienteDesde || !info.clienteDesde) && caso.clienteDesde) out.clienteDesde = caso.clienteDesde;
+  return out;
+}
 
 // ── Metadados (etapas e opções), em cache curto ──────────────────────────
 
@@ -518,6 +536,13 @@ function converter(def, valor, opcoesValidas) {
     const n = Number(valor);
     return Number.isFinite(n) && n > 0 ? n : undefined;
   }
+  if (def.tipo === 'dia') {
+    // AAAA-MM-DD -> meio-dia de Brasília (não vira o dia anterior no fuso).
+    if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return undefined;
+    const n = Date.parse(`${valor}T12:00:00-03:00`);
+    const ano = Number(valor.slice(0, 4));
+    return Number.isFinite(n) && ano >= 1990 && ano <= 2100 ? n : undefined;
+  }
   if (def.tipo === 'texto') return texto(valor, 2000) || null;
   if (def.tipo === 'painel') return limparPainel(valor);
   if (def.tipo === 'rotulos') {
@@ -589,6 +614,7 @@ async function salvar(req, res, sessao) {
   for (const x of mudancas) {
     if (x.def.tipo === 'opcao') final[`${x.chave}Id`] = x.valor;
     else if (x.def.tipo === 'rotulos') { final.servicosNovos = x.valor || []; final.servicos = x.valor || []; }
+    else if (x.def.tipo === 'painel') final.painel = x.painel;
     else final[x.chave] = x.valor;
   }
   if (final.naoCobrarMulta) {
@@ -598,6 +624,25 @@ async function salvar(req, res, sessao) {
     if (final.motivoIsencaoId === MOTIVO_LIDERANCA && !String(final.justificativaIsencao || '').trim()) {
       return erro(res, 400, 'justificativa_isencao', 'Para "Autorizado pela liderança", descreva a situação e quem autorizou.');
     }
+  }
+  if (final.contratoInicio && final.contratoFim && final.contratoFim <= final.contratoInicio) {
+    return erro(res, 400, 'vigencia_invalida', 'O fim da vigência precisa ser depois do início.');
+  }
+  if (final.clienteDesde && final.clienteDesde > Date.now()) {
+    return erro(res, 400, 'cliente_desde_invalido', '"Cliente desde" não pode ser uma data futura.');
+  }
+  const mudouInformado = { clienteDesde: 'clienteDesde' in pedidos, contrato: 'contratoInicio' in pedidos || 'contratoFim' in pedidos };
+  if ((mudouInformado.clienteDesde || mudouInformado.contrato) && m.campoPainelId) {
+    // Guarda quem informou e quando: separa o dado digitado do que veio do LondriConnect nas métricas.
+    const informado = { ...(painelFinal.informado || {}) };
+    const marca = { por: assinatura(sessao), em: Date.now() };
+    if (mudouInformado.clienteDesde) informado.clienteDesde = final.clienteDesde ? marca : undefined;
+    if (mudouInformado.contrato) informado.contrato = final.contratoFim ? marca : undefined;
+    const junto = { ...painelFinal, informado: JSON.parse(JSON.stringify(informado)) };
+    const iP = mudancas.findIndex((x) => x.chave === 'painel');
+    const item = { chave: 'painel', def: { ...EDITAVEIS.painel, id: m.campoPainelId }, valor: JSON.stringify(junto), painel: junto };
+    if (iP >= 0) mudancas[iP] = item; else mudancas.push(item);
+    final.painel = junto;
   }
   if (pedidos.backup !== undefined) {
     const vaiPara = mudancas.find((x) => x.chave === 'backup')?.valor;
@@ -625,7 +670,7 @@ async function salvar(req, res, sessao) {
   // 3) Grava.
   for (const x of mudancas) {
     if (x.valor === null || (x.def.tipo === 'rotulos' && !x.valor.length)) await limparCampo(caso.id, x.def.id);
-    else await gravarCampo(caso.id, x.def.id, x.valor, x.def.tipo === 'data' ? { value_options: { time: true } } : {});
+    else await gravarCampo(caso.id, x.def.id, x.valor, x.def.tipo === 'data' ? { value_options: { time: true } } : x.def.tipo === 'dia' ? { value_options: { time: false } } : {});
   }
   if (status && status !== caso.status) {
     await atualizarTask(caso.id, { status });
@@ -663,7 +708,8 @@ const dataBrMs = (ms) => new Date(ms).toLocaleDateString('pt-BR', { timeZone: 'A
  */
 async function recalcularCobranca(caso, final, mudancas, sessao, m) {
   const doc = String(caso.cnpj || '').replace(/\D/g, '');
-  const info = doc ? await dadosClientePorDocumento(doc) : null;
+  const bruto = doc ? await dadosClientePorDocumento(doc) : null;
+  const info = bruto ? comInformado(bruto, final) : null;
   const notas = [];
   const mudou = (k) => mudancas.find((x) => x.chave === k);
 
@@ -679,6 +725,8 @@ async function recalcularCobranca(caso, final, mudancas, sessao, m) {
   }
   if (mudou('valorServicos')) notas.push(`valor dos serviços cancelados: ${valor === null ? 'apagado' : `R$ ${Number(valor).toFixed(2).replace('.', ',')}`}`);
   const dataPedido = final.dataConsiderada || caso.dataMencao || caso.criadoEm || Date.now();
+  if (mudou('clienteDesde')) notas.push(`cliente desde: ${final.clienteDesde ? dataBrMs(final.clienteDesde) : 'apagado'} (informado no painel)`);
+  if (mudou('contratoInicio') || mudou('contratoFim')) notas.push(`vigência do contrato: ${final.contratoFim ? `${final.contratoInicio ? dataBrMs(final.contratoInicio) : '?'} a ${dataBrMs(final.contratoFim)}` : 'apagada'} (informada no painel)`);
   if (mudou('dataConsiderada')) notas.push(`data considerada do pedido: ${final.dataConsiderada ? dataBrMs(final.dataConsiderada) : 'apagada (volta a ser a data da confirmação)'}`);
 
   if (info) {
@@ -940,6 +988,13 @@ function regraMulta(info, agora) {
   return { aplica: true, meses, motivo: '' };
 }
 
+/** 'informado' (gerente, pelo painel), 'londriconnect', 'card' (gravado antes no card) ou null. */
+function fonteDado(valor, marca, doLc) {
+  if (!valor) return null;
+  if (marca) return 'informado';
+  return doLc ? 'londriconnect' : 'card';
+}
+
 async function situacao(req, res, sessao) {
   const r = await carregarComPermissao(res, sessao, String(req.query?.id || ''));
   if (!r) return undefined;
@@ -954,6 +1009,9 @@ async function situacao(req, res, sessao) {
     return erro(res, 502, 'londriconnect', 'Não foi possível consultar o LondriConnect agora. Tente de novo em instantes.');
   }
   if (!info) return res.status(200).json({ encontrado: false, motivo: 'Documento não encontrado no LondriConnect.' });
+  const lc = { contrato: info.contrato, clienteDesde: info.clienteDesde };
+  info = comInformado(info, r.caso);
+  const inf = r.caso.painel?.informado || {};
   const agora = Date.now();
   const hoje = partesBrasilia(agora).iso;
   const boletos = info.boletos.map((b) => {
@@ -972,6 +1030,10 @@ async function situacao(req, res, sessao) {
     cidadeUf: info.cidadeUf,
     clienteDesde: info.clienteDesde,
     contrato: info.contrato,
+    // De onde veio cada dado: 'londriconnect' ou 'informado' (com quem e quando).
+    fonteClienteDesde: fonteDado(info.clienteDesde, inf.clienteDesde, lc.clienteDesde),
+    fonteContrato: fonteDado(info.contrato?.fim, inf.contrato, lc.contrato?.fim),
+    informado: { clienteDesde: inf.clienteDesde || null, contrato: inf.contrato || null },
     boletos,
     itens: atuais ? atuais.itens.map((i) => ({ nome: i.nome, valor: i.valor, familia: i.familia })) : [],
     itensDoBoleto: atuais?.vencimento || null,
@@ -1018,4 +1080,5 @@ export async function tratarPainelCancelamento(req, res, sessao, acao) {
 }
 
 // Para os testes.
-export const _interno = { mapCaso, converter, BACKUP_OPCAO, opcaoGerente, avaliarAcompanhamento, limparPainel, itensAtuais, regraMulta, contatosComTelefone, contatoDoCaso };
+export const _interno = {
+  comInformado, mapCaso, converter, BACKUP_OPCAO, opcaoGerente, avaliarAcompanhamento, limparPainel, itensAtuais, regraMulta, contatosComTelefone, contatoDoCaso };

@@ -251,7 +251,24 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
 .tab .num{text-align:right;font-variant-numeric:tabular-nums}
 .tab tr.em-risco td{background:#FEF2F2}
 
-/* Contatos */
+/* Edição rápida na Situação do cliente */
+.kv-edit{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px}
+.kv-edit input{min-height:30px;padding:0 8px;border:1px solid var(--border-2);border-radius:8px;font:inherit;font-size:12px}
+.kv-edit .btn{min-height:28px;padding:0 10px;font-size:11.5px}
+.lnk{background:none;border:0;padding:0;margin-left:6px;color:var(--primary);font:inherit;font-size:11.5px;font-weight:700;cursor:pointer}
+.lnk:hover{text-decoration:underline}
+.bloco-alerta{border-color:#F5C26B;background:#FFFBF0}
+
+/* Contatos (lateral da conversa) */
+.ct{border:1px solid var(--border);border-radius:9px;padding:10px 11px;margin-bottom:8px;background:#fff}
+.ct.ativo{border-color:var(--primary);box-shadow:0 0 0 2px rgba(58,134,255,.15)}
+.ct-cab{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ct-cab b{font-size:12.5px;margin-right:2px}
+.ct-linha{font-size:11.5px;color:#475467;margin-top:3px;overflow-wrap:anywhere}
+.ct-acoes{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.ct-acoes .btn{min-height:26px;padding:0 9px;font-size:11px}
+.ct-form{display:grid;gap:8px;margin-top:10px}
+.ct-form .campo input,.ct-form .campo select{min-height:32px}
 .contato{border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:10px;background:#fff}
 .contato-cab{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
 .contato-cab b{font-size:12.5px}
@@ -600,8 +617,8 @@ function eventosDoOS(com){
 // Estado do caso aberto: o que veio do servidor (atual), o que mudou e ainda
 // não foi salvo (sujo = campos do card, painelSujo = parte do JSON do painel),
 // a situação do LondriConnect (situ) e a aba aberta.
-let conversaDados=null, conversaErro='', conversaTel='', painelSujo={}, situ=null, situErro='', abaAtual='acompanhamento', desfechoSel=null, histAberto=false, histFiltro='tudo', iaSel=0, canalContato='Ligação';
-const ABAS=[['acompanhamento','Acompanhamento'],['conversa','Conversa no WhatsApp'],['situacao','Situação do cliente'],['contatos','Cadastro e contatos'],['desfecho','Desfecho']];
+let situEdit=null, contatoAberto=-1, conversaDados=null, conversaErro='', conversaTel='', painelSujo={}, situ=null, situErro='', abaAtual='acompanhamento', desfechoSel=null, histAberto=false, histFiltro='tudo', iaSel=0, canalContato='Ligação';
+const ABAS=[['acompanhamento','Acompanhamento'],['conversa','Conversa no WhatsApp'],['situacao','Situação do cliente'],['desfecho','Desfecho']];
 const ETAPAS_ABERTAS=['cliente em risco','pedido de cancelamento','em contato','em acompanhamento','em negociação'];
 const PALETA_GERENTE=[['#0E7490','#CFFAFE'],['#BE185D','#FCE7F3'],['#6D28D9','#EDE9FE'],['#B45309','#FEF3C7'],['#15803D','#DCFCE7'],['#1D4ED8','#DBEAFE']];
 const ICONE_MIC='<svg class="i" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>';
@@ -642,7 +659,7 @@ function valorEmRiscoCard(c){
 }
 
 async function abrir(id,aba){
-  sujo={};painelSujo={};statusNovo=null;atual=null;situ=null;situErro='';conversaDados=null;conversaErro='';conversaTel='';histAberto=false;histFiltro='tudo';iaSel=0;desfechoSel=null;
+  sujo={};painelSujo={};statusNovo=null;atual=null;situ=null;situErro='';conversaDados=null;conversaErro='';conversaTel='';contatoAberto=-1;situEdit=null;histAberto=false;histFiltro='tudo';iaSel=0;desfechoSel=null;
   abaAtual=aba||'acompanhamento';
   document.body.classList.add('caso-aberto');
   const c=casos.find(x=>x.id===id);
@@ -724,7 +741,7 @@ function renderCaso(){
   renderCabecalho();
   const corpo=document.getElementById('caso-corpo');
   corpo.innerHTML=ABAS.map(([k])=>`<section class="painel ${k===abaAtual?'ativo':''}" id="p-${k}" role="tabpanel"></section>`).join('');
-  renderAcompanhamento();renderConversa();renderSituacao();renderContatos();renderDesfecho();
+  renderAcompanhamento();renderConversa();renderSituacao();renderDesfecho();
   mostrarSujo();
 }
 function irAba(k){
@@ -825,6 +842,13 @@ function renderAcompanhamento(){
         ${c.detalhe?`<p>${esc(c.detalhe).replace(/\n/g,'<br>')}</p>`:''}
         ${c.continuar?`<p><b>O que faria continuar:</b> ${esc(c.continuar).replace(/\n/g,'<br>')}</p>`:''}
         ${sec&&sec['Por que está em risco']?`<p><b>IA:</b> ${esc(sec['Por que está em risco']).replace(/\n/g,'<br>')}</p>`:''}</div>
+      ${(()=>{const it=[
+          c.abertoPor?kv('Registrado por',esc(c.abertoPor)):'',c.dataMencao?kv('Data da menção',dataBr(c.dataMencao,true)):'',
+          c.huggyUrl?kv('Atendimento no Huggy',`<a href="${esc(c.huggyUrl)}" target="_blank" rel="noopener">abrir ${ICONE.externo}</a>`):'',
+          c.outroCnpj?kv('Outro CNPJ',esc(c.outroCnpj)+(c.outrosCnpjs?' — '+esc(c.outrosCnpjs):'')):'',
+          c.dataBaixa?kv('Data prevista da baixa',dataBr(c.dataBaixa)):'',c.aceite?kv('Termos aceitos em',dataBr(c.aceite,true)):'',
+          kv('Primeiro contato',c.primeiroContato?dataBr(c.primeiroContato):'ainda não registrado')].filter(Boolean);
+        return `<div class="kvs" style="margin-top:12px">${it.join('')}</div>`;})()}
       ${ia?`<details style="margin-top:10px"><summary>Ver análise completa da IA (resumo, pendências, grupo econômico)</summary><div class="pre" style="margin-top:8px">${esc(ia.texto)}</div></details>`:''}
       ${atual.descricao?`<details style="margin-top:10px"><summary>Ver descrição completa do card</summary><div class="desc pre" style="margin-top:8px;white-space:normal">${md(atual.descricao)}</div></details>`:''}
       ${c.status==='cliente em risco'||c.sinalRisco?`<div class="campo" style="margin-top:12px;max-width:240px"><label>Nível de risco</label>${sel('nivelRisco',c.nivelRiscoId)}</div>`:''}
@@ -937,20 +961,19 @@ function diaChat(ms){
 function renderConversa(){
   const el=document.getElementById('p-conversa');if(!el||!atual)return;
   const d=conversaDados;
-  const topoEnvio=`<div class="msg" style="margin-bottom:12px">Mesmo canal do uTalk usado no painel de implantação. As mensagens enviadas daqui também ficam registradas nos movimentos do caso.</div>`;
-  if(conversaErro){el.innerHTML=topoEnvio+`<div class="aviso amarelo">${esc(conversaErro)}</div><div class="acoes"><button class="btn sec" type="button" onclick="carregarConversa()">Tentar de novo</button></div>`;return;}
-  if(!d){el.innerHTML=topoEnvio+'<div class="msg">Carregando a conversa do uTalk…</div>';return;}
-  if(d.semTelefone){el.innerHTML=topoEnvio+'<div class="aviso amarelo">Nenhum contato com WhatsApp neste caso. Cadastre em Cadastro e contatos e salve.</div>';return;}
-  const msgs=d.mensagens||[];
-  let ultimoDia='';
-  const bolhas=msgs.slice().sort((a,b)=>(a.dataMs||0)-(b.dataMs||0)).map(m=>{
-    const dia=m.dataMs?diaChat(m.dataMs):'';
-    const sep=dia&&dia!==ultimoDia?`<span class="dia-sep">${esc(dia)}</span>`:'';ultimoDia=dia||ultimoDia;
-    const hora=m.dataMs?new Date(m.dataMs).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}):'';
-    return sep+`<div class="bolha ${m.deCliente?'':'nos'}">${!m.deCliente?`<span class="autor">${esc(m.autor||'Equipe')}</span>`:''}${esc(m.texto)}<time>${hora}</time></div>`;
-  }).join('');
-  el.innerHTML=topoEnvio+`<div class="chat">
-    <div class="chat-janela">
+  let esquerda;
+  if(conversaErro)esquerda=`<div class="aviso amarelo">${esc(conversaErro)}</div><div class="acoes"><button class="btn sec" type="button" onclick="carregarConversa()">Tentar de novo</button></div>`;
+  else if(!d)esquerda='<div class="msg">Carregando a conversa do uTalk…</div>';
+  else if(d.semTelefone)esquerda='<div class="aviso amarelo">Nenhum contato com WhatsApp salvo neste caso. Adicione um contato ao lado e salve.</div>';
+  else{
+    let ultimoDia='';
+    const bolhas=(d.mensagens||[]).slice().sort((a,b)=>(a.dataMs||0)-(b.dataMs||0)).map(m=>{
+      const dia=m.dataMs?diaChat(m.dataMs):'';
+      const sep=dia&&dia!==ultimoDia?`<span class="dia-sep">${esc(dia)}</span>`:'';ultimoDia=dia||ultimoDia;
+      const hora=m.dataMs?new Date(m.dataMs).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}):'';
+      return sep+`<div class="bolha ${m.deCliente?'':'nos'}">${!m.deCliente?`<span class="autor">${esc(m.autor||'Equipe')}</span>`:''}${esc(m.texto)}<time>${hora}</time></div>`;
+    }).join('');
+    esquerda=`<div class="chat-janela">
       <div class="chat-cab"><span class="avatar" style="width:32px;height:32px;font-size:12px">${esc(iniciais(d.contatoNome||d.contatoNomeUmbler||'?'))}</span>
         <div><b>${esc(d.contatoNome||d.contatoNomeUmbler||'Contato')}</b><div class="msg">${esc(d.telefone||'')}${d.setor?' · setor '+esc(d.setor):''}${d.aberta===false?' · conversa encerrada no uTalk':''}</div></div>
         <button class="btn sec peq dir" type="button" onclick="carregarConversa()">Atualizar</button></div>
@@ -959,11 +982,10 @@ function renderConversa(){
         <button class="btn prim" type="button" id="btn-whats" onclick="enviarWhatsapp()">Enviar</button></div>
       <div class="msg" id="msg-whats" style="padding:0 12px 10px"></div>
     </div>
-    <div>
-      <div class="bloco"><h3>Com quem é a conversa</h3>
-        <div class="campo"><label>Contato</label><select onchange="conversaTel=this.value;carregarConversa()">${d.contatos.map(k=>`<option value="${esc(k.e164)}" ${k.e164===d.telefone?'selected':''}>${esc(k.nome||'Contato')} · ${esc(k.e164)}</option>`).join('')}</select></div>
-        <p class="msg" style="margin:8px 0 0">Os números vêm da aba Cadastro e contatos (salve depois de editar). Mostra as últimas 10 mensagens.</p></div>
-    </div></div>`;
+    <div class="msg" style="margin-top:8px">Mesmo canal do uTalk do painel de implantação. Mostra as últimas 10 mensagens; o que você envia daqui fica nos movimentos do caso.</div>`;
+  }
+  el.innerHTML=`<div class="chat"><div>${esquerda}</div><div id="contatos-lateral"></div></div>`;
+  renderContatos();
   ativarDitado(el);
   const box=document.getElementById('chat-msgs');if(box)box.scrollTop=box.scrollHeight;
 }
@@ -1010,11 +1032,7 @@ function renderSituacao(){
           <div class="msg" style="margin-top:8px">Itens do boleto de ${dataBr(Date.parse(situ.itensDoBoleto+'T12:00:00-03:00'))}. Marque os que estão em risco em Acompanhamento.</div>`
           :`<div class="msg">Não deu para separar os produtos pelo boleto. Aplicativos no cadastro: ${esc(situ.aplicativos||'—')}</div>`}
       </div>
-      <div class="bloco"><h3>Cadastro no LondriConnect</h3><div class="kvs">
-        ${kv('Situação',esc(situ.status))}${kv('Cidade/UF',esc(situ.cidadeUf))}
-        ${kv('Cliente desde',situ.clienteDesde?dataBr(situ.clienteDesde)+' <span class="leve">('+esc(tempoDeCasa(situ.clienteDesde))+')</span>':'—')}
-        ${kv('Multa',situ.multa.aplica?'30% × '+plural(situ.multa.meses,'mês','meses')+' restantes':'<span class="leve">'+esc(situ.multa.motivo)+'</span>')}
-        ${kv('Aplicativos',esc(situ.aplicativos),true)}</div></div>
+      ${blocoCadastroSituacao()}
     </div><div>
       <div class="bloco"><h3>Boletos <span class="dica">últimos 12</span></h3>
         ${situ.boletos.length?`<table class="tab"><thead><tr><th>Vencimento</th><th class="num">Valor</th><th>Situação</th><th class="num">Atraso</th></tr></thead><tbody>
@@ -1022,6 +1040,59 @@ function renderSituacao(){
           :'<div class="msg">Nenhum boleto encontrado.</div>'}
       </div>
     </div></div>`;
+}
+/** Data (ms) -> AAAA-MM-DD em Brasília, para <input type=date>. */
+function isoDia(ms){if(!ms)return '';return new Date(ms).toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'});}
+function seloFonte(fonte,inf){
+  if(fonte==='informado')return ` <span class="bdg blu" title="${inf?esc('Informado por '+inf.por+' em '+dataBr(inf.em)):''}">informado</span>`;
+  if(fonte==='londriconnect')return ' <span class="leve" style="font-size:11px">LondriConnect</span>';
+  if(fonte==='card')return ' <span class="leve" style="font-size:11px">salvo no card</span>';
+  return '';
+}
+function blocoCadastroSituacao(){
+  const sd=situ, inf=sd.informado||{};
+  const semVig=!sd.contrato||!sd.contrato.fim;
+  const desde=situEdit==='clienteDesde'
+    ?`<div class="kv-edit"><input type="date" id="ed-desde" value="${isoDia(sd.clienteDesde)}" max="${isoDia(Date.now())}">
+        <button class="btn prim" type="button" onclick="salvarDadoSituacao('clienteDesde')">Salvar</button><button class="btn" type="button" onclick="situEdit=null;renderSituacao()">Cancelar</button></div>`
+    :(sd.clienteDesde?dataBr(sd.clienteDesde)+' <span class="leve">('+esc(tempoDeCasa(sd.clienteDesde))+')</span>':'<span class="leve">não encontrado</span>')
+      +seloFonte(sd.fonteClienteDesde,inf.clienteDesde)+`<button class="lnk" type="button" onclick="situEdit='clienteDesde';renderSituacao()">${sd.clienteDesde?'Editar':'Informar'}</button>`;
+  const vig=situEdit==='vigencia'||(semVig&&situEdit!=='vigencia-fechada')
+    ?`<div class="kv-edit"><span class="leve">de</span><input type="date" id="ed-vig-ini" value="${isoDia(sd.contrato&&sd.contrato.inicio)}"><span class="leve">até</span><input type="date" id="ed-vig-fim" value="${isoDia(sd.contrato&&sd.contrato.fim)}">
+        <button class="btn prim" type="button" onclick="salvarDadoSituacao('vigencia')">Salvar</button>${semVig?'':'<button class="btn" type="button" onclick="situEdit=null;renderSituacao()">Cancelar</button>'}</div>`
+    :`${dataBr(sd.contrato.inicio)||'?'} até ${dataBr(sd.contrato.fim)}`+seloFonte(sd.fonteContrato,inf.contrato)+`<button class="lnk" type="button" onclick="situEdit='vigencia';renderSituacao()">Editar</button>`;
+  const multa=sd.multa.aplica?'30% × '+plural(sd.multa.meses,'mês','meses')+' restantes'
+    :semVig?'<span class="leve">não calculada: falta a vigência do contrato</span>':'<span class="leve">'+esc(sd.multa.motivo)+'</span>';
+  return `<div class="bloco ${semVig?'bloco-alerta':''}"><h3>Cadastro e contrato</h3><div class="kvs">
+      ${kv('Situação',esc(sd.status))}${kv('Cidade/UF',esc(sd.cidadeUf))}
+      ${kv('Cliente desde',desde,true)}
+      ${kv('Vigência do contrato'+(semVig?' (não está no LondriConnect)':''),vig,true)}
+      ${kv('Multa',multa)}
+      ${kv('Aplicativos',esc(sd.aplicativos))}</div>
+      <div class="msg" id="msg-situ-edit" style="margin-top:8px">${semVig?'Achou o contrato? Informe a vigência para calcular a multa. Fica registrado quem informou.':''}</div></div>`;
+}
+async function salvarDadoSituacao(qual){
+  const m=document.getElementById('msg-situ-edit');
+  let campos;
+  if(qual==='clienteDesde'){
+    const v=document.getElementById('ed-desde').value;
+    if(!v){m.className='msg erro';m.textContent='Escolha a data.';return;}
+    campos={clienteDesde:v};
+  }else{
+    const ini=document.getElementById('ed-vig-ini').value,fim=document.getElementById('ed-vig-fim').value;
+    if(!ini||!fim){m.className='msg erro';m.textContent='Informe o início e o fim da vigência.';return;}
+    if(fim<=ini){m.className='msg erro';m.textContent='O fim precisa ser depois do início.';return;}
+    campos={contratoInicio:ini,contratoFim:fim};
+  }
+  m.className='msg';m.textContent='Salvando e recalculando a multa…';
+  try{
+    const r=await apiPost('/api/clickup?action=salvar-cancelamento',{id:atual.caso.id,campos});
+    atual.caso={...r.caso};
+    const i=casos.findIndex(x=>x.id===r.caso.id);if(i>=0)casos[i]=r.caso;
+    situEdit=null;
+    await carregarSituacao(true);
+    renderDesfecho();renderAcompanhamento();
+  }catch(e){if(e.message!=='sessao'){m.className='msg erro';m.textContent=e.message;}}
 }
 async function atualizarLondriConnect(){
   const b=document.getElementById('btn-lc'),m=document.getElementById('msg-lc');
@@ -1035,7 +1106,7 @@ async function atualizarLondriConnect(){
   }catch(e){if(e.message!=='sessao'){m.className='msg erro';m.textContent=e.message;b.disabled=false;}}
 }
 
-// ── aba Cadastro e contatos ────────────────────────────────
+// ── contatos (lateral da aba Conversa) ─────────────────────
 /** Contatos salvos; sem nenhum, começa pelo que veio do formulário/extensão. */
 function contatosAtuais(){
   const p=painelAtual();
@@ -1045,39 +1116,39 @@ function contatosAtuais(){
   return [{nome:c.solicitante||'',cargo:'',responsavel:/^s/i.test(c.responsavel||''),whats:c.telefone||'',email:c.email||'',horario:c.horario||'',recebeLink:true,doPedido:true}];
 }
 function renderContatos(){
-  const el=document.getElementById('p-contatos');if(!el)return;
+  const el=document.getElementById('contatos-lateral');if(!el)return;
   const c=atual.caso,lista=contatosAtuais();
-  const inp=(i,k,v,tipo)=>`<input ${tipo?`type="${tipo}"`:''} value="${esc(v||'')}" oninput="editarContato(${i},'${k}',this.value)">`;
-  el.innerHTML=`<div class="grade"><div>
-    <div class="bloco"><h3>Contatos <span class="dica">marque o responsável e quem recebe o link de confirmação</span><button class="btn sec peq dir" type="button" onclick="adicionarContato()">Adicionar contato</button></h3>
-      ${lista.length?lista.map((k,i)=>`<div class="contato">
-        <div class="contato-cab"><b>${esc(k.nome||'Contato '+(i+1))}</b>${k.responsavel?'<span class="bdg grn">responsável</span>':''}${k.recebeLink?'<span class="bdg blu">recebe o link de confirmação</span>':''}${k.doPedido?'<span class="bdg">dados do pedido</span>':''}
-          <button class="btn peq dir" type="button" onclick="removerContato(${i})">Remover</button></div>
-        <div class="campos">
-          <div class="campo"><label>Nome</label>${inp(i,'nome',k.nome)}</div>
-          <div class="campo"><label>Cargo</label>${inp(i,'cargo',k.cargo)}</div>
-          <div class="campo"><label>É o responsável?</label><select onchange="editarContato(${i},'responsavel',this.value==='sim')"><option value="sim" ${k.responsavel?'selected':''}>Sim</option><option value="nao" ${k.responsavel?'':'selected'}>Não</option></select></div>
-          <div class="campo"><label>WhatsApp</label>${inp(i,'whats',k.whats,'tel')}</div>
-          <div class="campo"><label>E-mail</label>${inp(i,'email',k.email,'email')}</div>
-          <div class="campo"><label>Melhor horário</label>${inp(i,'horario',k.horario)}</div>
-          <label class="check full"><input type="radio" name="recebe-link" ${k.recebeLink?'checked':''} onchange="editarContato(${i},'recebeLink',true)"> Recebe o link de confirmação do cancelamento</label>
-        </div></div>`).join(''):'<div class="msg">Nenhum contato. Adicione o responsável pela empresa.</div>'}
-      ${c.responsavel&&/^n/i.test(c.responsavel)?'<div class="aviso amarelo">Quem pediu <b>não é o responsável</b> pela empresa. Cadastre o responsável e marque-o para receber o link.</div>':''}
-    </div>
-  </div><div>
-    <div class="bloco"><h3>Cadastro</h3><div class="kvs">
-      ${kv('Tempo como cliente',esc(tempoDeCasa(c.clienteDesde)||'—')+(c.clienteDesde?` <span class="leve">(desde ${dataBr(c.clienteDesde)})</span>`:''))}
-      ${kv('Situação no Núcleo',esc(c.situacaoNucleo))}${kv('ID Núcleo',esc(c.idNucleo))}${kv('Cidade/UF',esc(c.cidadeUf))}
-      ${kv('Outro CNPJ',esc(c.outroCnpj)+(c.outrosCnpjs?' — '+esc(c.outrosCnpjs):''))}
-      ${kv('Primeiro contato',c.primeiroContato?dataBr(c.primeiroContato):'ainda não registrado')}
-      ${c.dataBaixa?kv('Data prevista da baixa',dataBr(c.dataBaixa)):''}${c.aceite?kv('Termos aceitos em',dataBr(c.aceite,true)):''}
-      ${kv('Aplicativos',esc(Array.isArray(c.aplicativos)?c.aplicativos.join(', '):c.aplicativos),true)}
-    </div>
-    <div class="campo" style="margin-top:12px"><label>Plano Gestor (corrija se estiver errado)</label>${sel('planoGestor',c.planoGestorId,'Não identificado')}</div></div>
-    ${c.abertoPor||c.dataMencao||c.huggyUrl?`<div class="bloco"><h3>Registro do pedido</h3><div class="kvs">
-      ${kv('Registrado por',esc(c.abertoPor||'—'))}${kv('Data da menção',c.dataMencao?dataBr(c.dataMencao,true):'—')}
-      ${c.huggyUrl?kv('Atendimento no Huggy',`<a href="${esc(c.huggyUrl)}" target="_blank" rel="noopener">abrir ${ICONE.externo}</a>`):''}</div></div>`:''}
-  </div></div>`;
+  const salvos='contatos' in painelSujo;
+  const emConversa=conversaDados&&conversaDados.telefone?soDigitos(conversaDados.telefone):'';
+  const mesmoNumero=w=>{const x=soDigitos(w);return x&&emConversa&&(emConversa===x||emConversa==='55'+x);};
+  const inp=(i,k,v,tipo,ph)=>`<input ${tipo?`type="${tipo}"`:''} value="${esc(v||'')}" placeholder="${ph||''}" oninput="editarContato(${i},'${k}',this.value)">`;
+  el.innerHTML=`<div class="bloco"><h3>Contatos <button class="btn sec peq dir" type="button" onclick="adicionarContato()">Adicionar</button></h3>
+    ${lista.length?lista.map((k,i)=>`<div class="ct ${mesmoNumero(k.whats)?'ativo':''}">
+      <div class="ct-cab"><b>${esc(k.nome||'Contato '+(i+1))}</b>${k.cargo?`<span class="leve" style="font-size:11px">${esc(k.cargo)}</span>`:''}</div>
+      <div class="ct-cab" style="margin-top:4px">${k.responsavel?'<span class="bdg grn">responsável</span>':''}${k.recebeLink?'<span class="bdg blu">recebe o link</span>':''}${mesmoNumero(k.whats)?'<span class="bdg">em conversa</span>':''}</div>
+      ${k.whats?`<div class="ct-linha">WhatsApp: ${esc(k.whats)}</div>`:''}${k.email?`<div class="ct-linha">${esc(k.email)}</div>`:''}${k.horario?`<div class="ct-linha">Melhor horário: ${esc(k.horario)}</div>`:''}
+      ${contatoAberto===i?`<div class="ct-form">
+        <div class="campo"><label>Nome</label>${inp(i,'nome',k.nome)}</div>
+        <div class="campo"><label>Cargo</label>${inp(i,'cargo',k.cargo)}</div>
+        <div class="campo"><label>WhatsApp</label>${inp(i,'whats',k.whats,'tel','(00) 00000-0000')}</div>
+        <div class="campo"><label>E-mail</label>${inp(i,'email',k.email,'email')}</div>
+        <div class="campo"><label>Melhor horário</label>${inp(i,'horario',k.horario,'','Ex.: quinta à tarde')}</div>
+        <label class="check"><input type="checkbox" ${k.responsavel?'checked':''} onchange="editarContato(${i},'responsavel',this.checked)"> É o responsável pela empresa</label>
+        <label class="check"><input type="radio" name="recebe-link" ${k.recebeLink?'checked':''} onchange="editarContato(${i},'recebeLink',true)"> Recebe o link de confirmação</label>
+      </div>`:''}
+      <div class="ct-acoes">
+        ${k.whats&&!mesmoNumero(k.whats)?`<button class="btn sec" type="button" onclick="conversarCom(${i})">Conversar</button>`:''}
+        <button class="btn" type="button" onclick="contatoAberto=contatoAberto===${i}?-1:${i};renderContatos()">${contatoAberto===i?'Fechar edição':'Editar'}</button>
+        <button class="btn" type="button" onclick="removerContato(${i})">Remover</button></div>
+    </div>`).join(''):'<div class="msg">Nenhum contato. Adicione o responsável pela empresa.</div>'}
+    <div class="aviso amarelo" id="ct-salvar" style="margin-top:4px;${salvos?'':'display:none'}">Salve para usar os contatos alterados na conversa e no link.</div>
+    ${c.responsavel&&/^n/i.test(c.responsavel)?'<div class="aviso amarelo" style="margin-top:8px">Quem pediu <b>não é o responsável</b>. Cadastre o responsável e marque-o para receber o link.</div>':''}
+  </div>`;
+}
+function conversarCom(i){
+  if('contatos' in painelSujo){alert('Salve os contatos antes de abrir a conversa com eles.');return;}
+  const k=contatosAtuais()[i];if(!k||!k.whats)return;
+  conversaTel=k.whats;carregarConversa();
 }
 function gravarContatos(lista){
   marcarPainel({contatos:lista.map(({doPedido,...k})=>k)});
@@ -1086,20 +1157,21 @@ function editarContato(i,k,v){
   const lista=contatosAtuais();if(!lista[i])return;
   if(k==='recebeLink')lista.forEach((x,j)=>x.recebeLink=j===i);else lista[i][k]=v;
   gravarContatos(lista);
-  if(k!=='nome'&&k!=='cargo'&&k!=='whats'&&k!=='email'&&k!=='horario')renderContatos();
+  if(k==='responsavel'||k==='recebeLink')renderContatos();
+  else{const a=document.getElementById('ct-salvar');if(a)a.style.display='';}
   renderDesfecho();
 }
 function adicionarContato(){
   const lista=contatosAtuais();
   lista.push({nome:'',cargo:'',responsavel:false,whats:'',email:'',horario:'',recebeLink:!lista.length});
-  gravarContatos(lista);renderContatos();
+  contatoAberto=lista.length-1;gravarContatos(lista);renderContatos();
 }
 function removerContato(i){
   const lista=contatosAtuais();
   if(!confirm('Remover este contato?'))return;
   const tinhaLink=lista[i]?.recebeLink;lista.splice(i,1);
   if(tinhaLink&&lista[0])lista[0].recebeLink=true;
-  gravarContatos(lista);renderContatos();renderDesfecho();
+  contatoAberto=-1;gravarContatos(lista);renderContatos();renderDesfecho();
 }
 
 // ── aba Desfecho ───────────────────────────────────────────
@@ -1169,7 +1241,7 @@ function passoConfirmacao(c){
       <div class="acoes" style="margin-top:0">${c.confirmacaoEnviada?`<span class="msg">Link gerado em ${dataBr(c.confirmacaoEnviada,true)}</span>`:''}${c.confirmacaoRespondida?`<span class="msg">· respondido em ${dataBr(c.confirmacaoRespondida,true)}</span>`:''}</div>
       ${/confirmada/i.test(conf)?'<div class="aviso azul" style="margin-top:8px">O cliente confirmou o cancelamento.</div>':`
       <div class="campos" style="margin-top:8px">
-        <div class="campo"><label>Enviar para</label>${lista.length?`<select id="conf-dest">${lista.map((k,i)=>`<option value="${i}" ${i===iDest?'selected':''}>${esc(k.nome||'Contato '+(i+1))}${k.responsavel?' · responsável':' · não é o responsável'}</option>`).join('')}</select>`:'<div class="msg">Cadastre um contato em Cadastro e contatos.</div>'}</div>
+        <div class="campo"><label>Enviar para</label>${lista.length?`<select id="conf-dest">${lista.map((k,i)=>`<option value="${i}" ${i===iDest?'selected':''}>${esc(k.nome||'Contato '+(i+1))}${k.responsavel?' · responsável':' · não é o responsável'}</option>`).join('')}</select>`:'<div class="msg">Cadastre um contato na aba Conversa no WhatsApp.</div>'}</div>
         <div class="campo"><label>Como enviar</label><div class="canal">
           <label><input type="radio" name="canal-conf" value="whats" checked> WhatsApp</label><label><input type="radio" name="canal-conf" value="email"> E-mail</label><label><input type="radio" name="canal-conf" value="copiar"> Só copiar</label></div></div>
       </div>
@@ -1266,11 +1338,11 @@ function atualizarBackupUi(){
   const permite=planoAtualPermite();
   el.innerHTML=`<div class="campos">
       <div class="campo"><label>Situação do backup</label>${sel('backup',c.backupId)}</div>
-      ${kv('Plano Gestor',esc(rotulo('planoGestor',valorAtual('planoGestor','planoGestorId'))||'não identificado')+(permite?' <span class="bdg grn">nuvem</span>':' <span class="bdg">sem backup por aqui</span>'))}
+      <div class="campo"><label>Plano Gestor (corrija se estiver errado) ${permite?'<span class="bdg grn">nuvem</span>':'<span class="bdg">sem backup por aqui</span>'}</label>${sel('planoGestor',c.planoGestorId,'Não identificado')}</div>
     </div>
     ${planoMudou?'<div class="aviso amarelo" style="margin-top:8px">Salve a correção do plano antes de solicitar o backup.</div>':''}
     <div class="acoes"><button class="btn ${permite&&!planoMudou?'prim':''}" type="button" onclick="pedirBackup()">Solicitar backup</button>
-      <span class="msg">Só para Gestor em plano nuvem. Plano errado? Corrija em Cadastro e contatos.</span></div>`;
+      <span class="msg">Só para Gestor em plano nuvem. Plano errado? Corrija ao lado e salve.</span></div>`;
 }
 
 function usarDataMencao(){
@@ -1285,8 +1357,8 @@ async function gerarLinkConfirmacao(){
   const lista=contatosAtuais();
   const dest=lista[Number(document.getElementById('conf-dest')?.value||0)]||null;
   const canal=document.querySelector('input[name=canal-conf]:checked')?.value||'copiar';
-  if(canal==='whats'&&!soDigitos(dest?.whats)){msg.className='msg erro';msg.textContent='O contato escolhido não tem WhatsApp. Cadastre em Cadastro e contatos ou escolha outro canal.';return;}
-  if(canal==='email'&&!dest?.email){msg.className='msg erro';msg.textContent='O contato escolhido não tem e-mail. Cadastre em Cadastro e contatos ou escolha outro canal.';return;}
+  if(canal==='whats'&&!soDigitos(dest?.whats)){msg.className='msg erro';msg.textContent='O contato escolhido não tem WhatsApp. Cadastre na aba Conversa no WhatsApp ou escolha outro canal.';return;}
+  if(canal==='email'&&!dest?.email){msg.className='msg erro';msg.textContent='O contato escolhido não tem e-mail. Cadastre na aba Conversa no WhatsApp ou escolha outro canal.';return;}
   btn.disabled=true;msg.className='msg';msg.textContent='Gerando…';
   try{
     const r=await apiPost('/api/clickup?action=gerar-confirmacao-cancelamento',{id:atual.caso.id,canal,telefone:canal==='whats'?dest.whats:undefined});
@@ -1342,7 +1414,7 @@ async function salvar(opts){
   try{
     const r=await apiPost('/api/clickup?action=salvar-cancelamento',corpo);
     const i=casos.findIndex(x=>x.id===r.caso.id);if(i>=0)casos[i]=r.caso;
-    sujo={};painelSujo={};statusNovo=null;
+    sujo={};painelSujo={};statusNovo=null;contatoAberto=-1;
     const aba=abaAtual,s=situ,ds=desfechoSel;
     const d=await api('/api/clickup?action=obter-cancelamento&id='+encodeURIComponent(r.caso.id));
     atual=d;situ=s;abaAtual=aba;desfechoSel=ds||desfechoDoStatus(d.caso.status);
