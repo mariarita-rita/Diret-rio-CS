@@ -13,6 +13,8 @@
 //   GET  ?action=situacao-acompanhamento&id=        -> produtos e boletos (LondriConnect, ao vivo)
 //   GET  ?action=conversa-acompanhamento&id=&telefone= -> conversa no uTalk (só leitura)
 //   POST ?action=whatsapp-acompanhamento            { id, telefone, mensagem }
+//   GET  ?action=analises-acompanhamento&id=        -> análises N2 do cliente (todos os status)
+//   POST ?action=slack-acompanhamento               { id, canal, comentario } -> posta a atualização no canal do projeto
 //
 // Os campos da lista são achados pelo NOME (criados à mão no ClickUp). Campo
 // que falta não derruba o painel: a função dele some e a gestão vê o aviso.
@@ -42,15 +44,18 @@ import {
   obterTaskComMarkdown,
   resumoCarteira,
   tasksPorCampo,
+  analisesDoCliente,
 } from './clickup.js';
 import { usuarioGerente, partesBrasilia } from './cancelamento.js';
 import { _interno as interCancelamento } from './cancelamento-painel.js';
 import { dadosClientePorDocumento } from './londriconnect.js';
+import { postarSlackNoCanal, escaparSlack, ErroSlack, ErroConfigSlack } from './slack.js';
 import { telefoneParaE164, garantirContato, garantirConversa, enviarMensagem, buscarHistoricoConversa } from './umbler.js';
 
 export const ACOES_PAINEL_ACOMPANHAMENTO = new Set([
   'acompanhamentos', 'obter-acompanhamento', 'cliente-acompanhamento', 'criar-acompanhamento',
   'salvar-acompanhamento', 'situacao-acompanhamento', 'conversa-acompanhamento', 'whatsapp-acompanhamento',
+  'analises-acompanhamento', 'slack-acompanhamento',
 ]);
 const NIVEIS_PAINEL = new Set(['gestao', 'csm']);
 
@@ -63,6 +68,10 @@ export const NOMES_CAMPOS = {
   mensalidade: 'Mensalidade',
   painel: 'Painel - dados',
   etapaDesde: 'Etapa desde',
+  // Opcionais: gravados pela rotina diária do Londrisoft OS.
+  osSincronizadoAte: 'OS - sincronizado até',
+  osUltimaInteracaoTime: 'OS - última interação do time',
+  osUltimoContatoCliente: 'OS - último contato do cliente',
 };
 /** Outros nomes aceitos para o mesmo campo. */
 const OUTROS_NOMES = {
@@ -132,7 +141,30 @@ export function limparPainel(v) {
   }
   if (v.resumoFinal !== undefined) out.resumoFinal = textoOuVazio(v.resumoFinal, 3000);
   if (v.oportunidade !== undefined) out.oportunidade = textoOuVazio(v.oportunidade, 1000);
+  if (v.canalSlack !== undefined) {
+    if (v.canalSlack === null || v.canalSlack === '') out.canalSlack = null;
+    else {
+      const c = canalSlackDe(v.canalSlack);
+      if (!c) return undefined;
+      out.canalSlack = c;
+    }
+  }
   return out;
+}
+
+/**
+ * Canal do Slack a partir do que o gerente colou: link do canal, id (C…/G…)
+ * ou nome (#projeto-x). Devolve { id } ou { nome }, ou null se não der.
+ */
+export function canalSlackDe(v) {
+  const bruto = typeof v === 'object' && v ? v.id || v.nome || '' : String(v || '');
+  const s = String(bruto).trim();
+  const link = s.match(/\/archives\/([CG][A-Z0-9]{6,})/);
+  if (link) return { id: link[1] };
+  if (/^[CG][A-Z0-9]{6,}$/.test(s)) return { id: s, ...(typeof v === 'object' && v?.nome ? { nome: textoOuVazio(v.nome, 80).replace(/^#/, '') } : {}) };
+  const nome = s.replace(/^#/, '').toLowerCase();
+  if (/^[a-z0-9][a-z0-9._-]{0,79}$/.test(nome)) return { nome };
+  return null;
 }
 
 function lerPainel(t, idCampo) {
@@ -216,6 +248,9 @@ function mapCaso(t, m) {
     idNucleo: num(v('idNucleo')),
     mensalidade: num(v('mensalidade')),
     etapaDesde: num(v('etapaDesde')),
+    osSincronizadoAte: num(v('osSincronizadoAte')),
+    osUltimaInteracaoTime: num(v('osUltimaInteracaoTime')),
+    osUltimoContatoCliente: num(v('osUltimoContatoCliente')),
     painel: lerPainel(t, m.ids.painel),
   };
 }
@@ -612,8 +647,87 @@ export async function tratarPainelAcompanhamento(req, res, sessao, acao) {
   if (get && acao === 'situacao-acompanhamento') return situacao(req, res, sessao);
   if (get && acao === 'conversa-acompanhamento') return conversa(req, res, sessao);
   if (post && acao === 'whatsapp-acompanhamento') return whatsapp(req, res, sessao);
+  if (get && acao === 'analises-acompanhamento') return analises(req, res, sessao);
+  if (post && acao === 'slack-acompanhamento') return enviarSlack(req, res, sessao);
   return erro(res, 405, 'metodo_nao_permitido', 'Método não permitido para esta ação.');
 }
 
 // Para os testes.
+// ── Histórico de análises N2 ─────────────────────────────────────────────
+
+async function analises(req, res, sessao) {
+  const r = await carregarComPermissao(res, sessao, String(req.query?.id || ''));
+  if (!r) return undefined;
+  if (!r.caso.idNucleo && !r.caso.cnpj) return res.status(200).json({ analises: [], aviso: 'Card sem ID Núcleo e sem CNPJ.' });
+  const lista = await analisesDoCliente({ idNucleo: r.caso.idNucleo, cnpj: r.caso.cnpj });
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({ analises: lista, porIdNucleo: !!r.caso.idNucleo });
+}
+
+// ── Atualização no canal do Slack do projeto ─────────────────────────────
+
+const dataCurta = (ms) => (ms ? partesBrasilia(ms).iso.split('-').reverse().join('/') : null);
+
+/** Último contato registrado: no painel ou, se mais recente, o que o Londrisoft OS viu do time. */
+export function ultimoContatoDoCaso(c) {
+  const ms = Math.max(c.painel?.ultimoRegistro || 0, c.osUltimaInteracaoTime || 0);
+  return ms || null;
+}
+
+/** Texto da atualização (mrkdwn do Slack). */
+export function textoAtualizacaoSlack(c, comentario, autor) {
+  const linhas = [
+    `*Atualização do acompanhamento: ${escaparSlack(c.razao || c.nome)}*`,
+    `• *Tipo:* ${escaparSlack(c.tipo || '—')}`,
+    `• *Status:* ${escaparSlack(c.status ? c.status.charAt(0).toUpperCase() + c.status.slice(1) : '—')}`,
+    `• *Último contato:* ${dataCurta(ultimoContatoDoCaso(c)) || 'sem registro'}`,
+    `• *Próximo retorno:* ${dataCurta(c.painel?.proximoRetorno) || 'não combinado'}`,
+    `• *Gerente de contas:* ${escaparSlack(c.gerente || '—')}`,
+  ];
+  const com = String(comentario || '').trim();
+  if (com) linhas.push('', escaparSlack(com));
+  linhas.push('', `<${c.url}|Abrir o card no ClickUp>${autor ? ` · enviado por ${escaparSlack(autor)} pelo CS Hub` : ''}`);
+  return linhas.join('\n');
+}
+
+async function enviarSlack(req, res, sessao) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const r = await carregarComPermissao(res, sessao, String(corpo.id || ''));
+  if (!r) return undefined;
+  const { caso, m } = r;
+  const canal = canalSlackDe(corpo.canal || caso.painel?.canalSlack);
+  if (!canal) return erro(res, 400, 'canal', 'Informe o canal do Slack do projeto (cole o link do canal ou o nome, como #projeto-cliente).');
+  const comentario = texto(corpo.comentario, 3000);
+  if (!comentario) return erro(res, 400, 'comentario', 'Escreva o comentário da atualização.');
+  const autor = assinatura(sessao);
+  let enviado;
+  try {
+    enviado = await postarSlackNoCanal({
+      canal: canal.id || `#${canal.nome}`,
+      texto: textoAtualizacaoSlack(caso, comentario, autor),
+      nomeAutor: autor,
+      origem: 'CS Hub',
+    });
+  } catch (e) {
+    if (e instanceof ErroConfigSlack) return erro(res, 503, 'slack_config', 'O envio ao Slack não está configurado no servidor.');
+    if (e instanceof ErroSlack) {
+      const msg = {
+        not_in_channel: 'O bot do CS Hub não está nesse canal. No Slack, digite no canal: /invite @solicitacoes-londrisoft e tente de novo.',
+        channel_not_found: 'Canal não encontrado. Cole o link do canal (botão direito no canal > Copiar link) ou confira o nome. Em canal privado, convide antes o bot: /invite @solicitacoes-londrisoft.',
+        is_archived: 'Esse canal está arquivado.',
+      }[e.codigo] || `O Slack recusou o envio (${e.codigo}).`;
+      return erro(res, 409, 'slack', msg);
+    }
+    throw e;
+  }
+  // Guarda o canal (já com o id) para o próximo envio sair direto.
+  const novoCanal = { id: enviado.canal, ...(canal.nome ? { nome: canal.nome } : caso.painel?.canalSlack?.nome ? { nome: caso.painel.canalSlack.nome } : {}) };
+  if (m.ids.painel && JSON.stringify(caso.painel?.canalSlack || null) !== JSON.stringify(novoCanal)) {
+    await gravarCampo(caso.id, m.ids.painel, JSON.stringify({ ...(caso.painel || {}), canalSlack: novoCanal })).catch(() => {});
+  }
+  await criarComentario(caso.id, `${autor} (painel) enviou atualização no Slack${canal.nome ? ` (#${canal.nome})` : ''}: ${comentario}${enviado.link ? `\n${enviado.link}` : ''}`).catch(() => {});
+  return res.status(200).json({ ok: true, link: enviado.link, canal: novoCanal });
+}
+
 export const _interno = { mapCaso, avaliarAcompanhamento, limparPainel, contatosComTelefone, contatoDoCaso, meta: () => meta(), ultimoMovimento };

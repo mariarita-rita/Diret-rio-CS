@@ -224,6 +224,29 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
 .ev p{margin:0 0 4px;color:#475467;font-size:11.5px;line-height:1.45;white-space:pre-wrap}
 .ev time{color:var(--muted-2);font-size:10px}
 .fonte{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:4px;background:#F3E8FF;color:#6B21A8;font-size:9.5px;font-weight:700;vertical-align:1px}
+.fonte.slack{background:#ECFDF3;color:#067647}
+.an-resumo{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.an-resumo .metric strong{display:block;font-size:20px;color:var(--strong)}
+.an-resumo .metric span{font-size:11px;color:var(--muted)}
+.an-resumo .metric.alerta strong{color:#B42318}
+.tab td.an-nome a{color:var(--strong);font-weight:600;text-decoration:none}
+.tab td.an-nome a:hover{text-decoration:underline}
+.tab td.an-nome small{display:block;color:var(--muted);font-weight:400;margin-top:2px}
+.dias-an{font-weight:700;font-variant-numeric:tabular-nums}
+.dias-an.alto{color:#B42318}.dias-an.medio{color:#B54708}
+.tab tr.an-fechada td{color:var(--muted)}
+@media(max-width:800px){.an-resumo{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.bloco.os{border-color:#E9D5FF;background:#FAF5FF}
+.bloco.os>h3{color:#6B21A8}
+.bloco.os select{height:28px;border:1px solid #E9D5FF;border-radius:6px;font-size:11px;background:#fff}
+.os-datas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.os-datas div{background:#fff;border:1px solid #F3E8FF;border-radius:7px;padding:7px 9px}
+.os-datas small{display:block;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+.os-datas b{font-size:12px;color:var(--strong)}
+.os-sec{margin-top:10px}
+.os-sec>b{display:block;font-size:11px;color:#6B21A8;text-transform:uppercase;letter-spacing:.03em;margin-bottom:3px}
+.slack-previa{font-size:12px;line-height:1.55}
+.bdg.os{color:#6B21A8;background:#F3E8FF}
 .filtros-hist{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
 
 /* Conversa (uTalk) */
@@ -409,7 +432,178 @@ const ICONE_MIC='<svg class="i" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3
 const FINAL='finalizado';
 const DIAS_ENCERRADOS=90;
 const PALETA_GERENTE=[['#0E7490','#CFFAFE'],['#BE185D','#FCE7F3'],['#6D28D9','#EDE9FE'],['#B45309','#FEF3C7'],['#15803D','#DCFCE7'],['#1D4ED8','#DBEAFE']];
-const ABAS=[['acompanhamento','Acompanhamento'],['conversa','Conversa no WhatsApp'],['situacao','Situação do cliente'],['finalizar','Finalizar']];
+const ABAS=[['acompanhamento','Acompanhamento'],['conversa','Conversa no WhatsApp'],['situacao','Situação do cliente'],['analises','Histórico de análises'],['finalizar','Finalizar']];
+const ACAO_ANALISES='analises-acompanhamento';
+// ── aba Histórico de análises (lista Análises - ISSUE, buscadas pelo ID Núcleo) ──
+let analisesDados=null,analisesErro='',analisesFiltro='abertas',analisesDoId=null;
+async function carregarAnalises(){
+  if(!atual)return;const id=atual.caso.id;analisesDados=null;analisesErro='';analisesDoId=id;renderAnalises();
+  try{const d=await api('/api/clickup?action='+ACAO_ANALISES+'&id='+encodeURIComponent(id));if(!atual||atual.caso.id!==id)return;analisesDados=d;}
+  catch(e){if(e.message==='sessao')return;analisesErro=e.message;}
+  renderAnalises();
+}
+function diasAnalise(a){
+  if(a.dias==null)return '—';
+  if(a.encerrada)return `<span class="dias-an">${plural(a.dias,'dia','dias')}</span><small class="leve" style="display:block">${a.cancelada?'até cancelar':'até finalizar'}</small>`;
+  const cl=a.dias>30?'alto':a.dias>7?'medio':'';
+  return `<span class="dias-an ${cl}">${plural(a.dias,'dia','dias')}</span><small class="leve" style="display:block">aberta${a.paradaHa?` · sem mudança há ${plural(a.paradaHa,'dia','dias')}`:''}</small>`;
+}
+function renderAnalises(){
+  const el=document.getElementById('p-analises');if(!el)return;
+  if(analisesErro){el.innerHTML=`<div class="aviso vermelho">${esc(analisesErro)} <button class="lnk" type="button" onclick="carregarAnalises()">Tentar de novo</button></div>`;return;}
+  if(!analisesDados){el.innerHTML='<div class="msg">Buscando as análises do cliente na lista de Análises do ClickUp…</div>';return;}
+  const todas=analisesDados.analises||[];
+  const abertas=todas.filter(a=>!a.encerrada),finalizadas=todas.filter(a=>a.encerrada&&!a.cancelada);
+  const media=finalizadas.length?Math.round(finalizadas.reduce((s,a)=>s+(a.dias||0),0)/finalizadas.length):null;
+  const maisAntiga=abertas.reduce((m,a)=>Math.max(m,a.dias||0),0);
+  const lista=(analisesFiltro==='abertas'?abertas:todas).slice().sort((a,b)=>(a.encerrada-b.encerrada)||(a.encerrada?(b.criadaEm||0)-(a.criadaEm||0):(b.dias||0)-(a.dias||0)));
+  const m=(v,t,al)=>`<div class="metric ${al?'alerta':''}"><strong>${v}</strong><span>${t}</span></div>`;
+  const aviso=analisesDados.aviso?`<div class="aviso amarelo">${esc(analisesDados.aviso)}</div>`:!analisesDados.porIdNucleo?'<div class="aviso amarelo" style="margin-bottom:12px">Este card não tem ID Núcleo: a busca foi feita só pelo CNPJ, e análises antigas sem CNPJ podem não aparecer.</div>':'';
+  el.innerHTML=`${aviso}<div class="an-resumo">${m(abertas.length,abertas.length===1?'análise aberta':'análises abertas',abertas.length>0)}${m(abertas.length?plural(maisAntiga,'dia','dias'):'—','a aberta mais antiga',maisAntiga>30)}${m(finalizadas.length,finalizadas.length===1?'finalizada':'finalizadas')}${m(media==null?'—':plural(media,'dia','dias'),'tempo médio até finalizar')}</div>
+    <div class="bloco"><h3>Análises do cliente <span class="dica">lista Análises do ClickUp, por ID Núcleo</span></h3>
+      <div class="filtros-hist">${[['abertas',`Abertas (${abertas.length})`],['todas',`Todas (${todas.length})`]].map(([k,n])=>`<button class="chip ${k===analisesFiltro?'on':''}" type="button" onclick="analisesFiltro='${k}';renderAnalises()">${n}</button>`).join('')}
+        <button class="lnk" type="button" style="margin-left:auto" onclick="carregarAnalises()">Atualizar</button></div>
+      ${lista.length?`<table class="tab"><thead><tr><th>Análise</th><th>Status</th><th>Produto</th><th>Aberta em</th><th>Dias</th><th>Jira</th></tr></thead><tbody>
+        ${lista.map(a=>`<tr class="${a.encerrada?'an-fechada':''}">
+          <td class="an-nome"><a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.nome)}</a><small>${[a.tipo,a.urgencia?'urgência '+a.urgencia.toLowerCase():'',a.solicitante?'por '+a.solicitante:''].filter(Boolean).map(esc).join(' · ')}</small></td>
+          <td><span class="bdg" style="color:#fff;background:${esc(a.cor||'#98A2B3')}">${esc(cap(a.status))}</span></td>
+          <td>${esc(a.produto||'—')}</td>
+          <td>${dataBr(a.criadaEm)}${a.fechadaEm?`<small class="leve" style="display:block">até ${dataBr(a.fechadaEm)}</small>`:''}</td>
+          <td>${diasAnalise(a)}</td>
+          <td>${a.jira?(a.jiraUrl?`<a href="${esc(a.jiraUrl)}" target="_blank" rel="noopener">${esc(a.jira)}</a>`:esc(a.jira)):'—'}${a.jiraStatus?`<small class="leve" style="display:block">${esc(a.jiraStatus)}</small>`:''}</td>
+        </tr>`).join('')}</tbody></table>`
+      :`<div class="msg">${analisesFiltro==='abertas'&&todas.length?'Nenhuma análise aberta. Veja em "Todas" as encerradas.':'Nenhuma análise encontrada para este cliente.'}</div>`}
+    </div>`;
+}
+
+// ── Londrisoft OS: interações e análise que a rotina diária publica no card ──
+// Interações: comentário "[Londrisoft OS] ..." com uma linha por interação:
+// "- AAAA-MM-DD HH:MM | Canal | Time: Nome | Resumo" (Time:, Cliente: ou Suporte:), hora de Brasília.
+// Análise: comentário "[Análise IA · Londrisoft OS]" com as seções de SECOES_OS.
+const RE_OS=/^\s*\[Londrisoft OS\]/i, RE_IA=/^\s*\[Análise IA/i;
+const SECOES_OS=['Resumo do cliente','Situação financeira','Pendências em aberto','Pontos de atenção','Grupo econômico','Sugestão de próximo passo'];
+const SECOES_OS_DESTAQUE=['Resumo do cliente','Pendências em aberto','Pontos de atenção','Sugestão de próximo passo'];
+let osSel=0,slackAberto=false,slackEnviado=null;
+function eventosDoOS(com){
+  const ev=[];
+  for(const linha of String(com.texto).split('\n')){
+    const m=linha.match(/^\s*[-•]\s*(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*(.+)$/);
+    if(!m)continue;
+    const data=Date.parse(`${m[1]}T${m[2]||'12:00'}:00-03:00`);
+    ev.push({titulo:`${m[3]} · ${m[4]}`,texto:m[5].trim(),data:isNaN(data)?com.data:data,os:true,tipo:/^(cliente|suporte)/i.test(m[4])?'cliente':'time',semHora:!m[2]});
+  }
+  if(!ev.length)ev.push({titulo:'Londrisoft OS',texto:String(com.texto).replace(RE_OS,'').trim(),data:com.data,os:true,tipo:'time'});
+  return ev;
+}
+function analisesOS(){return atual.comentarios.filter(x=>RE_IA.test(x.texto));}
+function secoesOS(txt){
+  const out={};let at=null;const resto=[];
+  const re=new RegExp('^[\\s\\-*•#]*\\**\\s*('+SECOES_OS.join('|')+')\\s*\\**\\s*:?\\s*\\**\\s*(.*)$','i');
+  for(const linha of String(txt).replace(/^\s*\[Análise IA[^\]]*\]\s*/i,'').split('\n')){
+    const m=linha.match(re);
+    if(m){at=SECOES_OS.find(s=>s.toLowerCase()===m[1].toLowerCase())||m[1];out[at]=m[2]?[m[2]]:[];continue;}
+    if(at)out[at].push(linha);else resto.push(linha);
+  }
+  const limpo={};for(const k in out)limpo[k]=out[k].join('\n').trim();
+  limpo._resto=resto.join('\n').trim();
+  return limpo;
+}
+/** Partes de um registro: "[Slack #canal, ...]" e "[LondriSoft OS, 17/12]" viram blocos com a fonte. */
+function blocosDoTexto(txt){
+  const blocos=[];let atualB={fonte:null,cab:'',linhas:[]};
+  for(const linha of String(txt).split('\n')){
+    const m=linha.match(/^\s*\[([^\]]{3,80})\]\s*$/);
+    if(m){blocos.push(atualB);const cab=m[1];atualB={fonte:/londrisoft\s*os/i.test(cab)?'os':/slack/i.test(cab)?'slack':'outro',cab,linhas:[]};continue;}
+    atualB.linhas.push(linha);
+  }
+  blocos.push(atualB);
+  return blocos.map(b=>({...b,texto:b.linhas.join('\n').trim()})).filter(b=>b.texto||b.cab);
+}
+function seloFonteTxt(f){return f==='os'?'<span class="fonte">Londrisoft OS</span>':f==='slack'?'<span class="fonte slack">Slack</span>':'';}
+function textoComFontes(txt){
+  const bl=blocosDoTexto(txt);
+  if(bl.length<2&&!bl.some(b=>b.fonte))return esc(txt);
+  return bl.map(b=>(b.fonte?`${seloFonteTxt(b.fonte)||'<b>'+esc(b.cab)+'</b>'} <span class="leve">${esc(b.cab.replace(/^(LondriSoft OS|Londrisoft OS|Slack)\s*,?\s*/i,''))}</span>\n`:'')+esc(b.texto)).join('\n\n');
+}
+/** Bloco "[LondriSoft OS ...]" do registro mais recente (antes de a rotina publicar a análise). */
+function osDoRegistro(){
+  for(const x of atual.comentarios){
+    if(!/\(painel\)/.test(x.texto))continue;
+    const b=blocosDoTexto(x.texto).find(b=>b.fonte==='os');
+    if(b)return {data:x.data,cab:b.cab,texto:b.texto};
+  }
+  return null;
+}
+function renderOS(){
+  const el=document.getElementById('bloco-os');if(!el)return;
+  const c=atual.caso,ias=analisesOS(),ia=ias[osSel]||null,sec=ia?secoesOS(ia.texto):null;
+  const reg=ia?null:osDoRegistro();
+  const d=(ms,h)=>ms?dataBr(ms,h):'—';
+  const dias=(ms)=>ms?` <span class="leve">(${diasDesde(ms)===0?'hoje':plural(diasDesde(ms),'dia','dias')+' atrás'})</span>`:'';
+  const datas=`<div class="os-datas">
+      <div><small>Última interação do time</small><b>${d(c.osUltimaInteracaoTime)}</b>${dias(c.osUltimaInteracaoTime)}</div>
+      <div><small>Último contato do cliente</small><b>${d(c.osUltimoContatoCliente)}</b>${dias(c.osUltimoContatoCliente)}</div>
+      <div><small>Sincronizado até</small><b>${c.osSincronizadoAte?d(c.osSincronizadoAte,true):'ainda não'}</b></div></div>`;
+  let corpo;
+  if(ia){
+    const dest=SECOES_OS_DESTAQUE.filter(s=>sec[s]).map(s=>`<div class="os-sec"><b>${esc(s)}</b><div class="ia-txt">${esc(sec[s])}</div></div>`).join('');
+    const outros=SECOES_OS.filter(s=>!SECOES_OS_DESTAQUE.includes(s)&&sec[s]);
+    corpo=(dest||`<div class="ia-txt">${esc(sec._resto||ia.texto)}</div>`)
+      +(outros.length?`<details style="margin-top:10px"><summary>${outros.map(esc).join(' e ')}</summary>${outros.map(s=>`<div class="os-sec"><b>${esc(s)}</b><div class="ia-txt">${esc(sec[s])}</div></div>`).join('')}</details>`:'');
+  }else if(reg){
+    corpo=`<div class="msg" style="margin-bottom:6px">Resumo trazido do Londrisoft OS no registro de ${dataBr(reg.data)}. A análise completa chega com a rotina diária.</div><div class="ia-txt">${esc(reg.texto)}</div>`;
+  }else{
+    corpo='<div class="msg">Ainda sem análise. A rotina diária do Londrisoft OS (dias úteis, de manhã) publica aqui as interações com o cliente e a análise.</div>';
+  }
+  el.innerHTML=`<h3>Londrisoft OS <span class="dica">${ia?'análise de '+dataBr(ia.data,true):'interações e análise do cliente'}</span>
+      ${ias.length>1?`<select class="dir" onchange="osSel=Number(this.value);renderOS()">${ias.map((x,i)=>`<option value="${i}" ${i===osSel?'selected':''}>${dataBr(x.data)}${i===0?' · mais recente':''}</option>`).join('')}</select>`:''}</h3>
+    ${datas}${corpo}`;
+}
+
+// ── atualização no canal do Slack do projeto ──
+function nomeCanal(cs){return cs?(cs.nome?'#'+cs.nome:cs.id||''):'';}
+function previaSlack(){
+  const c=atual.caso,p=c.painel||{};
+  const ult=Math.max(p.ultimoRegistro||0,c.osUltimaInteracaoTime||0);
+  return [`Atualização do acompanhamento: ${c.razao||c.nome}`,`• Tipo: ${c.tipo||'—'}`,`• Status: ${cap(c.status)}`,
+    `• Último contato: ${ult?dataBr(ult):'sem registro'}`,`• Próximo retorno: ${p.proximoRetorno?dataBr(p.proximoRetorno):'não combinado'}`,
+    `• Gerente de contas: ${c.gerente||'—'}`];
+}
+function renderSlack(){
+  const el=document.getElementById('bloco-slack');if(!el)return;
+  const c=atual.caso,cs=(c.painel||{}).canalSlack;
+  if(!slackAberto){
+    el.innerHTML=`<h3>Canal do projeto no Slack</h3>
+      <div class="leve" style="margin-bottom:10px">${cs?'Canal: <b>'+esc(nomeCanal(cs))+'</b>':'Nenhum canal informado ainda.'}</div>
+      ${slackEnviado?`<div class="aviso azul" style="margin-bottom:10px">Atualização enviada${slackEnviado.link?` · <a href="${esc(slackEnviado.link)}" target="_blank" rel="noopener">ver no Slack ${ICONE.externo}</a>`:''}</div>`:''}
+      <div class="acoes" style="margin-top:0"><button class="btn sec" type="button" onclick="slackAberto=true;slackEnviado=null;renderSlack()">Enviar atualização no canal do Slack</button></div>`;
+    return;
+  }
+  const sujoAgora=temSujo();
+  el.innerHTML=`<h3>Enviar atualização no Slack</h3>
+    <div class="campo"><label for="in-canal">Canal do projeto</label><input id="in-canal" value="${esc(nomeCanal(cs))}" placeholder="#projeto-cliente ou link do canal"></div>
+    <div class="campo" style="margin-top:10px"><label>Vai junto, preenchido pelo card</label><div class="pre slack-previa">${previaSlack().map(esc).join('\n')}</div></div>
+    <div class="campo ditavel" style="margin-top:10px"><label for="in-slack">Comentário da atualização</label><textarea id="in-slack" placeholder="O que andou, o que ficou combinado e o que falta. Digite ou dite."></textarea></div>
+    ${sujoAgora?'<div class="aviso amarelo" style="margin-top:10px">Há alterações não salvas neste card. Salve antes, para a atualização sair com o status e as datas certas.</div>':''}
+    <div class="acoes"><button class="btn prim" type="button" id="btn-slack" onclick="enviarSlack()" ${sujoAgora?'disabled':''}>Enviar no Slack</button>
+      <button class="btn sec" type="button" onclick="slackAberto=false;renderSlack()">Cancelar</button><span class="msg" id="msg-slack">Sai no canal com o seu nome. O envio fica registrado nos movimentos.</span></div>`;
+  ativarDitado(el);
+}
+async function enviarSlack(){
+  const m=document.getElementById('msg-slack'),btn=document.getElementById('btn-slack');
+  const canal=document.getElementById('in-canal').value.trim(),comentario=document.getElementById('in-slack').value.trim();
+  if(!canal){m.className='msg erro';m.textContent='Informe o canal do projeto.';return;}
+  if(!comentario){m.className='msg erro';m.textContent='Escreva o comentário da atualização.';return;}
+  btn.disabled=true;m.className='msg';m.textContent='Enviando…';
+  try{
+    const r=await apiPost('/api/clickup?action=slack-acompanhamento',{id:atual.caso.id,canal,comentario});
+    slackEnviado=r;slackAberto=false;
+    atual=await api('/api/clickup?action=obter-acompanhamento&id='+encodeURIComponent(atual.caso.id));
+    const i=casos.findIndex(x=>x.id===atual.caso.id);if(i>=0)casos[i]=atual.caso;
+    renderSlack();renderMovimentos();
+  }catch(e){if(e.message==='sessao')return;btn.disabled=false;m.className='msg erro';m.textContent=e.message;}
+}
+
 
 // ── utilidades ─────────────────────────────────────────────
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
@@ -549,6 +743,7 @@ function selosDoCaso(c){
   else if(al)b.push(`<span class="bdg yel" title="${esc(al.texto)}">Parado há ${al.dias} dias</span>`);
   const p=c.painel||{};
   if(!al&&p.proximoRetorno&&!c.encerrado)b.push(`<span class="bdg blu">Retorno ${dataBr(p.proximoRetorno)}</span>`);
+  if(!c.encerrado&&c.osUltimaInteracaoTime){const d=diasDesde(c.osUltimaInteracaoTime);b.push(`<span class="bdg os" title="Última interação do time com o cliente registrada no Londrisoft OS">OS: time ${d===0?'hoje':'há '+plural(d,'dia','dias')}</span>`);}
   if(c.encerrado&&p.resultado)b.push(`<span class="bdg ${/^objetivo/i.test(p.resultado)?'grn':/parte|outra/i.test(p.resultado)?'yel':'red'}">${esc(p.resultado)}</span>`);
   return b;
 }
@@ -616,7 +811,7 @@ function selLista(opcoes,atualV,onchange,vazio){
 function kv(rot,val,full){return `<div class="kv ${full?'full':''}"><small>${esc(rot)}</small><div>${val==null||val===''?'—':val}</div></div>`;}
 
 async function abrir(id,aba){
-  sujo={};painelSujo={};statusNovo=null;atual=null;situ=null;situErro='';conversaDados=null;conversaErro='';conversaTel='';contatoAberto=-1;histAberto=false;histFiltro='tudo';
+  sujo={};painelSujo={};statusNovo=null;atual=null;situ=null;situErro='';conversaDados=null;conversaErro='';conversaTel='';contatoAberto=-1;histAberto=false;histFiltro='tudo';analisesDados=null;analisesErro='';analisesDoId=null;analisesFiltro='abertas';osSel=0;slackAberto=false;slackEnviado=null;
   abaAtual=aba||'acompanhamento';
   document.body.classList.add('caso-aberto');
   const c=casos.find(x=>x.id===id);
@@ -648,12 +843,14 @@ async function carregarSituacao(forcar){
 function renderCaso(){
   renderCabecalho();
   document.getElementById('caso-corpo').innerHTML=ABAS.map(([k])=>`<section class="painel ${k===abaAtual?'ativo':''}" id="p-${k}" role="tabpanel"></section>`).join('');
-  renderAcompanhamento();renderConversa();renderSituacao();renderFinalizar();
+  renderAcompanhamento();renderConversa();renderSituacao();renderAnalises();renderFinalizar();
+  if(abaAtual==='analises'&&analisesDoId!==atual.caso.id)carregarAnalises();
   mostrarSujo();
 }
 function irAba(k){
   abaAtual=k;
   if(k==='conversa'&&!conversaDados&&!conversaErro)carregarConversa();
+  if(k==='analises'&&atual&&analisesDoId!==atual.caso.id)carregarAnalises();
   document.querySelectorAll('.aba').forEach(a=>a.setAttribute('aria-selected',String(a.dataset.aba===k)));
   document.querySelectorAll('.painel').forEach(p=>p.classList.toggle('ativo',p.id==='p-'+k));
   document.getElementById('caso-corpo').scrollTop=0;
@@ -699,6 +896,7 @@ function renderAcompanhamento(){
   const c=atual.caso,el=document.getElementById('p-acompanhamento'),p=painelAtual();
   const statusSel=statusNovo||c.status;
   el.innerHTML=`<div class="grade"><div>
+    <div class="bloco os" id="bloco-os"></div>
     <div class="bloco"><h3>Objetivo <span class="dica">o que este acompanhamento precisa resolver</span></h3>
       <div class="campo ditavel"><textarea id="in-objetivo" placeholder="Ex.: entender por que o cliente parou de emitir NF-e pelo sistema e reativar o uso." oninput="marcarPainel({objetivo:this.value})">${esc(p.objetivo||'')}</textarea></div></div>
     <div class="bloco"><h3>Registrar contato</h3>
@@ -724,16 +922,23 @@ function renderAcompanhamento(){
       </div>
       ${atual.descricao?`<details style="margin-top:10px"><summary>Ver descrição completa do card</summary><div class="desc pre" style="margin-top:8px;white-space:normal">${md(atual.descricao)}</div></details>`:''}
     </div>
+    <div class="bloco" id="bloco-slack"></div>
     <div class="bloco" id="bloco-hist"></div>
   </div></div>`;
-  ativarDitado(el);renderMovimentos();
+  ativarDitado(el);renderOS();renderSlack();renderMovimentos();
 }
 function eventosDoCaso(){
   const c=atual.caso,ev=[];
   for(const x of atual.comentarios){
+    if(RE_IA.test(x.texto)){ev.push({titulo:'Nova análise',texto:'',data:x.data,tipo:'sistema',os:true});continue;}
+    if(RE_OS.test(x.texto)){for(const e of eventosDoOS(x))ev.push(e);continue;}
     const painel=/\(painel\)/.test(x.texto);
     const moveu=/\(painel\) moveu/.test(x.texto);
-    ev.push({titulo:painel?(x.texto.split(' (painel)')[0]||'Painel'):(x.autor||'Comentário'),texto:painel?x.texto.replace(/^.*?\(painel\):?\s*/,''):x.texto,data:x.data,tipo:moveu?'sistema':(/^\s*[^\n]*\(painel\):\s*\[Contato/.test(x.texto)?'time':'painel')});
+    const texto=painel?x.texto.replace(/^.*?\(painel\):?\s*/,''):x.texto;
+    const fontes=blocosDoTexto(texto).map(b=>b.fonte).filter(f=>f==='os'||f==='slack');
+    ev.push({titulo:painel?(x.texto.split(' (painel)')[0]||'Painel'):(x.autor||'Comentário'),texto,data:x.data,html:true,
+      os:fontes.includes('os'),slack:/enviou atualização no Slack/.test(x.texto),
+      tipo:moveu?'sistema':(/^\s*[^\n]*\(painel\):\s*\[Contato/.test(x.texto)?'time':'painel')});
   }
   ev.sort((a,b)=>(b.data||0)-(a.data||0));
   ev.push({titulo:'Acompanhamento aberto',texto:painelAtual().origem?'Origem: '+painelAtual().origem:'',data:c.criadoEm,tipo:'sistema'});
@@ -742,12 +947,12 @@ function eventosDoCaso(){
 function renderMovimentos(){
   const el=document.getElementById('bloco-hist');if(!el)return;
   const todos=eventosDoCaso();
-  const filtrados=histFiltro==='tudo'?todos:todos.filter(e=>e.tipo===histFiltro);
+  const filtrados=histFiltro==='tudo'?todos:histFiltro==='os'?todos.filter(e=>e.os):todos.filter(e=>e.tipo===histFiltro);
   const mostrar=histAberto?filtrados:todos.slice(0,4);
-  const F=[['tudo','Tudo'],['time','Contatos'],['painel','Painel'],['sistema','Sistema']];
+  const F=[['tudo','Tudo'],['time','Contatos'],['os','Londrisoft OS'],['painel','Painel'],['sistema','Sistema']];
   el.innerHTML=`<h3>Movimentos <span class="dica">${histAberto?plural(filtrados.length,'movimento','movimentos'):`${mostrar.length} de ${todos.length}`}</span></h3>
     ${histAberto?`<div class="filtros-hist">${F.map(([k,n])=>`<button class="chip ${k===histFiltro?'on':''}" type="button" onclick="histFiltro='${k}';renderMovimentos()">${n}</button>`).join('')}</div>`:''}
-    <ol class="timeline">${mostrar.map(e=>`<li class="ev ${e.tipo}"><span class="dot"></span><div><strong>${esc(e.titulo)}</strong>${e.texto?`<p>${esc(e.texto)}</p>`:''}<time>${dataBr(e.data,true)}</time></div></li>`).join('')||'<li class="msg">Nenhum movimento neste filtro.</li>'}</ol>
+    <ol class="timeline">${mostrar.map(e=>`<li class="ev ${e.tipo}"><span class="dot"></span><div><strong>${esc(e.titulo)}${e.os&&!e.html?'<span class="fonte">Londrisoft OS</span>':''}${e.slack?'<span class="fonte slack">Slack</span>':''}</strong>${e.texto?`<p>${e.html?textoComFontes(e.texto):esc(e.texto)}</p>`:''}<time>${dataBr(e.data,!e.semHora)}</time></div></li>`).join('')||'<li class="msg">Nenhum movimento neste filtro.</li>'}</ol>
     ${todos.length>4?`<div class="acoes"><button class="btn sec peq" type="button" onclick="histAberto=!histAberto;histFiltro='tudo';renderMovimentos()">${histAberto?'Mostrar só os últimos':`Ver histórico completo (${todos.length})`}</button></div>`:''}`;
 }
 async function registrarContato(){

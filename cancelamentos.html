@@ -224,6 +224,18 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
 .ev p{margin:0 0 4px;color:#475467;font-size:11.5px;line-height:1.45;white-space:pre-wrap}
 .ev time{color:var(--muted-2);font-size:10px}
 .fonte{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:4px;background:#F3E8FF;color:#6B21A8;font-size:9.5px;font-weight:700;vertical-align:1px}
+.fonte.slack{background:#ECFDF3;color:#067647}
+.an-resumo{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.an-resumo .metric strong{display:block;font-size:20px;color:var(--strong)}
+.an-resumo .metric span{font-size:11px;color:var(--muted)}
+.an-resumo .metric.alerta strong{color:#B42318}
+.tab td.an-nome a{color:var(--strong);font-weight:600;text-decoration:none}
+.tab td.an-nome a:hover{text-decoration:underline}
+.tab td.an-nome small{display:block;color:var(--muted);font-weight:400;margin-top:2px}
+.dias-an{font-weight:700;font-variant-numeric:tabular-nums}
+.dias-an.alto{color:#B42318}.dias-an.medio{color:#B54708}
+.tab tr.an-fechada td{color:var(--muted)}
+@media(max-width:800px){.an-resumo{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .filtros-hist{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
 
 /* Conversa (uTalk) */
@@ -625,7 +637,50 @@ function eventosDoOS(com){
 // não foi salvo (sujo = campos do card, painelSujo = parte do JSON do painel),
 // a situação do LondriConnect (situ) e a aba aberta.
 let situEdit=null, contatoAberto=-1, conversaDados=null, conversaErro='', conversaTel='', painelSujo={}, situ=null, situErro='', abaAtual='acompanhamento', desfechoSel=null, histAberto=false, histFiltro='tudo', iaSel=0, canalContato='Ligação';
-const ABAS=[['acompanhamento','Acompanhamento'],['conversa','Conversa no WhatsApp'],['situacao','Situação do cliente'],['desfecho','Desfecho']];
+const ABAS=[['acompanhamento','Acompanhamento'],['conversa','Conversa no WhatsApp'],['situacao','Situação do cliente'],['analises','Histórico de análises'],['desfecho','Desfecho']];
+const ACAO_ANALISES='analises-cancelamento';
+// ── aba Histórico de análises (lista Análises - ISSUE, buscadas pelo ID Núcleo) ──
+let analisesDados=null,analisesErro='',analisesFiltro='abertas',analisesDoId=null;
+async function carregarAnalises(){
+  if(!atual)return;const id=atual.caso.id;analisesDados=null;analisesErro='';analisesDoId=id;renderAnalises();
+  try{const d=await api('/api/clickup?action='+ACAO_ANALISES+'&id='+encodeURIComponent(id));if(!atual||atual.caso.id!==id)return;analisesDados=d;}
+  catch(e){if(e.message==='sessao')return;analisesErro=e.message;}
+  renderAnalises();
+}
+function diasAnalise(a){
+  if(a.dias==null)return '—';
+  if(a.encerrada)return `<span class="dias-an">${plural(a.dias,'dia','dias')}</span><small class="leve" style="display:block">${a.cancelada?'até cancelar':'até finalizar'}</small>`;
+  const cl=a.dias>30?'alto':a.dias>7?'medio':'';
+  return `<span class="dias-an ${cl}">${plural(a.dias,'dia','dias')}</span><small class="leve" style="display:block">aberta${a.paradaHa?` · sem mudança há ${plural(a.paradaHa,'dia','dias')}`:''}</small>`;
+}
+function renderAnalises(){
+  const el=document.getElementById('p-analises');if(!el)return;
+  if(analisesErro){el.innerHTML=`<div class="aviso vermelho">${esc(analisesErro)} <button class="lnk" type="button" onclick="carregarAnalises()">Tentar de novo</button></div>`;return;}
+  if(!analisesDados){el.innerHTML='<div class="msg">Buscando as análises do cliente na lista de Análises do ClickUp…</div>';return;}
+  const todas=analisesDados.analises||[];
+  const abertas=todas.filter(a=>!a.encerrada),finalizadas=todas.filter(a=>a.encerrada&&!a.cancelada);
+  const media=finalizadas.length?Math.round(finalizadas.reduce((s,a)=>s+(a.dias||0),0)/finalizadas.length):null;
+  const maisAntiga=abertas.reduce((m,a)=>Math.max(m,a.dias||0),0);
+  const lista=(analisesFiltro==='abertas'?abertas:todas).slice().sort((a,b)=>(a.encerrada-b.encerrada)||(a.encerrada?(b.criadaEm||0)-(a.criadaEm||0):(b.dias||0)-(a.dias||0)));
+  const m=(v,t,al)=>`<div class="metric ${al?'alerta':''}"><strong>${v}</strong><span>${t}</span></div>`;
+  const aviso=analisesDados.aviso?`<div class="aviso amarelo">${esc(analisesDados.aviso)}</div>`:!analisesDados.porIdNucleo?'<div class="aviso amarelo" style="margin-bottom:12px">Este card não tem ID Núcleo: a busca foi feita só pelo CNPJ, e análises antigas sem CNPJ podem não aparecer.</div>':'';
+  el.innerHTML=`${aviso}<div class="an-resumo">${m(abertas.length,abertas.length===1?'análise aberta':'análises abertas',abertas.length>0)}${m(abertas.length?plural(maisAntiga,'dia','dias'):'—','a aberta mais antiga',maisAntiga>30)}${m(finalizadas.length,finalizadas.length===1?'finalizada':'finalizadas')}${m(media==null?'—':plural(media,'dia','dias'),'tempo médio até finalizar')}</div>
+    <div class="bloco"><h3>Análises do cliente <span class="dica">lista Análises do ClickUp, por ID Núcleo</span></h3>
+      <div class="filtros-hist">${[['abertas',`Abertas (${abertas.length})`],['todas',`Todas (${todas.length})`]].map(([k,n])=>`<button class="chip ${k===analisesFiltro?'on':''}" type="button" onclick="analisesFiltro='${k}';renderAnalises()">${n}</button>`).join('')}
+        <button class="lnk" type="button" style="margin-left:auto" onclick="carregarAnalises()">Atualizar</button></div>
+      ${lista.length?`<table class="tab"><thead><tr><th>Análise</th><th>Status</th><th>Produto</th><th>Aberta em</th><th>Dias</th><th>Jira</th></tr></thead><tbody>
+        ${lista.map(a=>`<tr class="${a.encerrada?'an-fechada':''}">
+          <td class="an-nome"><a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.nome)}</a><small>${[a.tipo,a.urgencia?'urgência '+a.urgencia.toLowerCase():'',a.solicitante?'por '+a.solicitante:''].filter(Boolean).map(esc).join(' · ')}</small></td>
+          <td><span class="bdg" style="color:#fff;background:${esc(a.cor||'#98A2B3')}">${esc(cap(a.status))}</span></td>
+          <td>${esc(a.produto||'—')}</td>
+          <td>${dataBr(a.criadaEm)}${a.fechadaEm?`<small class="leve" style="display:block">até ${dataBr(a.fechadaEm)}</small>`:''}</td>
+          <td>${diasAnalise(a)}</td>
+          <td>${a.jira?(a.jiraUrl?`<a href="${esc(a.jiraUrl)}" target="_blank" rel="noopener">${esc(a.jira)}</a>`:esc(a.jira)):'—'}${a.jiraStatus?`<small class="leve" style="display:block">${esc(a.jiraStatus)}</small>`:''}</td>
+        </tr>`).join('')}</tbody></table>`
+      :`<div class="msg">${analisesFiltro==='abertas'&&todas.length?'Nenhuma análise aberta. Veja em "Todas" as encerradas.':'Nenhuma análise encontrada para este cliente.'}</div>`}
+    </div>`;
+}
+
 const ETAPAS_ABERTAS=['cliente em risco','pedido de cancelamento','em contato','em acompanhamento','em negociação'];
 const PALETA_GERENTE=[['#0E7490','#CFFAFE'],['#BE185D','#FCE7F3'],['#6D28D9','#EDE9FE'],['#B45309','#FEF3C7'],['#15803D','#DCFCE7'],['#1D4ED8','#DBEAFE']];
 const ICONE_MIC='<svg class="i" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>';
@@ -666,7 +721,7 @@ function valorEmRiscoCard(c){
 }
 
 async function abrir(id,aba){
-  sujo={};painelSujo={};statusNovo=null;atual=null;situ=null;situErro='';conversaDados=null;conversaErro='';conversaTel='';contatoAberto=-1;situEdit=null;histAberto=false;histFiltro='tudo';iaSel=0;desfechoSel=null;
+  sujo={};painelSujo={};statusNovo=null;atual=null;situ=null;situErro='';conversaDados=null;conversaErro='';conversaTel='';contatoAberto=-1;situEdit=null;histAberto=false;histFiltro='tudo';iaSel=0;desfechoSel=null;analisesDados=null;analisesErro='';analisesDoId=null;analisesFiltro='abertas';
   abaAtual=aba||'acompanhamento';
   document.body.classList.add('caso-aberto');
   const c=casos.find(x=>x.id===id);
@@ -748,12 +803,14 @@ function renderCaso(){
   renderCabecalho();
   const corpo=document.getElementById('caso-corpo');
   corpo.innerHTML=ABAS.map(([k])=>`<section class="painel ${k===abaAtual?'ativo':''}" id="p-${k}" role="tabpanel"></section>`).join('');
-  renderAcompanhamento();renderConversa();renderSituacao();renderDesfecho();
+  renderAcompanhamento();renderConversa();renderSituacao();renderAnalises();renderDesfecho();
+  if(abaAtual==='analises'&&analisesDoId!==atual.caso.id)carregarAnalises();
   mostrarSujo();
 }
 function irAba(k){
   abaAtual=k;
   if(k==='conversa'&&!conversaDados&&!conversaErro)carregarConversa();
+  if(k==='analises'&&atual&&analisesDoId!==atual.caso.id)carregarAnalises();
   document.querySelectorAll('.aba').forEach(a=>a.setAttribute('aria-selected',String(a.dataset.aba===k)));
   document.querySelectorAll('.painel').forEach(p=>p.classList.toggle('ativo',p.id==='p-'+k));
   document.getElementById('caso-corpo').scrollTop=0;

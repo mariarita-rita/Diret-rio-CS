@@ -2124,6 +2124,82 @@ export async function obterTaskComMarkdown(taskId) {
   }
 }
 
+/** Campos da lista de Análises usados no histórico do cliente. */
+const CF_ANALISE = {
+  ID_NUCLEO: '6126a50b-7afb-40fd-8654-26a687f34258',
+  CNPJ: '1e819aec-0121-44c2-8a92-302c2f0e4450',
+  JIRA_KEY: 'a6bb8abe-f823-4233-94d4-bfa8419f32cd',
+  JIRA_URL: 'ab6f4475-b006-487b-be16-c910115b997a',
+  JIRA_STATUS: '382f2d5a-7148-4760-8944-56f65d8676e7',
+  PRODUTO: 'eeb99eea-c75e-49f3-b735-1877b6b2c79f',
+  TIPO: '033ba41b-87d4-4a72-b315-8e3c07be9d3e',
+  URGENCIA: '4504a7ba-1e18-4973-b95f-1c230be0eafe',
+  ORIGEM: '3b57994d-bc18-477c-96d6-60c610c10ba8',
+  SOLICITANTE: '329ce990-7626-4ca2-946e-9966ae696784',
+};
+
+async function analisesPorCampo(fieldId, valor) {
+  const filtro = encodeURIComponent(JSON.stringify([{ field_id: fieldId, operator: '=', value: valor }]));
+  const todas = [];
+  for (let page = 0; page < 5; page++) {
+    const r = await cu(`/list/${LISTA_ANALISES_ISSUE}/task?include_closed=true&subtasks=true&page=${page}&custom_fields=${filtro}`);
+    const tasks = Array.isArray(r.tasks) ? r.tasks : [];
+    todas.push(...tasks);
+    if (r.last_page !== false || tasks.length < 100) break;
+  }
+  return todas;
+}
+
+/**
+ * Histórico de análises (N2) do cliente, de todos os status. Busca pelo ID
+ * Núcleo, que é o identificador padrão; o CNPJ/CPF cobre análise antiga sem ID.
+ * Dias: aberta = desde a criação até hoje; encerrada = da criação ao fechamento.
+ */
+export async function analisesDoCliente({ idNucleo, cnpj }, agora = Date.now()) {
+  const n = Number(idNucleo);
+  const doc = String(cnpj || '').replace(/\D/g, '');
+  const buscas = [];
+  if (Number.isFinite(n) && n > 0) buscas.push(analisesPorCampo(CF_ANALISE.ID_NUCLEO, n));
+  if (doc.length === 11 || doc.length === 14) {
+    // O CNPJ/CPF da lista às vezes está com pontuação: busca as duas formas.
+    const fmt = doc.length === 14
+      ? doc.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
+      : doc.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
+    buscas.push(analisesPorCampo(CF_ANALISE.CNPJ, doc), analisesPorCampo(CF_ANALISE.CNPJ, fmt));
+  }
+  const unicas = new Map();
+  for (const t of (await Promise.all(buscas)).flat()) unicas.set(t.id, t);
+  const DIA = 86400000;
+  return [...unicas.values()].map((t) => {
+    const tipoStatus = t.status?.type || '';
+    const encerrada = tipoStatus === 'closed' || tipoStatus === 'done';
+    const criada = Number(t.date_created) || null;
+    const fechada = encerrada ? Number(t.date_closed) || Number(t.date_done) || Number(t.date_updated) || null : null;
+    const solicitante = cfVal(t, CF_ANALISE.SOLICITANTE);
+    return {
+      id: t.id,
+      url: t.url || `https://app.clickup.com/t/${t.id}`,
+      nome: t.name,
+      status: String(t.status?.status || '').toLowerCase(),
+      cor: t.status?.color || null,
+      encerrada,
+      cancelada: tipoStatus === 'done',
+      criadaEm: criada,
+      fechadaEm: fechada,
+      dias: criada ? Math.max(0, Math.floor(((fechada || agora) - criada) / DIA)) : null,
+      paradaHa: !encerrada && Number(t.date_updated) ? Math.max(0, Math.floor((agora - Number(t.date_updated)) / DIA)) : null,
+      jira: cfVal(t, CF_ANALISE.JIRA_KEY) || null,
+      jiraUrl: cfVal(t, CF_ANALISE.JIRA_URL) || null,
+      jiraStatus: cfVal(t, CF_ANALISE.JIRA_STATUS) || null,
+      produto: cfVal(t, CF_ANALISE.PRODUTO) || null,
+      tipo: cfVal(t, CF_ANALISE.TIPO) || null,
+      urgencia: cfVal(t, CF_ANALISE.URGENCIA) || null,
+      origem: cfVal(t, CF_ANALISE.ORIGEM) || null,
+      solicitante: Array.isArray(solicitante) ? solicitante.map((u) => (u && typeof u === 'object' ? u.username || u.email || '' : u)).filter(Boolean).join(', ') || null : null,
+    };
+  }).sort((a, b) => (a.encerrada - b.encerrada) || (b.criadaEm || 0) - (a.criadaEm || 0));
+}
+
 export async function criarTaskAnaliseIssue(payload) {
   return cu(`/list/${LISTA_ANALISES_ISSUE}/task`, {
     method: 'POST',

@@ -98,3 +98,29 @@ export async function postarSlack({ destino, texto, nomeAutor }) {
   }
   return { canal, ts: j.ts, link };
 }
+
+/**
+ * Posta num canal informado pelo painel (id C…/G… ou "#nome"). O bot precisa
+ * estar no canal. Devolve o id real do canal, para guardar.
+ * @returns {Promise<{ canal: string, ts: string, link: string|null }>}
+ */
+export async function postarSlackNoCanal({ canal, texto, nomeAutor, origem = 'CS Hub' }) {
+  const j = await slack('chat.postMessage', {
+    corpo: {
+      channel: canal,
+      text: texto,
+      username: nomeAutor ? `${nomeAutor} (via ${origem})` : undefined,
+      unfurl_links: false,
+      unfurl_media: false,
+    },
+  });
+  const id = j.channel || canal;
+  let link = null;
+  try {
+    const p = await slack('chat.getPermalink', { query: { channel: id, message_ts: j.ts } });
+    link = p.permalink || null;
+  } catch {
+    // Sem permalink a mensagem já foi; só não mostra o link.
+  }
+  return { canal: id, ts: j.ts, link };
+}

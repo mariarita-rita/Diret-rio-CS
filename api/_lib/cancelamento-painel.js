@@ -42,6 +42,7 @@ import {
   listarComentarios,
   metaListaCancelamentos,
   obterTaskComMarkdown,
+  analisesDoCliente,
 } from './clickup.js';
 import {
   planoPermiteBackup, opcaoGerente, usuarioGerente, camposCobranca, valorDosServicos, itensDoBoleto, partesBrasilia,
@@ -55,7 +56,7 @@ export const ACOES_PAINEL_CANCELAMENTO = new Set([
   'previa-backup-cancelamento', 'solicitar-backup-cancelamento',
   'gerar-confirmacao-cancelamento', 'pedir-atualizacao-os',
   'situacao-cancelamento', 'atualizar-cobranca-cancelamento',
-  'conversa-cancelamento', 'whatsapp-cancelamento',
+  'conversa-cancelamento', 'whatsapp-cancelamento', 'analises-cancelamento',
 ]);
 const NIVEIS_PAINEL = new Set(['gestao', 'csm']);
 
@@ -1076,7 +1077,19 @@ export async function tratarPainelCancelamento(req, res, sessao, acao) {
   if (post && acao === 'atualizar-cobranca-cancelamento') return atualizarCobranca(req, res, sessao);
   if (get && acao === 'conversa-cancelamento') return conversa(req, res, sessao);
   if (post && acao === 'whatsapp-cancelamento') return whatsapp(req, res, sessao);
+  if (get && acao === 'analises-cancelamento') return analises(req, res, sessao);
   return erro(res, 405, 'metodo_nao_permitido', 'Método não permitido para esta ação.');
+}
+
+/** Análises N2 do cliente (lista Análises - ISSUE), de todos os status, pelo ID Núcleo. */
+async function analises(req, res, sessao) {
+  const r = await carregarComPermissao(res, sessao, String(req.query?.id || ''));
+  if (!r) return undefined;
+  const { caso } = r;
+  if (!caso.idNucleo && !caso.cnpj) return res.status(200).json({ analises: [], aviso: 'Card sem ID Núcleo e sem CNPJ.' });
+  const lista = await analisesDoCliente({ idNucleo: caso.idNucleo, cnpj: caso.cnpj });
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({ analises: lista, porIdNucleo: !!caso.idNucleo });
 }
 
 // Para os testes.
