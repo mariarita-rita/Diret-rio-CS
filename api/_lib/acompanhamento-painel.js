@@ -54,7 +54,7 @@ export const ACOES_PAINEL_ACOMPANHAMENTO = new Set([
 ]);
 const NIVEIS_PAINEL = new Set(['gestao', 'csm']);
 
-/** Campos da lista, pelo nome (comparação sem acento e sem caixa). */
+/** Campos da lista, pelo nome (comparação sem acento, caixa nem emoji). */
 export const NOMES_CAMPOS = {
   tipo: 'Tipo de acompanhamento',
   gerente: 'Gerente de contas',
@@ -64,12 +64,18 @@ export const NOMES_CAMPOS = {
   painel: 'Painel - dados',
   etapaDesde: 'Etapa desde',
 };
+/** Outros nomes aceitos para o mesmo campo. */
+const OUTROS_NOMES = {
+  mensalidade: ['MRR Líquido', 'MRR'],
+};
+/** Nome comparável: sem acento, sem emoji e sem pontuação solta. */
+const chaveNome = (v) => normNome(v).replace(/[^a-z0-9/ -]/g, '').replace(/\s+/g, ' ').trim();
 /** Sem estes o painel não abre acompanhamento nem filtra por gerente. */
 const OBRIGATORIOS = ['tipo', 'gerente', 'cnpj', 'painel'];
 
 /** Etapas da versão enxuta, na ordem do quadro (as que existirem na lista). */
 export const ETAPAS_PADRAO = [
-  'nova solicitação', 'diagnóstico', 'em andamento', 'aguardando cliente', 'aguardando produto/dev', 'monitoramento', 'finalizado',
+  'nova solicitação', 'diagnóstico', 'em andamento', 'aguardando cliente', 'aguardando prod/dev', 'monitoramento', 'finalizado',
 ];
 export const STATUS_FINAL = 'finalizado';
 
@@ -79,7 +85,7 @@ export const LIMITE_SEM_MOVIMENTO = {
   'diagnóstico': 7,
   'em andamento': 7,
   'aguardando cliente': 10,
-  'aguardando produto/dev': 15,
+  'aguardando prod/dev': 15,
   'monitoramento': 30,
 };
 
@@ -153,7 +159,8 @@ async function meta() {
   const opcoes = {};
   const tipos = {};
   for (const [chave, nome] of Object.entries(NOMES_CAMPOS)) {
-    const f = campos.find((c) => normNome(c.name) === normNome(nome));
+    const aceitos = [nome, ...(OUTROS_NOMES[chave] || [])].map(chaveNome);
+    const f = campos.find((c) => aceitos.includes(chaveNome(c.name)));
     ids[chave] = f?.id || null;
     tipos[chave] = f?.type || null;
     if (f && (f.type === 'drop_down' || f.type === 'labels')) {
