@@ -1,0 +1,612 @@
+// Painel de Acompanhamento de clientes (acompanhamentos.html) — ações chamadas
+// por api/clickup.js (mesma sessão do CS Hub, sem função nova na Vercel).
+//
+// Mesma estrutura do Painel de Cancelamentos, sem nada de cancelamento ou
+// retenção: um card por acompanhamento (diagnóstico, treinamento, consultoria,
+// oportunidade...) na lista "Acompanhamentos" do ClickUp.
+//
+//   GET  ?action=acompanhamentos                    -> { casos, meta }
+//   GET  ?action=obter-acompanhamento&id=           -> { caso, descricao, comentarios }
+//   GET  ?action=cliente-acompanhamento&idNucleo=|documento= -> cliente da carteira (para abrir)
+//   POST ?action=criar-acompanhamento               { carteiraId | idNucleo | documento, tipo, objetivo, origem? }
+//   POST ?action=salvar-acompanhamento              { id, status?, registro?, campos: { chave: valor } }
+//   GET  ?action=situacao-acompanhamento&id=        -> produtos e boletos (LondriConnect, ao vivo)
+//   GET  ?action=conversa-acompanhamento&id=&telefone= -> conversa no uTalk (só leitura)
+//   POST ?action=whatsapp-acompanhamento            { id, telefone, mensagem }
+//
+// Os campos da lista são achados pelo NOME (criados à mão no ClickUp). Campo
+// que falta não derruba o painel: a função dele some e a gestão vê o aviso.
+//
+// Permissões (decididas AQUI, não na tela):
+//   gestao -> todos os casos, pode trocar o gerente;
+//   csm    -> só casos e clientes da carteira dele;
+//   demais -> sem acesso.
+
+import { erro, lerCorpo, texto, taskIdValido, ErroCorpo } from './http.js';
+import { pertenceAoCsm } from './auth.js';
+import {
+  LISTA_ACOMPANHAMENTOS,
+  CF_CARTEIRA_EM_ACOMPANHAMENTO,
+  atribuirSePossivel,
+  atualizarTask,
+  carteiraPorIdOuDocumento,
+  cfVal,
+  cfOpcaoId,
+  criarComentario,
+  criarTaskNaLista,
+  gravarCampo,
+  limparCampo,
+  listarComentarios,
+  listarTasksDaLista,
+  metaDaLista,
+  obterTaskComMarkdown,
+  resumoCarteira,
+  tasksPorCampo,
+} from './clickup.js';
+import { usuarioGerente, partesBrasilia } from './cancelamento.js';
+import { _interno as interCancelamento } from './cancelamento-painel.js';
+import { dadosClientePorDocumento } from './londriconnect.js';
+import { telefoneParaE164, garantirContato, garantirConversa, enviarMensagem, buscarHistoricoConversa } from './umbler.js';
+
+export const ACOES_PAINEL_ACOMPANHAMENTO = new Set([
+  'acompanhamentos', 'obter-acompanhamento', 'cliente-acompanhamento', 'criar-acompanhamento',
+  'salvar-acompanhamento', 'situacao-acompanhamento', 'conversa-acompanhamento', 'whatsapp-acompanhamento',
+]);
+const NIVEIS_PAINEL = new Set(['gestao', 'csm']);
+
+/** Campos da lista, pelo nome (comparação sem acento e sem caixa). */
+export const NOMES_CAMPOS = {
+  tipo: 'Tipo de acompanhamento',
+  gerente: 'Gerente de contas',
+  cnpj: 'CNPJ/CPF',
+  idNucleo: 'ID Núcleo',
+  mensalidade: 'Mensalidade',
+  painel: 'Painel - dados',
+  etapaDesde: 'Etapa desde',
+};
+/** Sem estes o painel não abre acompanhamento nem filtra por gerente. */
+const OBRIGATORIOS = ['tipo', 'gerente', 'cnpj', 'painel'];
+
+/** Etapas da versão enxuta, na ordem do quadro (as que existirem na lista). */
+export const ETAPAS_PADRAO = [
+  'nova solicitação', 'diagnóstico', 'em andamento', 'aguardando cliente', 'aguardando produto/dev', 'monitoramento', 'finalizado',
+];
+export const STATUS_FINAL = 'finalizado';
+
+/** Dias parado na etapa até o alerta "sem movimento". */
+export const LIMITE_SEM_MOVIMENTO = {
+  'nova solicitação': 2,
+  'diagnóstico': 7,
+  'em andamento': 7,
+  'aguardando cliente': 10,
+  'aguardando produto/dev': 15,
+  'monitoramento': 30,
+};
+
+export const RESULTADOS = [
+  'Objetivo atingido',
+  'Atingido em parte',
+  'Não atingido',
+  'Cliente não respondeu',
+  'Virou outra demanda',
+];
+export const ORIGENS = ['Gerente de contas', 'Atendimento', 'Comercial', 'Implantação', 'Marketing', 'Cliente pediu', 'Interno'];
+const CANAIS_CONTATO = ['Ligação', 'WhatsApp', 'E-mail', 'Reunião', 'Tentativa sem resposta'];
+
+const DIA_MS = 86400000;
+const normNome = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
+const num = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
+const msOuNull = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+const textoOuVazio = (v, max) => texto(typeof v === 'string' ? v : '', max);
+
+/** Dados do painel vindos do navegador, validados. `undefined` = inválido. */
+export function limparPainel(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const out = {};
+  if (v.contatos !== undefined) {
+    if (!Array.isArray(v.contatos) || v.contatos.length > 10) return undefined;
+    out.contatos = v.contatos.map((c) => ({
+      nome: textoOuVazio(c?.nome, 80),
+      cargo: textoOuVazio(c?.cargo, 60),
+      responsavel: c?.responsavel === true,
+      whats: textoOuVazio(c?.whats, 30),
+      email: textoOuVazio(c?.email, 120),
+      horario: textoOuVazio(c?.horario, 120),
+    })).filter((c) => c.nome || c.whats || c.email);
+  }
+  if (v.objetivo !== undefined) out.objetivo = textoOuVazio(v.objetivo, 3000);
+  if (v.proximoRetorno !== undefined) out.proximoRetorno = msOuNull(v.proximoRetorno);
+  if (v.resultado !== undefined) {
+    const r = textoOuVazio(v.resultado, 60);
+    if (r && !RESULTADOS.includes(r)) return undefined;
+    out.resultado = r;
+  }
+  if (v.resumoFinal !== undefined) out.resumoFinal = textoOuVazio(v.resumoFinal, 3000);
+  if (v.oportunidade !== undefined) out.oportunidade = textoOuVazio(v.oportunidade, 1000);
+  return out;
+}
+
+function lerPainel(t, idCampo) {
+  if (!idCampo) return {};
+  const f = (t.custom_fields || []).find((c) => c.id === idCampo);
+  if (!f || typeof f.value !== 'string' || !f.value.trim()) return {};
+  try {
+    const v = JSON.parse(f.value);
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+// ── Metadados, em cache curto ────────────────────────────────────────────
+
+let metaCache = null;
+const META_TTL_MS = 10 * 60 * 1000;
+
+async function meta() {
+  if (metaCache && Date.now() - metaCache.em < META_TTL_MS) return metaCache.valor;
+  const { statuses, campos } = await metaDaLista(LISTA_ACOMPANHAMENTOS);
+  const ids = {};
+  const opcoes = {};
+  const tipos = {};
+  for (const [chave, nome] of Object.entries(NOMES_CAMPOS)) {
+    const f = campos.find((c) => normNome(c.name) === normNome(nome));
+    ids[chave] = f?.id || null;
+    tipos[chave] = f?.type || null;
+    if (f && (f.type === 'drop_down' || f.type === 'labels')) {
+      opcoes[chave] = (f.type_config?.options || []).map((o) => ({ id: o.id, nome: o.name || o.label, cor: o.color || null }));
+    }
+  }
+  const ordem = (s) => {
+    const i = ETAPAS_PADRAO.indexOf(String(s.status).toLowerCase());
+    return i < 0 ? 100 + (s.orderindex ?? 0) : i;
+  };
+  const etapas = statuses.slice().sort((a, b) => ordem(a) - ordem(b))
+    .map((s) => ({ nome: String(s.status).toLowerCase(), cor: s.color, tipo: s.type }));
+  const valor = {
+    ids,
+    opcoes,
+    etapas,
+    faltando: OBRIGATORIOS.filter((k) => !ids[k]).map((k) => NOMES_CAMPOS[k]),
+    faltandoEtapas: ETAPAS_PADRAO.filter((e) => !etapas.some((x) => x.nome === e)),
+    campoPainelLimite: tipos.painel === 'short_text' ? 2048 : 30000,
+    resultados: RESULTADOS,
+    origens: ORIGENS,
+    canaisContato: CANAIS_CONTATO,
+    limites: LIMITE_SEM_MOVIMENTO,
+  };
+  metaCache = { em: Date.now(), valor };
+  return valor;
+}
+
+// ── Leitura de um card ───────────────────────────────────────────────────
+
+function razaoDoNome(nome) {
+  return String(nome || '').split(' — ')[0].trim();
+}
+
+function mapCaso(t, m) {
+  const v = (chave) => (m.ids[chave] ? cfVal(t, m.ids[chave]) : null);
+  const status = String(t.status?.status || '').toLowerCase();
+  return {
+    id: t.id,
+    url: t.url || `https://app.clickup.com/t/${t.id}`,
+    nome: t.name,
+    razao: razaoDoNome(t.name),
+    status,
+    encerrado: status === STATUS_FINAL || t.status?.type === 'closed' || t.status?.type === 'done',
+    criadoEm: num(t.date_created),
+    atualizadoEm: num(t.date_updated),
+    fechadoEm: num(t.date_closed) || num(t.date_done),
+    tipo: v('tipo'),
+    tipoId: m.ids.tipo ? cfOpcaoId(t, m.ids.tipo) : null,
+    gerente: v('gerente'),
+    gerenteId: m.ids.gerente ? cfOpcaoId(t, m.ids.gerente) : null,
+    cnpj: String(v('cnpj') || '').replace(/\D/g, ''),
+    idNucleo: num(v('idNucleo')),
+    mensalidade: num(v('mensalidade')),
+    etapaDesde: num(v('etapaDesde')),
+    painel: lerPainel(t, m.ids.painel),
+  };
+}
+
+/** Última vez que o caso andou: etapa, registro de contato ou criação. */
+function ultimoMovimento(c) {
+  return Math.max(c.etapaDesde || 0, c.painel?.ultimoRegistro || 0, c.criadoEm || 0);
+}
+
+/**
+ * { alerta: {codigo, nivel, texto, dias?} | null }
+ * "retorno_vencido" (alto): passou a data do próximo retorno combinado.
+ * "sem_movimento" (medio): parado na etapa há mais dias que o limite dela.
+ */
+export function avaliarAcompanhamento(c, agora = Date.now()) {
+  if (c.encerrado) return { alerta: null };
+  const ret = c.painel?.proximoRetorno;
+  if (ret) {
+    const hoje = partesBrasilia(agora).iso;
+    const dia = partesBrasilia(ret).iso;
+    if (dia < hoje) {
+      const dias = Math.round((Date.parse(`${hoje}T12:00:00Z`) - Date.parse(`${dia}T12:00:00Z`)) / DIA_MS);
+      return { alerta: { codigo: 'retorno_vencido', nivel: 'alto', dias, texto: `O retorno combinado era para ${dia.split('-').reverse().join('/')} (${dias} ${dias === 1 ? 'dia' : 'dias'} atrás).` } };
+    }
+    return { alerta: null };
+  }
+  const limite = LIMITE_SEM_MOVIMENTO[c.status];
+  const ref = ultimoMovimento(c);
+  if (limite && ref) {
+    const dias = Math.floor((agora - ref) / DIA_MS);
+    if (dias > limite) {
+      return { alerta: { codigo: 'sem_movimento', nivel: 'medio', dias, texto: `Sem registro de contato nem mudança de etapa há ${dias} dias.` } };
+    }
+  }
+  return { alerta: null };
+}
+
+const comAlerta = (c, agora = Date.now()) => ({ ...c, acompanhamento: avaliarAcompanhamento(c, agora) });
+
+function podeVerGerente(sessao, gerente) {
+  if (sessao.nivel === 'gestao') return true;
+  if (sessao.nivel === 'csm') return !!gerente && pertenceAoCsm(gerente, sessao.csm);
+  return false;
+}
+
+async function carregarComPermissao(res, sessao, id) {
+  if (!taskIdValido(id)) {
+    erro(res, 400, 'id_invalido', 'Card inválido.');
+    return null;
+  }
+  const [task, m] = await Promise.all([obterTaskComMarkdown(id), meta()]);
+  if (!task || String(task.list?.id) !== LISTA_ACOMPANHAMENTOS) {
+    erro(res, 404, 'nao_encontrado', 'Card não encontrado.');
+    return null;
+  }
+  const caso = mapCaso(task, m);
+  if (!podeVerGerente(sessao, caso.gerente)) {
+    erro(res, 403, 'sem_permissao', 'Este acompanhamento não é da sua carteira.');
+    return null;
+  }
+  return { task, caso, m };
+}
+
+async function corpoOuErro(req, res) {
+  try {
+    return await lerCorpo(req);
+  } catch (e) {
+    if (e instanceof ErroCorpo) {
+      erro(res, 400, 'corpo_invalido', e.message);
+      return null;
+    }
+    throw e;
+  }
+}
+
+function assinatura(sessao) {
+  return texto(sessao.nome, 60) || (sessao.nivel === 'gestao' ? 'Gestão' : 'Painel');
+}
+
+const opcaoPorNome = (ops, nome) => (ops || []).find((o) => normNome(o.nome) === normNome(nome)) || null;
+
+// ── Ações ────────────────────────────────────────────────────────────────
+
+async function listar(res, sessao) {
+  const [tasks, m] = await Promise.all([listarTasksDaLista(LISTA_ACOMPANHAMENTOS), meta()]);
+  const agora = Date.now();
+  const casos = tasks.map((t) => mapCaso(t, m)).filter((c) => podeVerGerente(sessao, c.gerente)).map((c) => comAlerta(c, agora));
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({ casos, meta: m, sessao: { nivel: sessao.nivel, csm: sessao.csm, nome: sessao.nome } });
+}
+
+async function obter(req, res, sessao) {
+  const r = await carregarComPermissao(res, sessao, String(req.query?.id || ''));
+  if (!r) return undefined;
+  const comentarios = (await listarComentarios(r.task.id).catch(() => []))
+    .map((c) => ({ id: c.id, texto: String(c.comment_text || ''), autor: c.user?.username || '', data: num(c.date) }))
+    .sort((a, b) => (b.data || 0) - (a.data || 0));
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({
+    caso: comAlerta(r.caso),
+    descricao: String(r.task.markdown_description || r.task.description || ''),
+    comentarios,
+  });
+}
+
+/** Cliente da carteira para abrir um acompanhamento (com os que já estão abertos). */
+async function acharCliente(sessao, { carteiraId, idNucleo, documento }) {
+  let cli = null;
+  if (carteiraId) {
+    if (!taskIdValido(carteiraId)) return { erro: [400, 'id_invalido', 'Cliente inválido.'] };
+    cli = resumoCarteira(await obterTaskComMarkdown(carteiraId));
+  } else {
+    cli = await carteiraPorIdOuDocumento({ idNucleo, documento });
+  }
+  if (!cli) return { erro: [404, 'cliente_nao_encontrado', 'Cliente não encontrado na Carteira CSM (confira o ID Núcleo ou o CNPJ).'] };
+  if (!podeVerGerente(sessao, cli.gerente)) return { erro: [403, 'sem_permissao', 'Este cliente não é da sua carteira.'] };
+  return { cli };
+}
+
+async function abertosDoCliente(m, cli) {
+  if (!m.ids.cnpj || !cli.cnpj) return [];
+  const tasks = await tasksPorCampo(LISTA_ACOMPANHAMENTOS, m.ids.cnpj, cli.cnpj).catch(() => []);
+  return tasks.map((t) => mapCaso(t, m)).filter((c) => !c.encerrado);
+}
+
+async function clienteParaAbrir(req, res, sessao) {
+  const q = req.query || {};
+  const r = await acharCliente(sessao, { carteiraId: q.carteiraId, idNucleo: q.idNucleo, documento: q.documento });
+  if (r.erro) return erro(res, ...r.erro);
+  const m = await meta();
+  const abertos = await abertosDoCliente(m, r.cli);
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({
+    cliente: { carteiraId: r.cli.id, nome: r.cli.nome, cnpj: r.cli.cnpj, idNucleo: r.cli.idNucleo, gerente: r.cli.gerente, mensalidade: r.cli.mrr },
+    abertos: abertos.map((c) => ({ id: c.id, tipo: c.tipo, status: c.status })),
+    tipos: m.opcoes.tipo || [],
+    origens: ORIGENS,
+  });
+}
+
+async function criar(req, res, sessao) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const m = await meta();
+  if (m.faltando.length) {
+    return erro(res, 409, 'lista_incompleta', `Falta criar na lista Acompanhamentos do ClickUp: ${m.faltando.join(', ')}.`);
+  }
+  const r = await acharCliente(sessao, { carteiraId: corpo.carteiraId, idNucleo: corpo.idNucleo, documento: corpo.documento });
+  if (r.erro) return erro(res, ...r.erro);
+  const { cli } = r;
+  const tipo = (m.opcoes.tipo || []).find((o) => o.id === corpo.tipo) || opcaoPorNome(m.opcoes.tipo, corpo.tipo);
+  if (!tipo) return erro(res, 400, 'tipo', 'Escolha o tipo de acompanhamento.');
+  const objetivo = texto(corpo.objetivo, 3000);
+  if (!objetivo) return erro(res, 400, 'objetivo', 'Descreva o objetivo do acompanhamento.');
+  const origem = ORIGENS.includes(corpo.origem) ? corpo.origem : null;
+  const abertos = await abertosDoCliente(m, cli);
+  const repetido = abertos.find((c) => c.tipoId === tipo.id);
+  if (repetido && corpo.repetir !== true) {
+    return erro(res, 409, 'ja_aberto', `Já existe um acompanhamento de "${tipo.nome}" aberto para este cliente (etapa "${repetido.status}").`);
+  }
+
+  const gerenteOp = opcaoPorNome(m.opcoes.gerente, cli.gerente);
+  const agora = Date.now();
+  const painel = { objetivo, origem, carteira: { id: cli.id, url: cli.url } };
+  const campos = [
+    { id: m.ids.tipo, value: tipo.id },
+    { id: m.ids.cnpj, value: cli.cnpj },
+    { id: m.ids.painel, value: JSON.stringify(painel) },
+  ];
+  if (gerenteOp) campos.push({ id: m.ids.gerente, value: gerenteOp.id });
+  if (m.ids.idNucleo && cli.idNucleo) campos.push({ id: m.ids.idNucleo, value: cli.idNucleo });
+  if (m.ids.mensalidade && cli.mrr) campos.push({ id: m.ids.mensalidade, value: cli.mrr });
+  if (m.ids.etapaDesde) campos.push({ id: m.ids.etapaDesde, value: agora, value_options: { time: true } });
+
+  const status = m.etapas.some((e) => e.nome === ETAPAS_PADRAO[0]) ? ETAPAS_PADRAO[0] : undefined;
+  const descricao = [
+    `**Objetivo:** ${objetivo}`,
+    origem ? `**Origem:** ${origem}` : '',
+    `**Aberto por:** ${assinatura(sessao)}, pelo CS Hub`,
+    `**Carteira CSM:** ${cli.url}`,
+  ].filter(Boolean).join('\n');
+  const criada = await criarTaskNaLista(LISTA_ACOMPANHAMENTOS, {
+    name: `${cli.nome} — ${tipo.nome}`,
+    markdown_description: descricao,
+    ...(status ? { status } : {}),
+    custom_fields: campos,
+  });
+  const user = usuarioGerente(cli.gerente);
+  if (user) await atribuirSePossivel(criada.id, [user]).catch(() => false);
+  // Card da carteira fica marcado enquanto houver acompanhamento aberto.
+  await gravarCampo(cli.id, CF_CARTEIRA_EM_ACOMPANHAMENTO, true).catch((e) => {
+    console.error(`[painel-acompanhamento] marcar carteira ${cli.id}: ${e?.name} ${e?.message}`);
+  });
+  if (!gerenteOp && cli.gerente) {
+    await criarComentario(criada.id, `Gerente "${cli.gerente}" da carteira não existe nas opções do campo "${NOMES_CAMPOS.gerente}". Ajuste no painel.`).catch(() => {});
+  }
+  return res.status(200).json({ ok: true, id: criada.id, url: criada.url || `https://app.clickup.com/t/${criada.id}` });
+}
+
+const EDITAVEIS = {
+  tipo: { chave: 'tipo', tipo: 'opcao' },
+  gerente: { chave: 'gerente', tipo: 'opcao', soGestao: true },
+  painel: { chave: 'painel', tipo: 'painel' },
+};
+
+async function salvar(req, res, sessao) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const r = await carregarComPermissao(res, sessao, String(corpo.id || ''));
+  if (!r) return undefined;
+  const { caso, m } = r;
+
+  const mudancas = [];
+  const pedidos = corpo.campos && typeof corpo.campos === 'object' ? corpo.campos : {};
+  let painelFinal = { ...(caso.painel || {}) };
+  for (const [chave, valor] of Object.entries(pedidos)) {
+    const def = EDITAVEIS[chave];
+    if (!def) return erro(res, 400, 'campo_invalido', 'Campo não editável pelo painel.');
+    if (def.soGestao && sessao.nivel !== 'gestao') return erro(res, 403, 'sem_permissao', 'Só a gestão pode trocar o gerente de contas.');
+    const idCampo = m.ids[def.chave];
+    if (!idCampo) return erro(res, 409, 'campo_faltando', `Falta criar o campo "${NOMES_CAMPOS[def.chave]}" na lista Acompanhamentos do ClickUp.`);
+    if (def.tipo === 'painel') {
+      const limpo = limparPainel(valor);
+      if (!limpo) return erro(res, 400, 'valor_invalido', 'Dados do painel inválidos.');
+      painelFinal = { ...painelFinal, ...limpo };
+      continue;
+    }
+    if (valor === null || valor === '') {
+      mudancas.push({ chave, id: idCampo, valor: null });
+      continue;
+    }
+    if (!(m.opcoes[def.chave] || []).some((o) => o.id === valor)) return erro(res, 400, 'valor_invalido', 'Opção inválida.');
+    mudancas.push({ chave, id: idCampo, valor });
+  }
+
+  let status = null;
+  if (corpo.status !== undefined && corpo.status !== null && corpo.status !== '') {
+    status = String(corpo.status).toLowerCase();
+    if (!m.etapas.some((e) => e.nome === status)) return erro(res, 400, 'etapa_invalida', 'Etapa inválida.');
+    if (status === caso.status) status = null;
+  }
+  const finalizando = status === STATUS_FINAL;
+  if (finalizando && !painelFinal.resultado) return erro(res, 400, 'resultado', 'Informe o resultado do acompanhamento.');
+  if (finalizando && !String(painelFinal.resumoFinal || '').trim()) return erro(res, 400, 'resumo', 'Escreva um resumo de como terminou.');
+
+  const registro = texto(corpo.registro, 4000);
+  const agora = Date.now();
+  if (registro) painelFinal.ultimoRegistro = agora;
+  const mudouPainel = JSON.stringify(painelFinal) !== JSON.stringify(caso.painel || {});
+  if (mudouPainel) {
+    const json = JSON.stringify(painelFinal);
+    if (json.length > m.campoPainelLimite) {
+      return erro(res, 400, 'painel_grande', m.campoPainelLimite < 30000
+        ? `Os dados passaram do limite do campo "${NOMES_CAMPOS.painel}" (texto curto). Ele precisa ser do tipo Texto no ClickUp.`
+        : 'Dados do painel grandes demais.');
+    }
+    mudancas.push({ chave: 'painel', id: m.ids.painel, valor: json });
+  }
+
+  for (const x of mudancas) {
+    if (x.valor === null) await limparCampo(caso.id, x.id);
+    else await gravarCampo(caso.id, x.id, x.valor);
+  }
+  if (status) {
+    await atualizarTask(caso.id, { status });
+    if (m.ids.etapaDesde) await gravarCampo(caso.id, m.ids.etapaDesde, agora, { value_options: { time: true } }).catch(() => {});
+  }
+  const troca = mudancas.find((x) => x.chave === 'gerente' && x.valor);
+  if (troca) {
+    const nome = (m.opcoes.gerente || []).find((o) => o.id === troca.valor)?.nome;
+    const novoUser = usuarioGerente(nome);
+    if (novoUser) {
+      const antigos = (r.task.assignees || []).map((a) => a.id).filter((idU) => idU !== novoUser);
+      await atribuirSePossivel(caso.id, [novoUser], antigos);
+    }
+  }
+
+  if (registro) await criarComentario(caso.id, `${assinatura(sessao)} (painel): ${registro}`).catch(() => {});
+  if (status) await criarComentario(caso.id, `${assinatura(sessao)} (painel) moveu o acompanhamento de "${caso.status}" para "${status}".`).catch(() => {});
+  if (finalizando) await desmarcarCarteiraSeUltimo(caso, m).catch(() => {});
+
+  const atualizado = await obterTaskComMarkdown(caso.id);
+  return res.status(200).json({ ok: true, caso: comAlerta(mapCaso(atualizado, m)) });
+}
+
+/** Sem outro acompanhamento aberto do cliente, tira a marca "Em acompanhamento" da carteira. */
+async function desmarcarCarteiraSeUltimo(caso, m) {
+  const carteiraId = caso.painel?.carteira?.id;
+  if (!carteiraId || !caso.cnpj) return;
+  const outros = (await abertosDoCliente(m, { cnpj: caso.cnpj })).filter((c) => c.id !== caso.id);
+  if (!outros.length) await gravarCampo(carteiraId, CF_CARTEIRA_EM_ACOMPANHAMENTO, false);
+}
+
+// ── WhatsApp pelo uTalk (só para os contatos do caso) ────────────────────
+
+function contatosComTelefone(caso) {
+  const lista = Array.isArray(caso.painel?.contatos) ? caso.painel.contatos : [];
+  const vistos = new Set();
+  const out = [];
+  for (const c of lista) {
+    const e164 = telefoneParaE164(c.whats);
+    if (!e164 || vistos.has(e164)) continue;
+    vistos.add(e164);
+    out.push({ nome: String(c.nome || '').trim(), e164 });
+  }
+  return out;
+}
+function contatoDoCaso(caso, telefone) {
+  const e164 = telefoneParaE164(telefone);
+  return e164 ? contatosComTelefone(caso).find((c) => c.e164 === e164) || null : null;
+}
+
+async function conversa(req, res, sessao) {
+  const r = await carregarComPermissao(res, sessao, String(req.query?.id || ''));
+  if (!r) return undefined;
+  res.setHeader('Cache-Control', 'no-store');
+  const contatos = contatosComTelefone(r.caso);
+  if (!contatos.length) return res.status(200).json({ ok: true, semTelefone: true, contatos: [] });
+  const destino = req.query?.telefone ? contatoDoCaso(r.caso, req.query.telefone) : contatos[0];
+  if (!destino) return erro(res, 400, 'telefone', 'Telefone não é de um contato deste acompanhamento.');
+  const historico = await buscarHistoricoConversa(destino.e164);
+  return res.status(200).json({ ok: true, contatos, telefone: destino.e164, contatoNome: destino.nome, ...(historico || { semConversa: true }) });
+}
+
+async function whatsapp(req, res, sessao) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const r = await carregarComPermissao(res, sessao, String(corpo.id || ''));
+  if (!r) return undefined;
+  const mensagem = texto(corpo.mensagem, 4096);
+  if (!mensagem) return erro(res, 400, 'texto_vazio', 'Escreva a mensagem.');
+  const destino = contatoDoCaso(r.caso, corpo.telefone);
+  if (!destino) return erro(res, 400, 'telefone', 'Escolha um contato do acompanhamento com WhatsApp válido.');
+  const contactId = await garantirContato(destino.e164, destino.nome || r.caso.razao);
+  if (!contactId) throw new Error('uTalk não devolveu o contato');
+  const conv = await garantirConversa(contactId);
+  if (!conv) throw new Error('uTalk não devolveu a conversa');
+  await enviarMensagem(conv.id, mensagem);
+  await criarComentario(r.caso.id, `${assinatura(sessao)} (painel) mandou WhatsApp (uTalk) para ${destino.nome || destino.e164}: ${mensagem.slice(0, 500)}`).catch(() => {});
+  return res.status(200).json({ ok: true });
+}
+
+// ── Situação do cliente (LondriConnect, ao vivo, sem multa) ──────────────
+
+async function situacao(req, res, sessao) {
+  const r = await carregarComPermissao(res, sessao, String(req.query?.id || ''));
+  if (!r) return undefined;
+  const doc = String(r.caso.cnpj || '').replace(/\D/g, '');
+  res.setHeader('Cache-Control', 'no-store');
+  if (!doc) return res.status(200).json({ encontrado: false, motivo: 'Acompanhamento sem CNPJ/CPF.' });
+  let info;
+  try {
+    info = await dadosClientePorDocumento(doc);
+  } catch (e) {
+    console.error(`[painel-acompanhamento] LondriConnect falhou em ${r.caso.id}: ${e?.name} ${e?.message}`);
+    return erro(res, 502, 'londriconnect', 'Não foi possível consultar o LondriConnect agora. Tente de novo em instantes.');
+  }
+  if (!info) return res.status(200).json({ encontrado: false, motivo: 'Documento não encontrado no LondriConnect.' });
+  const agora = Date.now();
+  const hoje = partesBrasilia(agora).iso;
+  const boletos = info.boletos.map((b) => {
+    const s = b.cancelado ? 'Cancelado' : b.pago ? 'Pago' : b.vencimento < hoje ? 'Vencido' : 'A vencer';
+    const diasAtraso = s === 'Vencido' ? Math.round((Date.parse(`${hoje}T12:00:00Z`) - Date.parse(`${b.vencimento}T12:00:00Z`)) / DIA_MS) : 0;
+    return { vencimento: b.vencimento, valor: b.valor, situacao: s, diasAtraso };
+  });
+  const atuais = interCancelamento.itensAtuais(info.boletos);
+  return res.status(200).json({
+    encontrado: true,
+    atualizadoEm: agora,
+    status: info.status,
+    aplicativos: info.aplicativos,
+    cidadeUf: info.cidadeUf,
+    clienteDesde: info.clienteDesde,
+    contrato: info.contrato,
+    boletos,
+    itens: atuais ? atuais.itens.map((i) => ({ nome: i.nome, valor: i.valor, familia: i.familia })) : [],
+    itensDoBoleto: atuais?.vencimento || null,
+  });
+}
+
+/** Ponto de entrada, chamado por api/clickup.js depois de exigirSessao. */
+export async function tratarPainelAcompanhamento(req, res, sessao, acao) {
+  if (!NIVEIS_PAINEL.has(sessao.nivel)) {
+    return erro(res, 403, 'nivel_nao_permitido', 'O Acompanhamento de clientes é para os gerentes de contas e a gestão.');
+  }
+  if (sessao.nivel === 'csm' && !sessao.csm) return erro(res, 403, 'nivel_nao_permitido', 'Perfil sem carteira definida.');
+  const get = req.method === 'GET';
+  const post = req.method === 'POST';
+  if (get && acao === 'acompanhamentos') return listar(res, sessao);
+  if (get && acao === 'obter-acompanhamento') return obter(req, res, sessao);
+  if (get && acao === 'cliente-acompanhamento') return clienteParaAbrir(req, res, sessao);
+  if (post && acao === 'criar-acompanhamento') return criar(req, res, sessao);
+  if (post && acao === 'salvar-acompanhamento') return salvar(req, res, sessao);
+  if (get && acao === 'situacao-acompanhamento') return situacao(req, res, sessao);
+  if (get && acao === 'conversa-acompanhamento') return conversa(req, res, sessao);
+  if (post && acao === 'whatsapp-acompanhamento') return whatsapp(req, res, sessao);
+  return erro(res, 405, 'metodo_nao_permitido', 'Método não permitido para esta ação.');
+}
+
+// Para os testes.
+export const _interno = { mapCaso, avaliarAcompanhamento, limparPainel, contatosComTelefone, contatoDoCaso, meta: () => meta(), ultimoMovimento };

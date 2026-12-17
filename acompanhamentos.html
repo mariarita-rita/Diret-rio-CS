@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Acompanhamento de clientes — CS Hub</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+/* Design system Londrisoft (LSOFT-UI) — tema Bime */
+:root{
+  --primary:#3A86FF;--primary-dark:#0A41B4;--primary-100:#DBEAFE;--primary-50:#EFF6FF;
+  --night:#000035;--text:#172033;--strong:#303030;--muted:#667085;--muted-2:#98A2B3;
+  --border:#E4E7EC;--border-2:#D0D5DD;--bg:#F7F8FC;--col:#EEF1F7;--white:#fff;
+  --green:#166534;--green-bg:#DCFCE7;--yellow:#92400E;--yellow-bg:#FEF3C7;--red:#991B1B;--red-bg:#FEE2E2;
+}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--text);background:var(--bg);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px}
+button,input,select,textarea{font:inherit}
+svg.i{width:16px;height:16px;flex:0 0 auto;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+/* LOGIN */
+.login-overlay{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,var(--night) 0%,#001050 60%,#000028 100%)}
+.login-card{background:rgba(255,255,255,.06);border:1px solid rgba(168,197,255,.25);border-radius:16px;padding:2.5rem;width:100%;max-width:380px}
+.login-logo{text-align:center;font-size:22px;font-weight:800;color:#fff;margin-bottom:1.2rem}
+.login-logo span{color:var(--primary)}
+.login-sub{font-size:13px;color:rgba(255,255,255,.55);text-align:center;margin-bottom:1.2rem}
+.login-input{width:100%;padding:11px 14px;border-radius:8px;border:1px solid rgba(168,197,255,.2);background:rgba(255,255,255,.08);color:#fff;font-size:14px;outline:none;margin-bottom:12px}
+.login-btn{width:100%;min-height:44px;border-radius:8px;border:none;background:var(--primary);color:#fff;font-size:14px;font-weight:700;cursor:pointer}
+.login-btn:hover{background:var(--primary-dark)}
+.login-error{font-size:12px;color:#FDA4AF;text-align:center;margin-top:8px;min-height:18px}
+
+/* TOPO */
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:54px;padding:0 22px;color:#fff;background:var(--night);position:sticky;top:0;z-index:5}
+.brand{font-size:14px;font-weight:800;white-space:nowrap}
+.brand span{color:#93C5FD;font-weight:700}
+.top-actions{display:flex;align-items:center;gap:8px}
+.top-actions button,.user-badge{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border:0;border-radius:7px;font-size:12px;font-weight:700;color:#fff;background:rgba(255,255,255,.12)}
+.top-actions button{cursor:pointer}
+.top-actions button:hover{background:rgba(255,255,255,.2)}
+.user-badge{background:rgba(58,134,255,.25);color:#DBEAFE}
+
+.page{padding:18px 22px 8px}
+
+/* INDICADORES */
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:18px}
+.metric{padding:13px 15px;background:var(--white);border:1px solid var(--border);border-radius:9px}
+.metric strong{display:block;font-size:22px;line-height:1.2;color:var(--strong)}
+.metric span{color:var(--muted);font-size:11px}
+.metric .sub{display:block;margin-top:2px;color:var(--muted-2);font-size:11px}
+.metric.alerta{border-color:#FCA5A5;background:#FFF7F7}
+.metric.alerta strong{color:#DC2626}
+.metric.clicavel{cursor:pointer}
+.metric.clicavel:hover{border-color:var(--primary)}
+
+/* FILTROS */
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:18px}
+.toolbar input[type=search],.toolbar select{height:38px;padding:0 11px;color:var(--text);background:#fff;border:1px solid var(--border);border-radius:7px;outline:0;font-size:12px}
+.toolbar input[type=search]{width:min(330px,100%)}
+.toolbar input:focus,.toolbar select:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(58,134,255,.12)}
+.toolbar label{display:inline-flex;align-items:center;gap:6px;color:#344054;font-size:12px;font-weight:600;cursor:pointer}
+.toolbar label input{accent-color:var(--primary)}
+/* Dentro do dashboard de carteiras (iframe): o dashboard já tem cabeçalho, usuário e Sair. */
+.btn-embutido{display:none}
+body.embutido .topbar{display:none}
+body.embutido .btn-embutido{display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 12px;margin-left:auto;border:1px solid var(--border);border-radius:7px;background:#fff;color:#344054;font-size:12px;font-weight:700;cursor:pointer}
+body.embutido .btn-embutido:hover{border-color:var(--primary);color:var(--primary)}
+
+/* QUADRO */
+.kanban{display:flex;gap:12px;overflow-x:auto;padding:0 22px 16px;align-items:flex-start}
+.column{flex:0 0 270px;display:flex;flex-direction:column;max-height:calc(100vh - 250px);min-height:300px;padding:11px;background:var(--col);border-radius:9px}
+.column.ganho{background:#ECFDF3}.column.perdido{background:#FEF2F2}
+.column-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:10px}
+.column-title{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:800;color:var(--strong)}
+.column-title .dot{width:8px;height:8px;border-radius:50%}
+.count{color:var(--muted);font-size:12px;font-weight:800}
+.column-sub{margin:-4px 0 10px;color:var(--muted);font-size:11px}
+.column-body{overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding-right:2px}
+.card{padding:13px;background:#fff;border:1px solid var(--border);border-radius:8px;box-shadow:0 2px 7px rgba(16,24,40,.04);cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.card:hover{border-color:#BFDBFE;box-shadow:0 4px 12px rgba(10,65,180,.08)}
+.card h3{margin:0 0 5px;font-size:13px;line-height:1.3;color:var(--strong)}
+.card p{margin:4px 0;color:var(--muted);font-size:11px}
+.card .value{color:var(--text);font-weight:800}
+.card .badges{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.card-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px}
+.details-button{padding:6px 8px;color:var(--primary-dark);background:var(--primary-50);border:1px solid #BFDBFE;border-radius:6px;cursor:pointer;font-size:10px;font-weight:800;white-space:nowrap}
+.details-button:hover{background:var(--primary-100)}
+.empty{padding:28px 10px;color:var(--muted-2);text-align:center;font-size:11px}
+.estado{padding:40px;text-align:center;color:var(--muted);width:100%}
+
+/* SELOS */
+.bdg,.badge,.tag{display:inline-flex;align-items:center;min-height:22px;padding:3px 8px;border-radius:999px;font-size:10px;font-weight:800;color:#475467;background:#F2F4F7}
+.bdg.red{color:var(--red);background:var(--red-bg)}
+.bdg.yel{color:var(--yellow);background:var(--yellow-bg)}
+.bdg.grn{color:var(--green);background:var(--green-bg)}
+.bdg.blu{color:#1E40AF;background:var(--primary-100)}
+
+/* CORES DOS GERENTES (definidas no script, por ordem das opções do campo) */
+.tag-g{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;font-size:10.5px;font-weight:800;color:var(--gc,#475467);background:var(--gb,#F2F4F7)}
+.tag-g::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.card .risco-card{color:var(--red);font-weight:700}
+
+/* MODAL DO CASO */
+body.caso-aberto{overflow:hidden}
+.caso-overlay{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center;padding:20px 24px;background:rgba(0,0,53,.45)}
+body.caso-aberto .caso-overlay{display:flex}
+.caso{width:min(1180px,100%);height:min(900px,100%);display:flex;flex-direction:column;background:#fff;border-radius:14px;box-shadow:0 24px 64px rgba(0,0,53,.35);overflow:hidden}
+.cab{padding:16px 24px 0;border-bottom:1px solid var(--border);flex:0 0 auto}
+.cab-linha{display:flex;align-items:flex-start;gap:14px}
+.avatar{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:var(--primary-50);color:var(--primary-dark);font-weight:800;font-size:14px;flex:0 0 auto}
+.cab h2{margin:0;font-size:17px;color:var(--strong)}
+.cab .sub{margin-top:3px;color:var(--muted);font-size:12px}
+.selos{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+.cab-links{display:inline-flex;gap:16px;margin-left:4px}
+.cab-links a{display:inline-flex;align-items:center;gap:4px;color:var(--primary-dark);font-size:12px;font-weight:600;text-decoration:none}
+.cab-links a:hover{text-decoration:underline}
+.cab-dados{margin-left:auto;display:flex;gap:18px;align-items:flex-start}
+.cab-dados .kv small{display:block;color:var(--muted);font-size:10px;margin-bottom:3px}
+.cab-dados .kv b{font-size:15px;color:var(--strong)}
+.cab-dados .kv .de{font-size:11px;color:var(--muted);font-weight:600;white-space:nowrap}
+.cab-dados .kv b{white-space:nowrap}
+.cab-dados .risco b{color:var(--red)}
+.gerente-dest{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:10px;color:var(--gc,#475467);background:var(--gb,#F2F4F7)}
+.gerente-dest small{color:inherit!important;opacity:.8}
+.gerente-dest select{border:0;background:transparent;color:inherit;font-weight:800;font-size:13px;padding:0;cursor:pointer;max-width:170px}
+.gerente-dest b{font-size:13px!important;color:inherit!important}
+.close{display:grid;flex:0 0 auto;width:34px;height:34px;place-items:center;color:#475467;background:#F2F4F7;border:0;border-radius:8px;cursor:pointer}
+.close:hover{background:#E4E7EC}
+.alerta-faixa{margin-top:12px;display:flex;gap:10px;align-items:center;padding:8px 12px;border-radius:8px;font-size:12px}
+.alerta-faixa.azul{background:var(--primary-50);border:1px solid #BFDBFE;color:#1E3A8A}
+.alerta-faixa.amarelo{background:var(--yellow-bg);color:#78350F}
+.alerta-faixa.vermelho{background:var(--red-bg);color:#7F1D1D}
+.etapas{display:flex;margin:12px 0 0;padding:0;list-style:none}
+.etapas li{flex:1;padding:0 0 8px;font-size:10.5px;color:var(--muted-2);font-weight:600;text-align:center}
+.etapas li::before{content:"";display:block;height:4px;border-radius:2px;margin:0 2px 6px;background:var(--border)}
+.etapas li.feita::before{background:#93C5FD}
+.etapas li.atual{color:var(--primary-dark)}.etapas li.atual::before{background:var(--primary)}
+.abas{display:flex;gap:4px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.aba{display:inline-flex;align-items:center;gap:7px;padding:11px 14px;border:0;background:none;cursor:pointer;color:var(--muted);font-weight:700;font-size:12.5px;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.aba:hover{color:var(--strong)}
+.aba[aria-selected=true]{color:var(--primary-dark);border-bottom-color:var(--primary)}
+.aba .ponto{width:7px;height:7px;border-radius:50%;background:#F59E0B}
+
+.corpo{flex:1;overflow:auto;padding:20px 24px;background:#FCFCFD}
+.painel{display:none}.painel.ativo{display:block}
+.grade{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:18px;align-items:start}
+.bloco{background:#fff;border:1px solid var(--border);border-radius:10px;padding:16px 18px;margin-bottom:16px}
+.bloco>h3{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px;font-size:13px;color:var(--strong)}
+.bloco>h3 .dica{font-weight:500;color:var(--muted);font-size:11.5px}
+.bloco>h3 .dir{margin-left:auto}
+.bloco.ia{border-color:#BFDBFE;background:var(--primary-50)}
+.bloco.ia>h3{color:var(--primary-dark)}
+.bloco.ia select{height:28px;border:1px solid #BFDBFE;border-radius:6px;font-size:11px;background:#fff}
+.ia-txt{font-size:12.5px;line-height:1.55;color:#1E293B;white-space:pre-wrap}
+.kvs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px}
+.kv small{display:block;margin-bottom:3px;color:var(--muted);font-size:10px}
+.kv div{font-size:12px;font-weight:700;overflow-wrap:anywhere;color:var(--text)}
+.leve{font-weight:500;color:var(--muted)}
+.full{grid-column:1/-1}
+.campos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+.campo{display:flex;flex-direction:column;gap:5px}
+.campo label,.field-label{color:#344054;font-size:11px;font-weight:700}
+.campo input,.campo select,.campo textarea{width:100%;min-height:36px;padding:7px 10px;color:var(--text);background:#fff;border:1px solid var(--border-2);border-radius:7px;outline:0;font-size:12px}
+.campo textarea{min-height:84px;resize:vertical}
+.campo input:focus,.campo select:focus,.campo textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(58,134,255,.12)}
+.check{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:#344054;cursor:pointer}
+.check input{accent-color:var(--primary);width:16px;height:16px}
+.pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--border);border-radius:7px;padding:10px 11px;font-size:12px;line-height:1.5}
+.aviso{border-radius:7px;padding:10px 12px;font-size:12px;line-height:1.45}
+.aviso.amarelo{background:var(--yellow-bg);color:#78350F}
+.aviso.vermelho{background:var(--red-bg);color:#7F1D1D}
+.aviso.azul{background:var(--primary-50);color:#1E3A8A;border:1px solid #BFDBFE}
+.avisos{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
+details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-size:12px}
+.desc{line-height:1.55}
+.desc blockquote{border-left:3px solid #A8C5FF;padding-left:8px;color:#374151;margin:4px 0}
+.highlight{padding:12px 13px;background:#FFFAF0;border-left:3px solid #F59E0B;border-radius:6px;font-size:12px;line-height:1.5;color:#78520A}
+.highlight strong{display:block;margin-bottom:4px;color:var(--yellow)}
+.highlight p{margin:0}.highlight p+p{margin-top:6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{padding:6px 11px;border:1px solid var(--border-2);border-radius:999px;background:#fff;font-size:11.5px;font-weight:600;color:#344054;cursor:pointer}
+.chip.on{border-color:var(--primary);background:var(--primary-50);color:var(--primary-dark)}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 13px;border:0;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700;color:#344054;background:#F2F4F7;text-decoration:none}
+.btn:hover{background:#E4E7EC}
+.btn.prim{color:#fff;background:var(--primary)}
+.btn.prim:hover{background:var(--primary-dark)}
+.btn.sec{background:#fff;border:1px solid var(--border-2)}
+.btn.peq{min-height:30px;padding:0 10px;font-size:11.5px}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.acoes{display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.msg{font-size:11.5px;color:var(--muted)}
+.msg.erro{color:#DC2626}.msg.ok{color:#16A34A}
+
+/* Ditado */
+.ditavel{position:relative}
+.ditavel textarea{padding-right:44px}
+.mic{position:absolute;right:8px;bottom:8px;width:30px;height:30px;border:0;border-radius:50%;display:grid;place-items:center;background:#F2F4F7;color:#344054;cursor:pointer}
+.mic:hover{background:#E4E7EC}
+.mic.gravando{background:#EF4444;color:#fff;animation:pulsa 1.2s infinite}
+@keyframes pulsa{0%{box-shadow:0 0 0 0 rgba(239,68,68,.5)}100%{box-shadow:0 0 0 10px rgba(239,68,68,0)}}
+
+/* Serviços em risco */
+.serv-lista{display:grid;gap:6px}
+.serv{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;cursor:pointer;font-size:12px}
+.serv input{accent-color:#EF4444;width:15px;height:15px;margin:0}
+.serv.on{border-color:#FCA5A5;background:#FEF2F2}
+.serv b{font-weight:700}.serv .val{font-weight:800}
+.serv-total{display:flex;justify-content:space-between;margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--red-bg);color:var(--red);font-weight:800;font-size:12.5px}
+.serv-total span{font-weight:600}
+.servicos-edit{display:flex;flex-wrap:wrap;gap:6px}
+.servicos-edit label{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border:1px solid var(--border);border-radius:999px;font-size:12px;font-weight:600;cursor:pointer;background:#fff}
+.servicos-edit label:has(input:checked){border-color:var(--primary);background:#F0F4FF;color:var(--primary-dark)}
+.servicos-edit input{accent-color:var(--primary);margin:0}
+
+/* Linha do tempo */
+.timeline{position:relative;display:grid;gap:14px;margin:0;padding:0;list-style:none}
+.timeline::before{position:absolute;top:5px;bottom:5px;left:5px;width:1px;background:var(--border-2);content:""}
+.ev{position:relative;display:grid;grid-template-columns:12px 1fr;gap:12px}
+.ev .dot{position:relative;z-index:1;width:11px;height:11px;margin-top:3px;border:2px solid #fff;border-radius:50%;background:var(--primary);box-shadow:0 0 0 1px var(--primary)}
+.ev.time .dot{background:#7C3AED;box-shadow:0 0 0 1px #7C3AED}
+.ev.cliente .dot{background:#fff;box-shadow:0 0 0 1px #7C3AED}
+.ev.sistema .dot{background:var(--muted-2);box-shadow:0 0 0 1px var(--muted-2)}
+.ev strong{display:block;margin-bottom:3px;font-size:12px;color:var(--strong)}
+.ev p{margin:0 0 4px;color:#475467;font-size:11.5px;line-height:1.45;white-space:pre-wrap}
+.ev time{color:var(--muted-2);font-size:10px}
+.fonte{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:4px;background:#F3E8FF;color:#6B21A8;font-size:9.5px;font-weight:700;vertical-align:1px}
+.filtros-hist{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+
+/* Conversa (uTalk) */
+.chat{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+.chat-janela{background:#fff;border:1px solid var(--border);border-radius:10px;display:flex;flex-direction:column;height:min(560px,62vh)}
+.chat-cab{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--border)}
+.chat-cab b{font-size:13px}
+.chat-cab .dir{margin-left:auto}
+.chat-msgs{flex:1;overflow:auto;padding:16px;background:#F5F7FB;display:flex;flex-direction:column;gap:8px}
+.dia-sep{align-self:center;font-size:10.5px;color:var(--muted);background:#fff;border:1px solid var(--border);border-radius:999px;padding:2px 10px;margin:6px 0}
+.bolha{max-width:72%;padding:8px 11px;border-radius:10px;font-size:12.5px;line-height:1.45;background:#fff;border:1px solid var(--border);white-space:pre-wrap;overflow-wrap:anywhere}
+.bolha time{display:block;margin-top:3px;font-size:9.5px;color:var(--muted-2);text-align:right}
+.bolha.nos{align-self:flex-end;background:#DCF8C6;border-color:#C5E8B0}
+.bolha .autor{display:block;font-size:10.5px;font-weight:800;color:#0E7490;margin-bottom:2px}
+.chat-enviar{display:flex;gap:8px;align-items:flex-end;padding:10px;border-top:1px solid var(--border)}
+.chat-enviar .ditavel{flex:1}
+.chat-enviar textarea{width:100%;min-height:42px;max-height:120px;padding:10px 44px 10px 12px;border:1px solid var(--border-2);border-radius:10px;resize:vertical;font-size:12.5px}
+.chat-enviar .mic{bottom:6px}
+@media (max-width:900px){.chat{grid-template-columns:1fr}}
+
+/* Situação do cliente */
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.tile{background:#fff;border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+.tile small{display:block;color:var(--muted);font-size:10.5px;margin-bottom:4px}
+.tile b{font-size:18px;color:var(--strong)}
+.tile.ruim{border-color:#FCA5A5;background:#FEF2F2}.tile.ruim b{color:var(--red)}
+.tab{width:100%;border-collapse:collapse;font-size:12px}
+.tab th{text-align:left;color:var(--muted);font-size:10.5px;font-weight:700;padding:8px 10px;border-bottom:1px solid var(--border);text-transform:uppercase;letter-spacing:.03em}
+.tab td{padding:9px 10px;border-bottom:1px solid #F2F4F7}
+.tab .num{text-align:right;font-variant-numeric:tabular-nums}
+.tab tr.em-risco td{background:#FEF2F2}
+
+/* Edição rápida na Situação do cliente */
+.kv-edit{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px}
+.kv-edit input{min-height:30px;padding:0 8px;border:1px solid var(--border-2);border-radius:8px;font:inherit;font-size:12px}
+.kv-edit .btn{min-height:28px;padding:0 10px;font-size:11.5px}
+.lnk{background:none;border:0;padding:0;margin-left:6px;color:var(--primary);font:inherit;font-size:11.5px;font-weight:700;cursor:pointer}
+.lnk:hover{text-decoration:underline}
+.bloco-alerta{border-color:#F5C26B;background:#FFFBF0}
+
+/* Contatos (lateral da conversa) */
+.ct{border:1px solid var(--border);border-radius:9px;padding:10px 11px;margin-bottom:8px;background:#fff}
+.ct.ativo{border-color:var(--primary);box-shadow:0 0 0 2px rgba(58,134,255,.15)}
+.ct-cab{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ct-cab b{font-size:12.5px;margin-right:2px}
+.ct-linha{font-size:11.5px;color:#475467;margin-top:3px;overflow-wrap:anywhere}
+.ct-acoes{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.ct-acoes .btn{min-height:26px;padding:0 9px;font-size:11px}
+.ct-form{display:grid;gap:8px;margin-top:10px}
+.ct-form .campo input,.ct-form .campo select{min-height:32px}
+.contato{border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:10px;background:#fff}
+.contato-cab{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.contato-cab b{font-size:12.5px}
+.contato-cab .dir{margin-left:auto}
+.contato .campos{grid-template-columns:repeat(3,minmax(0,1fr))}
+
+/* Desfecho */
+.escolha{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.op{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border:1.5px solid var(--border);border-radius:10px;background:#fff;cursor:pointer;text-align:left}
+.op.on{border-color:var(--primary);background:var(--primary-50)}
+.op b{display:block;font-size:13px;color:var(--strong);margin-bottom:2px}
+.op span span{font-size:11.5px;color:var(--muted)}
+.op .radio{width:16px;height:16px;border-radius:50%;border:2px solid var(--border-2);margin-top:2px;flex:0 0 auto}
+.op.on .radio{border-color:var(--primary);box-shadow:inset 0 0 0 3px #fff;background:var(--primary)}
+.passos{display:grid;gap:14px}
+.passo{background:#fff;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.passo-cab{display:flex;align-items:center;gap:12px;padding:13px 16px;cursor:pointer;width:100%;border:0;background:none;text-align:left}
+.passo-cab .n{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:800;background:#F2F4F7;color:#475467}
+.passo-cab b{font-size:13px;color:var(--strong)}
+.passo-cab .bdg{margin-left:auto}
+.passo-corpo{display:none;padding:14px 16px 16px;border-top:1px solid #F2F4F7}
+.passo.aberto .passo-corpo{display:block}
+.canal{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.canal label{display:flex;gap:8px;align-items:center;padding:9px 11px;border:1px solid var(--border-2);border-radius:8px;font-size:12px;font-weight:600;cursor:pointer}
+.canal input{accent-color:var(--primary)}
+.link-conf{margin-top:12px;padding:12px;border:1px solid #cfe0ff;border-radius:9px;background:#F0F4FF}
+.link-conf textarea{width:100%;min-height:120px;font-size:12px}
+.selo-conf{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#F2F4F7;color:#344054}
+.selo-conf.ok{background:#ECFDF5;color:#047857}.selo-conf.esp{background:#FFFBEB;color:#B45309}.selo-conf.cor{background:#FEF2F2;color:#B91C1C}
+
+/* Rodapé */
+.rodape{display:flex;align-items:center;gap:10px;padding:12px 24px;border-top:1px solid var(--border);background:#fff;flex:0 0 auto}
+.rodape .msg{margin-right:auto}
+.sujo{display:none;align-items:center;gap:8px;padding:7px 12px;border-radius:8px;background:#FFE4E6;border:1px solid #FDA4AF;color:#9F1239;font-weight:800;font-size:12px}
+.sujo::before{content:"";width:8px;height:8px;border-radius:50%;background:#E11D48}
+.rodape.com-sujo .sujo{display:inline-flex}
+.rodape .btn.prim{min-width:200px}
+
+@media (max-width:900px){
+  .grade,.escolha{grid-template-columns:1fr}
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cab-linha{flex-wrap:wrap}
+  .cab-dados{margin-left:0;width:100%}
+  .contato .campos,.campos,.kvs,.canal{grid-template-columns:1fr}
+  .caso-overlay{padding:0}
+  .caso{height:100%;border-radius:0}
+}
+
+/* MODAL */
+.modal{position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:30;display:none;align-items:center;justify-content:center;padding:16px}
+.modal.aberto{display:flex}
+.modal-box{background:#fff;border-radius:12px;width:min(560px,100%);max-height:92vh;overflow-y:auto;padding:20px 22px;display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 50px rgba(15,23,42,.25)}
+.modal-box h3{margin:0;font-size:16px;color:var(--strong)}
+.modal-box a{color:var(--primary-dark);font-weight:600}
+.modal-acoes{display:flex;gap:8px;justify-content:flex-end}
+
+@media (max-width:700px){
+  .page{padding:12px}
+  .kanban{padding:0 12px 16px}
+  .topbar{padding:0 13px}
+  .brand span{display:none}
+  .metrics{grid-template-columns:repeat(2,1fr)}
+  .toolbar input[type=search]{width:100%}
+  .toolbar select{flex:1;min-width:130px}
+  .grid{grid-template-columns:1fr}
+}
+.modal-box .campos{margin-top:4px}
+.modal-box .campo textarea{min-height:90px}
+</style>
+</head>
+<body>
+<script>if(window.self!==window.top)document.body.classList.add('embutido')</script>
+
+<div class="login-overlay" id="login-overlay">
+  <div class="login-card">
+    <div class="login-logo">CS <span>Hub</span></div>
+    <div class="login-sub">Acompanhamento de clientes</div>
+    <input class="login-input" type="password" id="login-input" placeholder="Senha de acesso" onkeydown="if(event.key==='Enter')doLogin()">
+    <button class="login-btn" onclick="doLogin()">Entrar</button>
+    <div class="login-error" id="login-error"></div>
+  </div>
+</div>
+
+<header class="topbar">
+  <div class="brand">CS Hub <span>· Acompanhamento de clientes</span></div>
+  <div class="top-actions">
+    <button type="button" onclick="carregar()" title="Recarregar"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>Atualizar</button>
+    <span class="user-badge" id="user-badge"></span>
+    <button type="button" onclick="doLogout()"><svg class="i" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>Sair</button>
+  </div>
+</header>
+
+<main>
+  <div class="page">
+    <div id="aviso-config"></div>
+    <section class="metrics" id="resumo" aria-label="Indicadores"></section>
+    <section class="toolbar" aria-label="Filtros">
+      <input type="search" id="f-busca" placeholder="Buscar por razão social ou CNPJ" oninput="render()">
+      <select id="f-gerente" onchange="render()" style="display:none"></select>
+      <select id="f-tipo" onchange="render()"><option value="">Todos os tipos</option></select>
+      <label><input type="checkbox" id="f-alerta" onchange="render()"> Só com alerta</label>
+      <label><input type="checkbox" id="f-encerrados" onchange="render()"> Mostrar finalizados (últimos 90 dias)</label>
+      <button type="button" class="btn prim" style="margin-left:auto" onclick="abrirNovo()"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>Novo acompanhamento</button>
+      <button type="button" class="btn-embutido" style="margin-left:0" onclick="carregar()" title="Recarregar"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>Atualizar</button>
+    </section>
+  </div>
+  <section class="kanban" id="board" aria-label="Quadro de acompanhamentos"><div class="estado">Carregando…</div></section>
+</main>
+
+<div class="caso-overlay" id="caso-overlay" onclick="if(event.target===this)fecharCaso()">
+  <section class="caso" role="dialog" aria-modal="true" aria-labelledby="titulo-caso">
+    <header class="cab" id="caso-cab"></header>
+    <div class="corpo" id="caso-corpo"></div>
+    <footer class="rodape" id="rodape">
+      <span class="msg" id="msg-salvar"></span>
+      <span class="sujo">Alterações não salvas</span>
+      <button class="btn" type="button" onclick="fecharCaso()">Fechar</button>
+      <button class="btn prim" type="button" id="btn-salvar" onclick="salvar()">Salvar alterações</button>
+    </footer>
+  </section>
+</div>
+
+<div class="modal" id="modal-novo"><div class="modal-box" id="modal-novo-box"></div></div>
+
+<script>
+'use strict';
+let session=null, casos=[], meta=null, atual=null, sujo={}, painelSujo={}, statusNovo=null;
+const ICONE={
+  fechar:'<svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+  externo:'<svg class="i" viewBox="0 0 24 24" style="width:13px;height:13px"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>'
+};
+const ICONE_MIC='<svg class="i" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>';
+const FINAL='finalizado';
+const DIAS_ENCERRADOS=90;
+const PALETA_GERENTE=[['#0E7490','#CFFAFE'],['#BE185D','#FCE7F3'],['#6D28D9','#EDE9FE'],['#B45309','#FEF3C7'],['#15803D','#DCFCE7'],['#1D4ED8','#DBEAFE']];
+const ABAS=[['acompanhamento','Acompanhamento'],['conversa','Conversa no WhatsApp'],['situacao','Situação do cliente'],['finalizar','Finalizar']];
+
+// ── utilidades ─────────────────────────────────────────────
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function reais(v){return v==null?'—':Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});}
+function dataBr(ms,hora){if(!ms)return '—';const d=new Date(Number(ms));return hora?d.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'}):d.toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});}
+function cnpjFmt(d){d=String(d||'').replace(/\D/g,'');if(d.length===14)return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5');if(d.length===11)return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/,'$1.$2.$3-$4');return d||'—';}
+function isoDeMs(ms){if(!ms)return '';return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo'}).format(new Date(Number(ms)));}
+function msDeIso(iso){return iso?Date.parse(iso+'T12:00:00-03:00'):null;}
+function diasDesde(ms){return ms?Math.floor((Date.now()-Number(ms))/86400000):0;}
+function plural(n,um,varios){return n+' '+(n===1?um:varios);}
+function cap(s){return s?s.charAt(0).toUpperCase()+s.slice(1):'';}
+function soDigitos(v){return String(v||'').replace(/\D/g,'');}
+function md(t){
+  return esc(t).split('\n').map(l=>{
+    let h=l.replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/_(.+?)_/g,'<i>$1</i>');
+    if(/^&gt;\s?/.test(h))return '<blockquote>'+h.replace(/^&gt;\s?/,'')+'</blockquote>';
+    if(/^- /.test(h))return '• '+h.slice(2)+'<br>';
+    return h+'<br>';
+  }).join('');
+}
+function iniciais(nome){return String(nome||'').replace(/\b(ltda|me|epp|eireli|s\/?a)\b\.?/gi,'').split(/\s+/).filter(Boolean).slice(0,2).map(p=>p[0]).join('').toUpperCase()||'—';}
+function tempoDeCasa(ms){
+  if(!ms)return null;
+  const meses=Math.floor((Date.now()-Number(ms))/(30.44*86400000));
+  if(meses<1)return 'menos de 1 mês';
+  const a=Math.floor(meses/12),m=meses%12;
+  return [a?plural(a,'ano','anos'):'',m?plural(m,'mês','meses'):''].filter(Boolean).join(' e ');
+}
+
+async function api(url,opts){
+  const r=await fetch(url,{credentials:'same-origin',...opts});
+  let data={};try{data=await r.json();}catch(_){}
+  if(r.status===401&&data.code==='sessao_invalida'){encerrarSessao('Sua sessão expirou. Entre novamente.');throw new Error('sessao');}
+  if(!r.ok){const e=new Error(data.error||('Erro '+r.status));e.status=r.status;e.code=data.code;throw e;}
+  return data;
+}
+function apiPost(url,body){return api(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}
+
+// ── login (mesmo cookie do CS Hub) ─────────────────────────
+function aplicarSessao(s){
+  session={nivel:s.nivel,csm:s.csm||null,nome:s.nome};
+  document.getElementById('login-overlay').style.display='none';
+  document.getElementById('user-badge').textContent=s.nome;
+  if(session.nivel!=='gestao'&&session.nivel!=='csm'){
+    document.getElementById('board').innerHTML='<div class="estado">O Acompanhamento de clientes é para os gerentes de contas e a gestão.</div>';
+    return;
+  }
+  carregar();
+}
+async function doLogin(){
+  const inp=document.getElementById('login-input'),err=document.getElementById('login-error');
+  err.textContent='';if(!inp.value){err.textContent='Digite a senha.';return;}
+  try{const s=await apiPost('/api/login',{senha:inp.value});inp.value='';aplicarSessao(s);}
+  catch(e){err.textContent=e.message||'Senha incorreta.';}
+}
+async function doLogout(){try{await fetch('/api/login?action=logout',{method:'POST',credentials:'same-origin'});}catch(_){}encerrarSessao('');}
+function encerrarSessao(msg){
+  session=null;casos=[];fecharCaso(true);
+  document.getElementById('login-error').textContent=msg;
+  document.getElementById('login-overlay').style.display='flex';
+}
+async function restaurarSessao(){
+  try{
+    const r=await fetch('/api/login',{credentials:'same-origin'});
+    if(r.status===401){let d={};try{d=await r.json();}catch(_){}if(d.expirada)encerrarSessao('Sua sessão expirou. Entre novamente.');return;}
+    if(!r.ok)return;const s=await r.json();if(s&&s.autenticado)aplicarSessao(s);
+  }catch(_){}
+}
+
+// ── dados ──────────────────────────────────────────────────
+async function carregar(){
+  const board=document.getElementById('board');
+  if(!casos.length)board.innerHTML='<div class="estado">Carregando…</div>';
+  try{
+    const d=await api('/api/clickup?action=acompanhamentos');
+    casos=d.casos||[];meta=d.meta;
+    montarFiltros();renderAvisoConfig();render();
+    const novo=new URLSearchParams(location.search).get('novo');
+    if(novo&&!window._novoAberto){window._novoAberto=true;abrirNovo({carteiraId:novo});}
+  }catch(e){
+    if(e.message==='sessao')return;
+    board.innerHTML='<div class="estado">Não foi possível carregar: '+esc(e.message)+'</div>';
+  }
+}
+function renderAvisoConfig(){
+  const el=document.getElementById('aviso-config');
+  const f=[...(meta.faltando||[]).map(n=>'campo "'+n+'"'),...(meta.faltandoEtapas||[]).map(n=>'etapa "'+n+'"')];
+  el.innerHTML=f.length&&session.nivel==='gestao'?`<div class="aviso amarelo" style="margin-bottom:14px"><b>Falta configurar a lista Acompanhamentos no ClickUp:</b> ${f.map(esc).join(', ')}.</div>`:'';
+}
+function montarFiltros(){
+  const sg=document.getElementById('f-gerente');
+  if(session.nivel==='gestao'){
+    const v=sg.value;
+    sg.innerHTML='<option value="">Todos os gerentes</option>'+(meta.opcoes.gerente||[]).map(o=>`<option>${esc(o.nome)}</option>`).join('')+'<option value="__sem">Sem gerente</option>';
+    sg.value=v;sg.style.display='';
+  }
+  const st=document.getElementById('f-tipo');const v=st.value;
+  st.innerHTML='<option value="">Todos os tipos</option>'+(meta.opcoes.tipo||[]).map(o=>`<option>${esc(o.nome)}</option>`).join('');st.value=v;
+}
+function alertaDe(c){return (c.acompanhamento&&c.acompanhamento.alerta)||null;}
+function pesoAlerta(c){const a=alertaDe(c);return a?(a.nivel==='alto'?2:1):0;}
+
+function filtrados(){
+  const q=document.getElementById('f-busca').value.trim().toLowerCase();
+  const qd=q.replace(/\D/g,'');
+  const g=document.getElementById('f-gerente').value;
+  const t=document.getElementById('f-tipo').value;
+  const sa=document.getElementById('f-alerta').checked;
+  return casos.filter(c=>{
+    if(q&&!(c.razao||'').toLowerCase().includes(q)&&!(qd&&String(c.cnpj||'').includes(qd)))return false;
+    if(g==='__sem'&&c.gerente)return false;
+    if(g&&g!=='__sem'&&c.gerente!==g)return false;
+    if(t&&c.tipo!==t)return false;
+    if(sa&&!alertaDe(c))return false;
+    return true;
+  });
+}
+function render(){
+  if(!meta)return;
+  const lista=filtrados();
+  const mostrarFim=document.getElementById('f-encerrados').checked;
+  renderResumo(lista);
+  const cols=meta.etapas.filter(e=>mostrarFim||e.nome!==FINAL);
+  document.getElementById('board').innerHTML=cols.length?cols.map(e=>{
+    let itens=lista.filter(c=>c.status===e.nome);
+    if(e.nome===FINAL)itens=itens.filter(c=>diasDesde(c.fechadoEm||c.atualizadoEm)<=DIAS_ENCERRADOS);
+    itens.sort((a,b)=>(pesoAlerta(b)-pesoAlerta(a))||((a.criadoEm||0)-(b.criadoEm||0)));
+    return `<div class="column ${e.nome===FINAL?'ganho':''}">
+      <div class="column-head"><span class="column-title"><span class="dot" style="background:${esc(e.cor||'#98A2B3')}"></span>${esc(cap(e.nome))}</span><span class="count">${itens.length}</span></div>
+      <div class="column-body">${itens.length?itens.map(cardHtml).join(''):'<div class="empty">Nenhum acompanhamento nesta etapa</div>'}</div>
+    </div>`;
+  }).join(''):'<div class="estado">A lista Acompanhamentos ainda não tem etapas.</div>';
+}
+function selosDoCaso(c){
+  const b=[];const al=alertaDe(c);
+  if(al&&al.codigo==='retorno_vencido')b.push(`<span class="bdg red" title="${esc(al.texto)}">Retorno atrasado ${plural(al.dias,'dia','dias')}</span>`);
+  else if(al)b.push(`<span class="bdg yel" title="${esc(al.texto)}">Parado há ${al.dias} dias</span>`);
+  const p=c.painel||{};
+  if(!al&&p.proximoRetorno&&!c.encerrado)b.push(`<span class="bdg blu">Retorno ${dataBr(p.proximoRetorno)}</span>`);
+  if(c.encerrado&&p.resultado)b.push(`<span class="bdg ${/^objetivo/i.test(p.resultado)?'grn':/parte|outra/i.test(p.resultado)?'yel':'red'}">${esc(p.resultado)}</span>`);
+  return b;
+}
+function seloTipo(c){return c.tipo?`<span class="bdg">${esc(c.tipo)}</span>`:'';}
+function cardHtml(c){
+  const b=selosDoCaso(c);
+  const obj=String((c.painel||{}).objetivo||'').split('\n')[0].slice(0,90);
+  return `<article class="card" onclick="abrir('${esc(c.id)}')">
+    <h3>${esc(c.razao||c.nome)}</h3>
+    <p>CNPJ: ${esc(cnpjFmt(c.cnpj))}</p>
+    ${c.mensalidade!=null?`<p class="value">${reais(c.mensalidade)}/mês</p>`:''}
+    ${obj?`<p>${esc(obj)}</p>`:''}
+    <p>${tagGerente(c.gerente)} · há ${plural(diasDesde(c.criadoEm),'dia','dias')}</p>
+    ${b.length?`<div class="badges">${b.join('')}</div>`:''}
+    <div class="card-footer">${seloTipo(c)||'<span></span>'}<button class="details-button" type="button" onclick="event.stopPropagation();abrir('${esc(c.id)}')">Ver detalhes</button></div>
+  </article>`;
+}
+function renderResumo(lista){
+  const inicioMes=new Date();inicioMes.setDate(1);inicioMes.setHours(0,0,0,0);
+  const abertos=lista.filter(c=>!c.encerrado);
+  const fimMes=lista.filter(c=>c.encerrado&&(c.fechadoEm||c.atualizadoEm)>=inicioMes.getTime());
+  const atingidos=fimMes.filter(c=>/^objetivo atingido/i.test((c.painel||{}).resultado||'')).length;
+  const ret=abertos.filter(c=>alertaDe(c)?.codigo==='retorno_vencido').length;
+  const par=abertos.filter(c=>alertaDe(c)?.codigo==='sem_movimento').length;
+  const m=(v,rot,sub,extra,click)=>`<div class="metric ${extra||''}" ${click||''}><strong>${v}</strong><span>${rot}</span>${sub?`<span class="sub">${sub}</span>`:''}</div>`;
+  document.getElementById('resumo').innerHTML=
+    m(abertos.length,'Acompanhamentos abertos',reais(abertos.reduce((s,c)=>s+(c.mensalidade||0),0))+'/mês em carteira')+
+    m(abertos.filter(c=>c.status==='nova solicitação').length,'Novas solicitações','ainda sem início')+
+    m(ret,'Retornos atrasados','passou a data combinada',ret?'alerta clicavel':'',ret?'onclick="filtrarAlerta()"':'')+
+    m(par,'Parados na etapa','sem registro além do limite',par?'alerta clicavel':'',par?'onclick="filtrarAlerta()"':'')+
+    m(fimMes.length,'Finalizados no mês',fimMes.length?`${atingidos} com objetivo atingido`:'');
+}
+function filtrarAlerta(){document.getElementById('f-alerta').checked=true;render();}
+
+function corGerente(nome){
+  const ops=(meta&&meta.opcoes.gerente)||[];
+  const i=ops.findIndex(o=>o.nome===nome);
+  return i<0?null:PALETA_GERENTE[i%PALETA_GERENTE.length];
+}
+function estiloGerente(nome){const c=corGerente(nome);return c?`--gc:${c[0]};--gb:${c[1]}`:'';}
+function tagGerente(nome){return `<span class="tag-g" style="${estiloGerente(nome)}">${esc(nome||'Sem gerente')}</span>`;}
+function corEtapa(nome){return (meta.etapas.find(e=>e.nome===nome)||{}).cor||'#98A2B3';}
+function rotulo(chave,id){return (meta.opcoes[chave]||[]).find(o=>o.id===id)?.nome||null;}
+
+// ── detalhe (modal em abas) ────────────────────────────────
+let situ=null, situErro='', abaAtual='acompanhamento', conversaDados=null, conversaErro='', conversaTel='', contatoAberto=-1, histAberto=false, histFiltro='tudo', canalContato='Ligação';
+function painelAtual(){return {...(atual?.caso.painel||{}),...painelSujo};}
+function marcarPainel(parte){Object.assign(painelSujo,parte);mostrarSujo();}
+function marcar(chave,valor){sujo[chave]=valor;mostrarSujo();if(chave==='gerente'||chave==='tipo')renderCabecalho();}
+function valorAtual(chave,idKey){return chave in sujo?sujo[chave]:atual.caso[idKey||chave];}
+function temSujo(){return Object.keys(sujo).length||Object.keys(painelSujo).length||(statusNovo&&statusNovo!==atual?.caso.status);}
+function mostrarSujo(){
+  const r=document.getElementById('rodape');if(!r)return;
+  r.classList.toggle('com-sujo',!!temSujo());
+  const m=document.getElementById('msg-salvar');
+  if(temSujo()&&m.classList.contains('ok')){m.className='msg';m.textContent='';}
+}
+function sel(chave,idAtual,vazio){
+  const ops=meta.opcoes[chave]||[];const v=chave in sujo?sujo[chave]:idAtual;
+  return `<select onchange="marcar('${chave}',this.value||null)"><option value="">${esc(vazio||'—')}</option>${ops.map(o=>`<option value="${esc(o.id)}" ${o.id===v?'selected':''}>${esc(o.nome)}</option>`).join('')}</select>`;
+}
+function selLista(opcoes,atualV,onchange,vazio){
+  return `<select onchange="${onchange}"><option value="">${esc(vazio||'Selecione…')}</option>${opcoes.map(o=>`<option ${o===atualV?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
+}
+function kv(rot,val,full){return `<div class="kv ${full?'full':''}"><small>${esc(rot)}</small><div>${val==null||val===''?'—':val}</div></div>`;}
+
+async function abrir(id,aba){
+  sujo={};painelSujo={};statusNovo=null;atual=null;situ=null;situErro='';conversaDados=null;conversaErro='';conversaTel='';contatoAberto=-1;histAberto=false;histFiltro='tudo';
+  abaAtual=aba||'acompanhamento';
+  document.body.classList.add('caso-aberto');
+  const c=casos.find(x=>x.id===id);
+  document.getElementById('caso-cab').innerHTML=`<div class="cab-linha"><div><h2>${esc(c?.razao||'')}</h2><div class="sub">Carregando…</div></div>
+    <div class="cab-dados"><button class="close" type="button" aria-label="Fechar" onclick="fecharCaso()">${ICONE.fechar}</button></div></div>`;
+  document.getElementById('caso-corpo').innerHTML='<div class="msg">Carregando…</div>';
+  document.getElementById('msg-salvar').textContent='';mostrarSujo();
+  try{
+    atual=await api('/api/clickup?action=obter-acompanhamento&id='+encodeURIComponent(id));
+    renderCaso();carregarSituacao(false);
+    if(abaAtual==='conversa')carregarConversa();
+  }catch(e){
+    if(e.message==='sessao')return;
+    document.getElementById('caso-corpo').innerHTML='<div class="aviso vermelho">'+esc(e.message)+'</div>';
+  }
+}
+function fecharCaso(forcar){
+  if(!forcar&&atual&&temSujo()&&!confirm('Há alterações não salvas. Fechar mesmo assim?'))return;
+  sujo={};painelSujo={};statusNovo=null;atual=null;situ=null;
+  document.body.classList.remove('caso-aberto');
+}
+async function carregarSituacao(forcar){
+  if(!atual)return;const id=atual.caso.id;situErro='';
+  if(forcar){situ=null;renderSituacao();}
+  try{const d=await api('/api/clickup?action=situacao-acompanhamento&id='+encodeURIComponent(id));if(!atual||atual.caso.id!==id)return;situ=d;}
+  catch(e){if(e.message==='sessao')return;situErro=e.message;}
+  renderCabecalho();renderSituacao();
+}
+function renderCaso(){
+  renderCabecalho();
+  document.getElementById('caso-corpo').innerHTML=ABAS.map(([k])=>`<section class="painel ${k===abaAtual?'ativo':''}" id="p-${k}" role="tabpanel"></section>`).join('');
+  renderAcompanhamento();renderConversa();renderSituacao();renderFinalizar();
+  mostrarSujo();
+}
+function irAba(k){
+  abaAtual=k;
+  if(k==='conversa'&&!conversaDados&&!conversaErro)carregarConversa();
+  document.querySelectorAll('.aba').forEach(a=>a.setAttribute('aria-selected',String(a.dataset.aba===k)));
+  document.querySelectorAll('.painel').forEach(p=>p.classList.toggle('ativo',p.id==='p-'+k));
+  document.getElementById('caso-corpo').scrollTop=0;
+}
+function renderCabecalho(){
+  if(!atual)return;
+  const c=atual.caso,g=session.nivel==='gestao',nome=c.razao||c.nome,p=painelAtual();
+  const gerenteNome=g&&('gerente' in sujo)?rotulo('gerente',sujo.gerente):c.gerente;
+  const tipoNome=('tipo' in sujo)?rotulo('tipo',sujo.tipo):c.tipo;
+  const atraso=situ&&situ.encontrado?situ.boletos.filter(b=>b.situacao==='Vencido').length:0;
+  const selos=[`<span class="bdg" style="color:#fff;background:${esc(corEtapa(c.status))}">${esc(cap(c.status))}</span>`,
+    tipoNome?`<span class="bdg blu">${esc(tipoNome)}</span>`:'',
+    atraso?`<span class="bdg red">${plural(atraso,'boleto em atraso','boletos em atraso')}</span>`:'',...selosDoCaso(c)].filter(Boolean);
+  const al=alertaDe(c);
+  const faixa=al?`<div class="alerta-faixa ${al.nivel==='alto'?'vermelho':'amarelo'}"><span><b>${al.codigo==='retorno_vencido'?'Retorno atrasado':'Acompanhamento parado'}.</b> ${esc(al.texto)} Registre o contato em Acompanhamento ou combine uma nova data.</span></div>`:'';
+  const abertas=meta.etapas.filter(e=>e.nome!==FINAL).map(e=>e.nome);
+  const idx=abertas.indexOf(c.status);
+  const etapas=abertas.map((e,i)=>`<li class="${e===c.status?'atual':(c.encerrado||i<idx)?'feita':''}">${esc(cap(e))}</li>`).join('')+`<li class="${c.encerrado?'atual':''}">Finalizado</li>`;
+  const carteira=p.carteira&&p.carteira.url;
+  document.getElementById('caso-cab').innerHTML=`
+    <div class="cab-linha">
+      <div class="avatar">${esc(iniciais(nome))}</div>
+      <div style="min-width:0">
+        <h2 id="titulo-caso">${esc(nome)}</h2>
+        <div class="sub">CNPJ ${esc(cnpjFmt(c.cnpj))}${c.idNucleo?' · ID Núcleo '+esc(c.idNucleo):''} · aberto em ${dataBr(c.criadoEm,true)}${p.origem?' · origem: '+esc(p.origem):''}</div>
+        <div class="selos">${selos.join('')}
+          <span class="cab-links">${carteira?`<a href="${esc(carteira)}" target="_blank" rel="noopener">Carteira CSM ${ICONE.externo}</a>`:''}<a href="${esc(c.url)}" target="_blank" rel="noopener">Card no ClickUp ${ICONE.externo}</a></span></div>
+      </div>
+      <div class="cab-dados">
+        <div class="kv"><small>Mensalidade</small><b>${reais(c.mensalidade)}</b><div class="de">Carteira CSM</div></div>
+        <div class="kv gerente-dest" style="${estiloGerente(gerenteNome)}"><div><small>Gerente de contas</small>
+          ${g?sel('gerente',c.gerenteId,'Sem gerente'):`<b>${esc(c.gerente||'—')}</b>`}</div></div>
+        <button class="close" type="button" aria-label="Fechar" onclick="fecharCaso()">${ICONE.fechar}</button>
+      </div>
+    </div>
+    ${faixa}
+    <ol class="etapas">${etapas}</ol>
+    <nav class="abas" role="tablist">${ABAS.map(([k,n])=>`<button class="aba" type="button" role="tab" data-aba="${k}" aria-selected="${k===abaAtual}" onclick="irAba('${k}')">${n}</button>`).join('')}</nav>`;
+}
+
+// ── aba Acompanhamento ─────────────────────────────────────
+function renderAcompanhamento(){
+  const c=atual.caso,el=document.getElementById('p-acompanhamento'),p=painelAtual();
+  const statusSel=statusNovo||c.status;
+  el.innerHTML=`<div class="grade"><div>
+    <div class="bloco"><h3>Objetivo <span class="dica">o que este acompanhamento precisa resolver</span></h3>
+      <div class="campo ditavel"><textarea id="in-objetivo" placeholder="Ex.: entender por que o cliente parou de emitir NF-e pelo sistema e reativar o uso." oninput="marcarPainel({objetivo:this.value})">${esc(p.objetivo||'')}</textarea></div></div>
+    <div class="bloco"><h3>Registrar contato</h3>
+      <div class="campo"><label>Como foi</label><div class="chips">${meta.canaisContato.map(k=>`<button class="chip ${k===canalContato?'on':''}" type="button" onclick="canalContato='${k}';this.parentNode.querySelectorAll('.chip').forEach(x=>x.classList.toggle('on',x===this))">${esc(k)}</button>`).join('')}</div></div>
+      <div class="campo ditavel" style="margin-top:12px"><label for="novo-coment">O que foi conversado e combinado</label>
+        <textarea id="novo-coment" placeholder="Digite ou clique no microfone para ditar…"></textarea></div>
+      <div class="campos" style="margin-top:12px">
+        <div class="campo"><label for="sel-status">Etapa</label>
+          <select id="sel-status" onchange="statusNovo=this.value;mostrarSujo()">${meta.etapas.filter(e=>e.nome!==FINAL||c.status===FINAL).map(e=>`<option value="${esc(e.nome)}" ${e.nome===statusSel?'selected':''}>${esc(cap(e.nome))}</option>`).join('')}</select></div>
+        <div class="campo"><label for="in-retorno">Próximo retorno combinado</label><input type="date" id="in-retorno" value="${isoDeMs(p.proximoRetorno)}"></div>
+      </div>
+      <div class="acoes"><button class="btn prim" type="button" id="btn-registrar" onclick="registrarContato()">Registrar</button><span class="msg" id="msg-coment">Vai para os movimentos e para o comentário do card. Salva também as outras alterações.</span></div>
+    </div>
+  </div><div>
+    <div class="bloco"><h3>Dados do acompanhamento</h3>
+      <div class="campos">
+        <div class="campo"><label>Tipo</label>${sel('tipo',c.tipoId,'Não informado')}</div>
+        <div class="campo"><label>Origem</label><div class="leve" style="padding-top:8px">${esc(p.origem||'—')}</div></div>
+      </div>
+      <div class="kvs" style="margin-top:12px">
+        ${kv('Aberto em',dataBr(c.criadoEm,true))}${kv('Na etapa desde',c.etapaDesde?dataBr(c.etapaDesde,true):'—')}
+        ${kv('Último registro',p.ultimoRegistro?dataBr(p.ultimoRegistro,true):'nenhum ainda')}${kv('Próximo retorno',p.proximoRetorno?dataBr(p.proximoRetorno):'não combinado')}
+      </div>
+      ${atual.descricao?`<details style="margin-top:10px"><summary>Ver descrição completa do card</summary><div class="desc pre" style="margin-top:8px;white-space:normal">${md(atual.descricao)}</div></details>`:''}
+    </div>
+    <div class="bloco" id="bloco-hist"></div>
+  </div></div>`;
+  ativarDitado(el);renderMovimentos();
+}
+function eventosDoCaso(){
+  const c=atual.caso,ev=[];
+  for(const x of atual.comentarios){
+    const painel=/\(painel\)/.test(x.texto);
+    const moveu=/\(painel\) moveu/.test(x.texto);
+    ev.push({titulo:painel?(x.texto.split(' (painel)')[0]||'Painel'):(x.autor||'Comentário'),texto:painel?x.texto.replace(/^.*?\(painel\):?\s*/,''):x.texto,data:x.data,tipo:moveu?'sistema':(/^\s*[^\n]*\(painel\):\s*\[Contato/.test(x.texto)?'time':'painel')});
+  }
+  ev.sort((a,b)=>(b.data||0)-(a.data||0));
+  ev.push({titulo:'Acompanhamento aberto',texto:painelAtual().origem?'Origem: '+painelAtual().origem:'',data:c.criadoEm,tipo:'sistema'});
+  return ev;
+}
+function renderMovimentos(){
+  const el=document.getElementById('bloco-hist');if(!el)return;
+  const todos=eventosDoCaso();
+  const filtrados=histFiltro==='tudo'?todos:todos.filter(e=>e.tipo===histFiltro);
+  const mostrar=histAberto?filtrados:todos.slice(0,4);
+  const F=[['tudo','Tudo'],['time','Contatos'],['painel','Painel'],['sistema','Sistema']];
+  el.innerHTML=`<h3>Movimentos <span class="dica">${histAberto?plural(filtrados.length,'movimento','movimentos'):`${mostrar.length} de ${todos.length}`}</span></h3>
+    ${histAberto?`<div class="filtros-hist">${F.map(([k,n])=>`<button class="chip ${k===histFiltro?'on':''}" type="button" onclick="histFiltro='${k}';renderMovimentos()">${n}</button>`).join('')}</div>`:''}
+    <ol class="timeline">${mostrar.map(e=>`<li class="ev ${e.tipo}"><span class="dot"></span><div><strong>${esc(e.titulo)}</strong>${e.texto?`<p>${esc(e.texto)}</p>`:''}<time>${dataBr(e.data,true)}</time></div></li>`).join('')||'<li class="msg">Nenhum movimento neste filtro.</li>'}</ol>
+    ${todos.length>4?`<div class="acoes"><button class="btn sec peq" type="button" onclick="histAberto=!histAberto;histFiltro='tudo';renderMovimentos()">${histAberto?'Mostrar só os últimos':`Ver histórico completo (${todos.length})`}</button></div>`:''}`;
+}
+async function registrarContato(){
+  const ta=document.getElementById('novo-coment'),m=document.getElementById('msg-coment');
+  const txt=ta.value.trim();
+  if(!txt){m.className='msg erro';m.textContent='Escreva o que foi conversado.';return;}
+  const ret=document.getElementById('in-retorno').value;
+  const partes=[`[Contato · ${canalContato}] ${txt}`];
+  if(ret)partes.push(`Próximo retorno: ${ret.split('-').reverse().join('/')}`);
+  if(ret!==isoDeMs(painelAtual().proximoRetorno))marcarPainel({proximoRetorno:ret?msDeIso(ret):null});
+  await salvar({registro:partes.join('\n'),msgEl:m});
+}
+
+// ── aba Conversa no WhatsApp (uTalk) ───────────────────────
+async function carregarConversa(){
+  if(!atual)return;
+  const id=atual.caso.id;conversaErro='';conversaDados=null;renderConversa();
+  try{
+    const d=await api('/api/clickup?action=conversa-acompanhamento&id='+encodeURIComponent(id)+(conversaTel?'&telefone='+encodeURIComponent(conversaTel):''));
+    if(!atual||atual.caso.id!==id)return;
+    conversaDados=d;if(d.telefone)conversaTel=d.telefone;
+  }catch(e){if(e.message==='sessao')return;conversaErro=e.message;}
+  renderConversa();
+}
+function diaChat(ms){
+  const d=new Date(ms),h=new Date();const f=x=>x.toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
+  if(f(d)===f(h))return 'hoje';
+  return d.toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo',day:'numeric',month:'long'});
+}
+function renderConversa(){
+  const el=document.getElementById('p-conversa');if(!el||!atual)return;
+  const d=conversaDados;let esquerda;
+  if(conversaErro)esquerda=`<div class="aviso amarelo">${esc(conversaErro)}</div><div class="acoes"><button class="btn sec" type="button" onclick="carregarConversa()">Tentar de novo</button></div>`;
+  else if(!d)esquerda='<div class="msg">Carregando a conversa do uTalk…</div>';
+  else if(d.semTelefone)esquerda='<div class="aviso amarelo">Nenhum contato com WhatsApp salvo neste acompanhamento. Adicione um contato ao lado e salve.</div>';
+  else{
+    let ultimoDia='';
+    const bolhas=(d.mensagens||[]).slice().sort((a,b)=>(a.dataMs||0)-(b.dataMs||0)).map(m=>{
+      const dia=m.dataMs?diaChat(m.dataMs):'';
+      const sep=dia&&dia!==ultimoDia?`<span class="dia-sep">${esc(dia)}</span>`:'';ultimoDia=dia||ultimoDia;
+      const hora=m.dataMs?new Date(m.dataMs).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}):'';
+      return sep+`<div class="bolha ${m.deCliente?'':'nos'}">${!m.deCliente?`<span class="autor">${esc(m.autor||'Equipe')}</span>`:''}${esc(m.texto)}<time>${hora}</time></div>`;
+    }).join('');
+    esquerda=`<div class="chat-janela">
+      <div class="chat-cab"><span class="avatar" style="width:32px;height:32px;font-size:12px">${esc(iniciais(d.contatoNome||d.contatoNomeUmbler||'?'))}</span>
+        <div><b>${esc(d.contatoNome||d.contatoNomeUmbler||'Contato')}</b><div class="msg">${esc(d.telefone||'')}${d.setor?' · setor '+esc(d.setor):''}${d.aberta===false?' · conversa encerrada no uTalk':''}</div></div>
+        <button class="btn sec peq dir" type="button" onclick="carregarConversa()">Atualizar</button></div>
+      <div class="chat-msgs" id="chat-msgs">${d.semConversa?'<span class="dia-sep">Ainda não há conversa com este contato no uTalk. A primeira mensagem abre a conversa.</span>':(bolhas||'<span class="dia-sep">Sem mensagens recentes.</span>')}</div>
+      <div class="chat-enviar"><div class="ditavel"><textarea id="txt-whats" rows="2" placeholder="Escreva ou dite a mensagem…"></textarea></div>
+        <button class="btn prim" type="button" id="btn-whats" onclick="enviarWhatsapp()">Enviar</button></div>
+      <div class="msg" id="msg-whats" style="padding:0 12px 10px"></div>
+    </div>
+    <div class="msg" style="margin-top:8px">Mesmo canal do uTalk do painel de implantação. Mostra as últimas 10 mensagens; o que você envia daqui fica nos movimentos.</div>`;
+  }
+  el.innerHTML=`<div class="chat"><div>${esquerda}</div><div id="contatos-lateral"></div></div>`;
+  renderContatos();ativarDitado(el);
+  const box=document.getElementById('chat-msgs');if(box)box.scrollTop=box.scrollHeight;
+}
+async function enviarWhatsapp(){
+  const ta=document.getElementById('txt-whats'),m=document.getElementById('msg-whats'),b=document.getElementById('btn-whats');
+  const txt=ta.value.trim();if(!txt){m.className='msg erro';m.textContent='Escreva a mensagem.';return;}
+  b.disabled=true;m.className='msg';m.textContent='Enviando pelo uTalk…';
+  try{
+    await apiPost('/api/clickup?action=whatsapp-acompanhamento',{id:atual.caso.id,telefone:conversaTel,mensagem:txt});
+    ta.value='';await carregarConversa();
+    const m2=document.getElementById('msg-whats');if(m2){m2.className='msg ok';m2.textContent='Enviada.';}
+  }catch(e){if(e.message!=='sessao'){m.className='msg erro';m.textContent=e.message;}}
+  finally{const b2=document.getElementById('btn-whats');if(b2)b2.disabled=false;}
+}
+function contatosAtuais(){const p=painelAtual();return Array.isArray(p.contatos)?p.contatos.map(c=>({...c})):[];}
+function renderContatos(){
+  const el=document.getElementById('contatos-lateral');if(!el)return;
+  const lista=contatosAtuais(),salvos='contatos' in painelSujo;
+  const emConversa=conversaDados&&conversaDados.telefone?soDigitos(conversaDados.telefone):'';
+  const mesmo=w=>{const x=soDigitos(w);return x&&emConversa&&(emConversa===x||emConversa==='55'+x);};
+  const inp=(i,k,v,tipo,ph)=>`<input ${tipo?`type="${tipo}"`:''} value="${esc(v||'')}" placeholder="${ph||''}" oninput="editarContato(${i},'${k}',this.value)">`;
+  el.innerHTML=`<div class="bloco"><h3>Contatos <button class="btn sec peq dir" type="button" onclick="adicionarContato()">Adicionar</button></h3>
+    ${lista.length?lista.map((k,i)=>`<div class="ct ${mesmo(k.whats)?'ativo':''}">
+      <div class="ct-cab"><b>${esc(k.nome||'Contato '+(i+1))}</b>${k.cargo?`<span class="leve" style="font-size:11px">${esc(k.cargo)}</span>`:''}</div>
+      <div class="ct-cab" style="margin-top:4px">${k.responsavel?'<span class="bdg grn">responsável</span>':''}${mesmo(k.whats)?'<span class="bdg">em conversa</span>':''}</div>
+      ${k.whats?`<div class="ct-linha">WhatsApp: ${esc(k.whats)}</div>`:''}${k.email?`<div class="ct-linha">${esc(k.email)}</div>`:''}${k.horario?`<div class="ct-linha">Melhor horário: ${esc(k.horario)}</div>`:''}
+      ${contatoAberto===i?`<div class="ct-form">
+        <div class="campo"><label>Nome</label>${inp(i,'nome',k.nome)}</div>
+        <div class="campo"><label>Cargo</label>${inp(i,'cargo',k.cargo)}</div>
+        <div class="campo"><label>WhatsApp</label>${inp(i,'whats',k.whats,'tel','(00) 00000-0000')}</div>
+        <div class="campo"><label>E-mail</label>${inp(i,'email',k.email,'email')}</div>
+        <div class="campo"><label>Melhor horário</label>${inp(i,'horario',k.horario,'','Ex.: quinta à tarde')}</div>
+        <label class="check"><input type="checkbox" ${k.responsavel?'checked':''} onchange="editarContato(${i},'responsavel',this.checked)"> É o responsável pela empresa</label>
+      </div>`:''}
+      <div class="ct-acoes">
+        ${k.whats&&!mesmo(k.whats)?`<button class="btn sec" type="button" onclick="conversarCom(${i})">Conversar</button>`:''}
+        <button class="btn" type="button" onclick="contatoAberto=contatoAberto===${i}?-1:${i};renderContatos()">${contatoAberto===i?'Fechar edição':'Editar'}</button>
+        <button class="btn" type="button" onclick="removerContato(${i})">Remover</button></div>
+    </div>`).join(''):'<div class="msg">Nenhum contato. Adicione quem vai acompanhar com você do lado do cliente.</div>'}
+    <div class="aviso amarelo" id="ct-salvar" style="margin-top:4px;${salvos?'':'display:none'}">Salve para usar os contatos alterados na conversa.</div>
+  </div>`;
+}
+function conversarCom(i){
+  if('contatos' in painelSujo){alert('Salve os contatos antes de abrir a conversa com eles.');return;}
+  const k=contatosAtuais()[i];if(!k||!k.whats)return;conversaTel=k.whats;carregarConversa();
+}
+function editarContato(i,k,v){
+  const lista=contatosAtuais();if(!lista[i])return;lista[i][k]=v;marcarPainel({contatos:lista});
+  if(k==='responsavel')renderContatos();else{const a=document.getElementById('ct-salvar');if(a)a.style.display='';}
+}
+function adicionarContato(){const lista=contatosAtuais();lista.push({nome:'',cargo:'',responsavel:!lista.length,whats:'',email:'',horario:''});contatoAberto=lista.length-1;marcarPainel({contatos:lista});renderContatos();}
+function removerContato(i){const lista=contatosAtuais();if(!confirm('Remover este contato?'))return;lista.splice(i,1);contatoAberto=-1;marcarPainel({contatos:lista});renderContatos();}
+
+// ── aba Situação do cliente ────────────────────────────────
+function renderSituacao(){
+  const el=document.getElementById('p-situacao');if(!el||!atual)return;
+  const c=atual.caso;
+  const topo=`<div class="acoes" style="margin:0 0 14px"><button class="btn sec" type="button" onclick="carregarSituacao(true)">Atualizar dados do LondriConnect</button>
+    <span class="msg">${situ&&situ.atualizadoEm?'Consultado em '+dataBr(situ.atualizadoEm,true):''}</span></div>`;
+  if(situErro){el.innerHTML=topo+`<div class="aviso amarelo">${esc(situErro)}</div>`;return;}
+  if(!situ){el.innerHTML=topo+'<div class="msg">Consultando o LondriConnect…</div>';return;}
+  if(!situ.encontrado){el.innerHTML=topo+`<div class="aviso amarelo">${esc(situ.motivo)}</div>`;return;}
+  const abertos=situ.boletos.filter(b=>b.situacao==='Vencido'||b.situacao==='A vencer');
+  const vencidos=situ.boletos.filter(b=>b.situacao==='Vencido');
+  const maiorAtraso=vencidos.reduce((m,b)=>Math.max(m,b.diasAtraso),0);
+  const somaItens=situ.itens.reduce((s,i)=>s+i.valor,0);
+  const seloB=s=>s==='Pago'?'<span class="bdg grn">pago</span>':s==='Vencido'?'<span class="bdg red">vencido</span>':s==='A vencer'?'<span class="bdg blu">a vencer</span>':'<span class="bdg">cancelado</span>';
+  el.innerHTML=topo+`
+    <div class="tiles">
+      <div class="tile"><small>Mensalidade (Carteira CSM)</small><b>${reais(c.mensalidade)}</b></div>
+      <div class="tile"><small>Cliente desde</small><b>${situ.clienteDesde?esc(tempoDeCasa(situ.clienteDesde)):'—'}</b></div>
+      <div class="tile ${vencidos.length?'ruim':''}"><small>Boletos em atraso</small><b>${vencidos.length}</b></div>
+      <div class="tile ${maiorAtraso?'ruim':''}"><small>Maior atraso</small><b>${maiorAtraso?plural(maiorAtraso,'dia','dias'):'—'}</b></div>
+    </div>
+    <div class="grade"><div>
+      <div class="bloco"><h3>Produtos contratados <span class="dica">${situ.contrato?`contrato ${dataBr(situ.contrato.inicio)} até ${dataBr(situ.contrato.fim)}`:'contrato vigente não encontrado'}</span></h3>
+        ${situ.itens.length?`<table class="tab"><thead><tr><th>Produto / plano</th><th class="num">Valor</th></tr></thead><tbody>
+          ${situ.itens.map(i=>`<tr><td>${esc(i.nome)}</td><td class="num">${reais(i.valor)}</td></tr>`).join('')}
+          <tr><td><b>Total no boleto</b></td><td class="num"><b>${reais(somaItens)}</b></td></tr></tbody></table>
+          <div class="msg" style="margin-top:8px">Itens do boleto de ${dataBr(Date.parse(situ.itensDoBoleto+'T12:00:00-03:00'))}.</div>`
+          :`<div class="msg">Não deu para separar os produtos pelo boleto. Aplicativos no cadastro: ${esc(situ.aplicativos||'—')}</div>`}
+      </div>
+      <div class="bloco"><h3>Cadastro</h3><div class="kvs">
+        ${kv('Situação',esc(situ.status))}${kv('Cidade/UF',esc(situ.cidadeUf))}
+        ${kv('Cliente desde',situ.clienteDesde?dataBr(situ.clienteDesde)+' <span class="leve">('+esc(tempoDeCasa(situ.clienteDesde))+')</span>':'<span class="leve">não encontrado</span>')}
+        ${kv('Aplicativos',esc(situ.aplicativos))}${kv('Em aberto',reais(abertos.reduce((s,b)=>s+b.valor,0)))}</div></div>
+    </div><div>
+      <div class="bloco"><h3>Boletos <span class="dica">últimos 12</span></h3>
+        ${situ.boletos.length?`<table class="tab"><thead><tr><th>Vencimento</th><th class="num">Valor</th><th>Situação</th><th class="num">Atraso</th></tr></thead><tbody>
+          ${situ.boletos.map(b=>`<tr><td>${dataBr(Date.parse(b.vencimento+'T12:00:00-03:00'))}</td><td class="num">${reais(b.valor)}</td><td>${seloB(b.situacao)}</td><td class="num">${b.diasAtraso?plural(b.diasAtraso,'dia','dias'):'—'}</td></tr>`).join('')}</tbody></table>`
+          :'<div class="msg">Nenhum boleto encontrado.</div>'}
+      </div>
+    </div></div>`;
+}
+
+// ── aba Finalizar ──────────────────────────────────────────
+function renderFinalizar(){
+  const el=document.getElementById('p-finalizar');if(!el||!atual)return;
+  const c=atual.caso,p=painelAtual();
+  el.innerHTML=`<div class="bloco"><h3>Como terminou</h3>
+    <div class="campos">
+      <div class="campo"><label>Resultado *</label>${selLista(meta.resultados,p.resultado||'',"marcarPainel({resultado:this.value})")}</div>
+      <div class="campo"><label>Oportunidade identificada <span class="leve">(opcional)</span></label><input value="${esc(p.oportunidade||'')}" placeholder="Ex.: interesse no Waipe, mais usuários…" oninput="marcarPainel({oportunidade:this.value})"></div>
+      <div class="campo full ditavel"><label>Resumo *</label><textarea placeholder="O que foi feito, o que mudou para o cliente e se ficou algo pendente." oninput="marcarPainel({resumoFinal:this.value})">${esc(p.resumoFinal||'')}</textarea></div>
+    </div>
+    ${c.encerrado?`<div class="aviso azul" style="margin-top:12px">Acompanhamento finalizado em ${dataBr(c.fechadoEm||c.atualizadoEm)}.</div>
+      <div class="acoes"><button class="btn sec" type="button" onclick="reabrir()">Reabrir acompanhamento</button></div>`
+    :`<div class="acoes"><button class="btn prim" type="button" onclick="finalizar()">Finalizar acompanhamento</button><span class="msg">Sai do quadro. Se não houver outro acompanhamento aberto do cliente, a marca "Em acompanhamento" sai da Carteira CSM.</span></div>`}
+  </div>`;
+  ativarDitado(el);
+}
+async function finalizar(){
+  const p=painelAtual();
+  if(!p.resultado||!String(p.resumoFinal||'').trim()){alert('Informe o resultado e escreva o resumo.');return;}
+  if(!confirm('Finalizar este acompanhamento?'))return;
+  statusNovo=FINAL;
+  await salvar({registro:`[Finalizado: ${p.resultado}] ${p.resumoFinal}${p.oportunidade?'\nOportunidade: '+p.oportunidade:''}`});
+}
+async function reabrir(){
+  const volta=meta.etapas.find(e=>e.nome==='em andamento')?.nome||meta.etapas[0]?.nome;
+  if(!volta||!confirm('Reabrir em "'+cap(volta)+'"?'))return;
+  statusNovo=volta;await salvar({registro:'Acompanhamento reaberto.'});
+}
+
+// ── ditado (Chrome/Edge) ───────────────────────────────────
+const Reconhecimento=window.SpeechRecognition||window.webkitSpeechRecognition;
+let ditadoAtivo=null;
+function ativarDitado(raiz){
+  raiz.querySelectorAll('.ditavel').forEach(caixa=>{
+    if(caixa.querySelector('.mic'))return;
+    const area=caixa.querySelector('textarea');
+    const b=document.createElement('button');
+    b.type='button';b.className='mic';b.title='Ditar (fale e clique de novo para parar)';b.innerHTML=ICONE_MIC;
+    caixa.appendChild(b);
+    b.addEventListener('click',()=>{
+      if(!Reconhecimento){alert('Este navegador não tem ditado. No Chrome ou no Edge funciona.');return;}
+      if(ditadoAtivo){const era=ditadoAtivo.botao;ditadoAtivo.rec.stop();if(era===b)return;}
+      const rec=new Reconhecimento();rec.lang='pt-BR';rec.continuous=true;rec.interimResults=false;
+      rec.onresult=ev=>{for(let i=ev.resultIndex;i<ev.results.length;i++){if(ev.results[i].isFinal){area.value+=(area.value&&!/\s$/.test(area.value)?' ':'')+ev.results[i][0].transcript.trim();area.dispatchEvent(new Event('input',{bubbles:true}));}}};
+      const fim=()=>{if(ditadoAtivo&&ditadoAtivo.rec===rec)ditadoAtivo=null;b.classList.remove('gravando');};
+      rec.onend=fim;rec.onerror=e=>{fim();if(e.error==='not-allowed')alert('O navegador bloqueou o microfone. Libere o acesso no cadeado da barra de endereço.');};
+      rec.start();ditadoAtivo={rec,botao:b};b.classList.add('gravando');
+    });
+  });
+}
+
+/** Salva tipo, gerente, dados do painel e etapa. opts.registro vira comentário no card. */
+async function salvar(opts){
+  if(!atual)return;opts=opts||{};
+  const msg=opts.msgEl||document.getElementById('msg-salvar'),btn=document.getElementById('btn-salvar');
+  const corpo={id:atual.caso.id,campos:{...sujo}};
+  if(Object.keys(painelSujo).length)corpo.campos.painel={...painelSujo};
+  if(statusNovo&&statusNovo!==atual.caso.status)corpo.status=statusNovo;
+  if(opts.registro)corpo.registro=opts.registro;
+  if(!Object.keys(corpo.campos).length&&!corpo.status&&!corpo.registro){msg.className='msg';msg.textContent='Nada para salvar.';return;}
+  btn.disabled=true;msg.className='msg';msg.textContent='Salvando…';
+  try{
+    const r=await apiPost('/api/clickup?action=salvar-acompanhamento',corpo);
+    const i=casos.findIndex(x=>x.id===r.caso.id);if(i>=0)casos[i]=r.caso;
+    sujo={};painelSujo={};statusNovo=null;contatoAberto=-1;
+    const aba=abaAtual,s=situ;
+    atual=await api('/api/clickup?action=obter-acompanhamento&id='+encodeURIComponent(r.caso.id));
+    situ=s;abaAtual=aba;renderCaso();render();
+    const m=document.getElementById('msg-salvar');m.className='msg ok';m.textContent=opts.registro?'Registrado e salvo.':'Salvo.';
+  }catch(e){
+    if(e.message==='sessao')return;
+    statusNovo=null;msg.className='msg erro';msg.textContent=e.message;
+  }finally{btn.disabled=false;}
+}
+
+// ── novo acompanhamento ────────────────────────────────────
+let novoCliente=null;
+function abrirNovo(pre){
+  novoCliente=null;
+  const box=document.getElementById('modal-novo-box');
+  box.innerHTML=`<h3>Novo acompanhamento</h3>
+    <div class="campo"><label>Cliente da carteira</label>
+      <div style="display:flex;gap:8px"><input id="nv-busca" placeholder="ID Núcleo ou CNPJ/CPF" onkeydown="if(event.key==='Enter')buscarClienteNovo()"><button class="btn sec" type="button" onclick="buscarClienteNovo()">Buscar</button></div></div>
+    <div id="nv-cliente"></div>
+    <div class="msg" id="nv-msg"></div>
+    <div class="modal-acoes"><button class="btn" type="button" onclick="fecharNovo()">Cancelar</button><button class="btn prim" type="button" id="nv-ok" onclick="criarNovo()" disabled>Abrir acompanhamento</button></div>`;
+  document.getElementById('modal-novo').classList.add('aberto');
+  if(pre&&pre.carteiraId)buscarClienteNovo(pre.carteiraId);
+  else setTimeout(()=>document.getElementById('nv-busca')?.focus(),50);
+}
+function fecharNovo(){document.getElementById('modal-novo').classList.remove('aberto');}
+async function buscarClienteNovo(carteiraId){
+  const m=document.getElementById('nv-msg'),alvo=document.getElementById('nv-cliente');
+  let q='';
+  if(carteiraId)q='carteiraId='+encodeURIComponent(carteiraId);
+  else{
+    const v=document.getElementById('nv-busca').value.trim(),d=soDigitos(v);
+    if(!d){m.className='msg erro';m.textContent='Digite o ID Núcleo ou o CNPJ/CPF.';return;}
+    q=(d.length===11||d.length===14)?'documento='+d:'idNucleo='+d;
+  }
+  m.className='msg';m.textContent='Buscando na Carteira CSM…';alvo.innerHTML='';document.getElementById('nv-ok').disabled=true;
+  try{
+    const r=await api('/api/clickup?action=cliente-acompanhamento&'+q);
+    novoCliente=r.cliente;m.textContent='';
+    alvo.innerHTML=`<div class="aviso azul"><b>${esc(r.cliente.nome)}</b><br>CNPJ ${esc(cnpjFmt(r.cliente.cnpj))}${r.cliente.idNucleo?' · ID Núcleo '+esc(r.cliente.idNucleo):''} · ${esc(r.cliente.gerente||'sem gerente')} · ${reais(r.cliente.mensalidade)}/mês</div>
+      ${r.abertos.length?`<div class="aviso amarelo">Já em acompanhamento: ${r.abertos.map(a=>esc((a.tipo||'sem tipo')+' ('+a.status+')')).join(', ')}.</div>`:''}
+      <div class="campos">
+        <div class="campo"><label>Tipo *</label><select id="nv-tipo"><option value="">Selecione…</option>${r.tipos.map(o=>`<option value="${esc(o.id)}">${esc(o.nome)}</option>`).join('')}</select></div>
+        <div class="campo"><label>Origem</label><select id="nv-origem"><option value="">Selecione…</option>${r.origens.map(o=>`<option>${esc(o)}</option>`).join('')}</select></div>
+        <div class="campo full"><label>Objetivo *</label><textarea id="nv-objetivo" placeholder="O que este acompanhamento precisa resolver."></textarea></div>
+      </div>`;
+    document.getElementById('nv-ok').disabled=false;
+  }catch(e){if(e.message!=='sessao'){m.className='msg erro';m.textContent=e.message;}}
+}
+async function criarNovo(repetir){
+  const m=document.getElementById('nv-msg'),b=document.getElementById('nv-ok');
+  if(!novoCliente)return;
+  const corpo={carteiraId:novoCliente.carteiraId,tipo:document.getElementById('nv-tipo').value,origem:document.getElementById('nv-origem').value,objetivo:document.getElementById('nv-objetivo').value.trim(),repetir:repetir===true};
+  if(!corpo.tipo){m.className='msg erro';m.textContent='Escolha o tipo.';return;}
+  if(!corpo.objetivo){m.className='msg erro';m.textContent='Descreva o objetivo.';return;}
+  b.disabled=true;m.className='msg';m.textContent='Abrindo…';
+  try{
+    const r=await apiPost('/api/clickup?action=criar-acompanhamento',corpo);
+    fecharNovo();await carregar();abrir(r.id);
+  }catch(e){
+    if(e.message==='sessao')return;
+    b.disabled=false;
+    if(e.code==='ja_aberto'&&confirm(e.message+'\n\nAbrir outro mesmo assim?'))return criarNovo(true);
+    m.className='msg erro';m.textContent=e.message;
+  }
+}
+
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(document.getElementById('modal-novo').classList.contains('aberto'))fecharNovo();else if(atual)fecharCaso();}});
+restaurarSessao();
+</script>
+</body>
+</html>

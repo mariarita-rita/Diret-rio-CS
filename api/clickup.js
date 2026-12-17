@@ -133,6 +133,7 @@ import {
 } from './_lib/http.js';
 import { exigirSessao, podeEscrever, pertenceAoCsm, ErroConfig } from './_lib/auth.js';
 import { ACOES_PAINEL_CANCELAMENTO, tratarPainelCancelamento } from './_lib/cancelamento-painel.js';
+import { ACOES_PAINEL_ACOMPANHAMENTO, tratarPainelAcompanhamento } from './_lib/acompanhamento-painel.js';
 import {
   alertasDaTask,
   alvoDaDescricaoAtividade,
@@ -375,6 +376,8 @@ export default async function handler(req, res) {
 
     // Painel de Cancelamentos: permissões próprias (gestao e csm), em _lib/cancelamento-painel.js.
     if (ACOES_PAINEL_CANCELAMENTO.has(acao)) return await tratarPainelCancelamento(req, res, sessao, acao);
+    // Acompanhamento de clientes: mesmas permissões, em _lib/acompanhamento-painel.js.
+    if (ACOES_PAINEL_ACOMPANHAMENTO.has(acao)) return await tratarPainelAcompanhamento(req, res, sessao, acao);
 
     if (req.method === 'GET' && acao === 'carteira') return await lerCarteira(res, sessao);
     if (req.method === 'GET' && acao === 'busca') return await lerBusca(res, sessao);

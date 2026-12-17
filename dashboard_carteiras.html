@@ -898,6 +898,7 @@ function buildTabs(){
 
   // Cancelamentos: só gerentes de contas e gestão (o servidor também barra os outros).
   if(session.nivel==='csm'||session.nivel==='gestao'){
+    tabsCarteira.push({id:'acompanhamentos',label:'🤝 Acompanhamento de clientes',csm:null});
     tabsCarteira.push({id:'cancelamentos',label:'🚨 Cancelamentos',csm:null});
   }
 
@@ -918,10 +919,20 @@ function buildTabs(){
   // Ativar primeira aba
   switchTab(primeiraAtiva, tabsCarteira[0]?.csm || null);
 }
+// Abas que são páginas do próprio CS Hub: ocupam a tela toda, sem moldura.
+const ABAS_INTEGRADAS = new Set(['cancelamentos','acompanhamentos']);
+// "Abrir acompanhamento" no detalhe do cliente: abre a aba já com o cliente escolhido.
+let _acompNovoId = null;
+function abrirAcompanhamentoNaAba(r){
+  if(!r||!r.id)return;
+  document.getElementById('detail-overlay').classList.remove('open');
+  _acompNovoId = r.id;
+  switchTab('acompanhamentos');
+}
 // A aba integrada vai do fim da barra de abas até o fim da janela, sem rolagem dupla.
 function ajustarAlturaIframe(){
   const f=document.querySelector('#iframe-section iframe');
-  if(!f||currentTab!=='cancelamentos')return;
+  if(!f||!ABAS_INTEGRADAS.has(currentTab))return;
   f.style.height=Math.max(400,window.innerHeight-(f.getBoundingClientRect().top+window.scrollY))+'px';
 }
 window.addEventListener('resize',ajustarAlturaIframe);
@@ -945,6 +956,7 @@ function switchTab(tabId,csm){
     waipe:        'https://diretoriocs.vercel.app/waipe-diagnostico.html',
     // Mesmo domínio: usa o mesmo cookie de sessão, sem pedir a senha de novo.
     cancelamentos:'cancelamentos.html',
+    acompanhamentos:'acompanhamentos.html',
   };
 
   if(tabId in ABAS_IFRAME){
@@ -955,10 +967,12 @@ function switchTab(tabId,csm){
 
     // Cancelamentos ocupa a tela toda, sem moldura: parece uma aba do próprio dashboard
     // (a página esconde o cabeçalho dela quando está aqui dentro).
-    const integrada = tabId==='cancelamentos';
+    const integrada = ABAS_INTEGRADAS.has(tabId);
     iframeSection.style.padding = integrada ? '0' : '1.5rem 2rem';
     iframeSection.style.maxWidth = integrada ? 'none' : '1440px';
-    iframeSection.innerHTML=`<iframe src="${ABAS_IFRAME[tabId]}" style="display:block;width:100%;height:calc(100vh - 100px);border:none;border-radius:${integrada?'0':'12px'}" allow="fullscreen"></iframe>`;
+    const src = ABAS_IFRAME[tabId] + (tabId==='acompanhamentos'&&_acompNovoId ? '?novo='+encodeURIComponent(_acompNovoId) : '');
+    _acompNovoId = null;
+    iframeSection.innerHTML=`<iframe src="${src}" style="display:block;width:100%;height:calc(100vh - 100px);border:none;border-radius:${integrada?'0':'12px'}" allow="fullscreen"></iframe>`;
     if(integrada) ajustarAlturaIframe();
     return;
   }
@@ -1811,7 +1825,7 @@ function openDetail(rStr,showMRR){
              font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px">
       🤝 Criar negócio no Moskit
     </button>
-    <button onclick="openAcompModal(_currentDetailCliente)"
+    <button onclick="abrirAcompanhamentoNaAba(_currentDetailCliente)"
       style="width:100%;margin-bottom:14px;padding:9px;border-radius:8px;border:none;
              background:linear-gradient(135deg,#16A34A,#15803D);color:#fff;font-size:13px;
              font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px">

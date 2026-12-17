@@ -2153,6 +2153,79 @@ export async function atribuirSePossivel(taskId, add = [], rem = []) {
 
 export { cfVal, cfOpcaoId };
 
+// ── Painel de Acompanhamento de clientes (lista Acompanhamentos) ──────────
+
+/** Um card por acompanhamento de cliente da carteira (sem relação com cancelamento). */
+export const LISTA_ACOMPANHAMENTOS = '1400440000019109';
+/** Checkbox "Em acompanhamento CSM" do card da Carteira CSM. */
+export const CF_CARTEIRA_EM_ACOMPANHAMENTO = '94b85690-3d47-4edf-9209-0a671cfb570b';
+
+/** Todas as tasks de uma lista (paginado, 100 por página). */
+export async function listarTasksDaLista(listaId) {
+  const todas = [];
+  for (let page = 0; page < 30; page++) {
+    const r = await cu(`/list/${listaId}/task?include_closed=true&subtasks=false&page=${page}`);
+    const tasks = Array.isArray(r.tasks) ? r.tasks : [];
+    todas.push(...tasks);
+    if (r.last_page !== false || tasks.length < 100) break;
+  }
+  return todas;
+}
+
+/** Etapas e campos (com opções) de uma lista. */
+export async function metaDaLista(listaId) {
+  const [lista, campos] = await Promise.all([cu(`/list/${listaId}`), cu(`/list/${listaId}/field`)]);
+  return { statuses: lista.statuses || [], campos: campos.fields || [] };
+}
+
+export async function criarTaskNaLista(listaId, payload) {
+  return cu(`/list/${listaId}/task`, { method: 'POST', body: JSON.stringify(payload) });
+}
+
+/** Tasks de uma lista com um campo igual a um valor (1 chamada, filtrada no ClickUp). */
+export async function tasksPorCampo(listaId, fieldId, valor) {
+  const filtro = encodeURIComponent(JSON.stringify([{ field_id: fieldId, operator: '=', value: valor }]));
+  const r = await cu(`/list/${listaId}/task?include_closed=true&custom_fields=${filtro}`);
+  return r.tasks || [];
+}
+
+/** Resumo de um card da Carteira CSM (null se a task não for da carteira). */
+export function resumoCarteira(t) {
+  if (!t || String(t.list?.id || '') !== LISTA_CARTEIRA) return null;
+  const idN = Number(cfVal(t, CF.ID_NUCLEO));
+  return {
+    id: t.id,
+    url: t.url || `https://app.clickup.com/t/${t.id}`,
+    nome: t.name,
+    cnpj: String(cfVal(t, CF.CNPJ) || '').replace(/\D/g, ''),
+    idNucleo: Number.isFinite(idN) && idN > 0 ? idN : null,
+    gerente: cfVal(t, CF.GERENTE),
+    mrr: Number(cfVal(t, CF.MRR)) || 0,
+    cidade: cfVal(t, CF.CIDADE),
+    status: String(t.status?.status || '').toLowerCase(),
+  };
+}
+
+/** Cliente da carteira pelo ID Núcleo ou pelo CNPJ/CPF (1 chamada). */
+export async function carteiraPorIdOuDocumento({ idNucleo, documento }) {
+  const n = Number(idNucleo);
+  if (Number.isFinite(n) && n > 0) {
+    const t = (await tasksPorCampo(LISTA_CARTEIRA, CF.ID_NUCLEO, n))[0];
+    return t ? resumoCarteira({ ...t, list: { id: LISTA_CARTEIRA } }) : null;
+  }
+  const d = String(documento || '').replace(/\D/g, '');
+  if (d.length !== 11 && d.length !== 14) return null;
+  // O campo da carteira guarda o documento com ou sem máscara: tenta os dois.
+  const mascara = d.length === 14
+    ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
+    : d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
+  for (const v of [d, mascara]) {
+    const t = (await tasksPorCampo(LISTA_CARTEIRA, CF.CNPJ, v))[0];
+    if (t) return resumoCarteira({ ...t, list: { id: LISTA_CARTEIRA } });
+  }
+  return null;
+}
+
 // ── Membros do workspace (para "Solicitante" e responsáveis) ──────────────
 
 let membrosCache = null;
