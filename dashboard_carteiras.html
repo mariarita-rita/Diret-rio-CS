@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>CS Hub — Londrisoft</title>
+<title>Gestão de clientes — Londrisoft</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
 *{box-sizing:border-box;margin:0;padding:0}
@@ -353,7 +353,7 @@ tr:not(.row-cancelado):hover td{background:var(--brand-bg);cursor:pointer}
       <div style="font-size:11px;color:rgba(255,255,255,0.35);margin-top:4px;letter-spacing:0.5px">CUSTOMER SUCCESS HUB</div>
     </div>
     <div class="login-title">Bem-vinda 👋</div>
-    <div class="login-sub">Digite sua senha para acessar o dashboard</div>
+    <div class="login-sub">Digite sua senha para acessar a Gestão de clientes</div>
     <input class="login-input" type="password" id="login-input" placeholder="Senha de acesso" onkeydown="if(event.key==='Enter')doLogin()">
     <button class="login-btn" onclick="doLogin()">Entrar</button>
     <div class="login-error" id="login-error"></div>
@@ -508,6 +508,11 @@ const CSMS  = ['Gian Luca','Patricia Carvalho'];
 // MRR Incrementado/Downsell e a linha "Meta" dos cards de gestão — e nem busca a
 // lista Metas. Para religar, basta voltar para true; o código ficou todo aqui.
 const MOSTRAR_METAS = false;
+
+// Visão Geral e abas de carteira por gerente DESLIGADAS temporariamente (dez/2026,
+// tela em reformulação). Sem elas nada usa a carteira, então ela nem é carregada:
+// economiza ~28 chamadas ao ClickUp por login. Para religar, voltar para true.
+const MOSTRAR_CARTEIRAS = false;
 
 // Limiares de equipe de RESERVA. A fonte da verdade é a linha "⭐ Equipe" da lista
 // Metas, que chega no `equipe` de cada período; estes valores só entram quando ela
@@ -668,6 +673,13 @@ async function loadAllData(forcar){
   // aqui nem a busca de clientes é relevante pro trabalho dele.
   if(session?.nivel==='ism'){
     document.getElementById('update-info').textContent='ISM — implantação';
+    return;
+  }
+  // Sem abas de carteira (MOSTRAR_CARTEIRAS), mesmo tratamento do consulta: só a
+  // busca, que carrega sozinha quando a aba abre.
+  if(!MOSTRAR_CARTEIRAS){
+    document.getElementById('update-info').textContent='';
+    if(forcar===true&&currentTab==='busca')carregarBusca(true);
     return;
   }
   const lbar=document.getElementById('lbar');
@@ -889,11 +901,11 @@ function buildTabs(){
   if(session.nivel==='csm'){
     // Sem "Visão Geral" para CSM: o backend só devolve a própria carteira, então
     // a aba seria uma cópia idêntica da aba abaixo.
-    tabsCarteira.push({id:'minha',label:session.csm,csm:session.csm});
+    if(MOSTRAR_CARTEIRAS)tabsCarteira.push({id:'minha',label:session.csm,csm:session.csm});
   } else if(session.nivel==='gestao'){
-    tabsCarteira.push({id:'geral',label:'Visão Geral',csm:null});
+    if(MOSTRAR_CARTEIRAS)tabsCarteira.push({id:'geral',label:'Visão Geral',csm:null});
     tabsCarteira.push({id:'fechamentos',label:'📁 Fechamentos',csm:null});
-    CSMS.forEach(c=>tabsCarteira.push({id:c,label:c,csm:c}));
+    if(MOSTRAR_CARTEIRAS)CSMS.forEach(c=>tabsCarteira.push({id:c,label:c,csm:c}));
   }
 
   // Cancelamentos: só gerentes de contas e gestão (o servidor também barra os outros).
