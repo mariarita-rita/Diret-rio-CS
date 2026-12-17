@@ -12,11 +12,9 @@
   --night:#000035;--text:#172033;--strong:#303030;--muted:#667085;--muted-2:#98A2B3;
   --border:#E4E7EC;--border-2:#D0D5DD;--bg:#F7F8FC;--col:#EEF1F7;--white:#fff;
   --green:#166534;--green-bg:#DCFCE7;--yellow:#92400E;--yellow-bg:#FEF3C7;--red:#991B1B;--red-bg:#FEE2E2;
-  --drawer-width:540px;
 }
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;color:var(--text);background:var(--bg);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px}
-body.drawer-open{overflow:hidden}
 button,input,select,textarea{font:inherit}
 svg.i{width:16px;height:16px;flex:0 0 auto;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 
@@ -91,44 +89,74 @@ svg.i{width:16px;height:16px;flex:0 0 auto;stroke:currentColor;fill:none;stroke-
 .bdg.grn{color:var(--green);background:var(--green-bg)}
 .bdg.blu{color:#1E40AF;background:var(--primary-100)}
 
-/* GAVETA */
-.drawer-overlay{position:fixed;inset:0;z-index:10;visibility:hidden;background:rgba(15,23,42,.42);opacity:0;transition:opacity .25s ease,visibility .25s ease}
-.drawer{position:fixed;top:0;right:0;z-index:11;display:flex;flex-direction:column;width:min(var(--drawer-width),100vw);height:100dvh;overflow:hidden;background:#fff;box-shadow:-12px 0 35px rgba(15,23,42,.18);transform:translateX(100%);transition:transform .28s ease;visibility:hidden}
-body.drawer-open .drawer-overlay{visibility:visible;opacity:1}
-body.drawer-open .drawer{transform:translateX(0);visibility:visible}
-.drawer-header{display:flex;align-items:flex-start;justify-content:space-between;gap:15px;padding:22px 24px;border-bottom:1px solid var(--border)}
-.eyebrow{display:block;margin-bottom:5px;color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.07em;text-transform:uppercase}
-.drawer-header h2{margin:0;font-size:19px;line-height:1.25;color:var(--strong)}
+/* CORES DOS GERENTES (definidas no script, por ordem das opções do campo) */
+.tag-g{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;font-size:10.5px;font-weight:800;color:var(--gc,#475467);background:var(--gb,#F2F4F7)}
+.tag-g::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.card .risco-card{color:var(--red);font-weight:700}
+
+/* MODAL DO CASO */
+body.caso-aberto{overflow:hidden}
+.caso-overlay{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center;padding:20px 24px;background:rgba(0,0,53,.45)}
+body.caso-aberto .caso-overlay{display:flex}
+.caso{width:min(1180px,100%);height:min(900px,100%);display:flex;flex-direction:column;background:#fff;border-radius:14px;box-shadow:0 24px 64px rgba(0,0,53,.35);overflow:hidden}
+.cab{padding:16px 24px 0;border-bottom:1px solid var(--border);flex:0 0 auto}
+.cab-linha{display:flex;align-items:flex-start;gap:14px}
+.avatar{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:var(--primary-50);color:var(--primary-dark);font-weight:800;font-size:14px;flex:0 0 auto}
+.cab h2{margin:0;font-size:17px;color:var(--strong)}
+.cab .sub{margin-top:3px;color:var(--muted);font-size:12px}
+.selos{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+.cab-links{display:inline-flex;gap:16px;margin-left:4px}
+.cab-links a{display:inline-flex;align-items:center;gap:4px;color:var(--primary-dark);font-size:12px;font-weight:600;text-decoration:none}
+.cab-links a:hover{text-decoration:underline}
+.cab-dados{margin-left:auto;display:flex;gap:18px;align-items:flex-start}
+.cab-dados .kv small{display:block;color:var(--muted);font-size:10px;margin-bottom:3px}
+.cab-dados .kv b{font-size:15px;color:var(--strong)}
+.cab-dados .kv .de{font-size:11px;color:var(--muted);font-weight:600;white-space:nowrap}
+.cab-dados .kv b{white-space:nowrap}
+.cab-dados .risco b{color:var(--red)}
+.gerente-dest{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:10px;color:var(--gc,#475467);background:var(--gb,#F2F4F7)}
+.gerente-dest small{color:inherit!important;opacity:.8}
+.gerente-dest select{border:0;background:transparent;color:inherit;font-weight:800;font-size:13px;padding:0;cursor:pointer;max-width:170px}
+.gerente-dest b{font-size:13px!important;color:inherit!important}
 .close{display:grid;flex:0 0 auto;width:34px;height:34px;place-items:center;color:#475467;background:#F2F4F7;border:0;border-radius:8px;cursor:pointer}
 .close:hover{background:#E4E7EC}
-.drawer-content{flex:1;overflow-y:auto;padding:21px 24px 30px}
-.summary{display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:center;padding-bottom:20px;border-bottom:1px solid var(--border)}
-.avatar{display:grid;width:44px;height:44px;place-items:center;color:#1E40AF;background:var(--primary-100);border-radius:50%;font-size:13px;font-weight:800}
-.summary h3{margin:0 0 4px;font-size:14px;color:var(--strong)}
-.summary p{margin:0;color:var(--muted);font-size:11px}
-.summary .linha-selos{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:7px;align-items:center}
-.summary .links{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:14px}
-.summary .links a{display:inline-flex;align-items:center;gap:5px;color:var(--primary-dark);font-size:12px;font-weight:600;text-decoration:none}
-.summary .links a:hover{text-decoration:underline}
+.alerta-faixa{margin-top:12px;display:flex;gap:10px;align-items:center;padding:8px 12px;border-radius:8px;font-size:12px}
+.alerta-faixa.azul{background:var(--primary-50);border:1px solid #BFDBFE;color:#1E3A8A}
+.alerta-faixa.amarelo{background:var(--yellow-bg);color:#78350F}
+.alerta-faixa.vermelho{background:var(--red-bg);color:#7F1D1D}
+.etapas{display:flex;margin:12px 0 0;padding:0;list-style:none}
+.etapas li{flex:1;padding:0 0 8px;font-size:10.5px;color:var(--muted-2);font-weight:600;text-align:center}
+.etapas li::before{content:"";display:block;height:4px;border-radius:2px;margin:0 2px 6px;background:var(--border)}
+.etapas li.feita::before{background:#93C5FD}
+.etapas li.atual{color:var(--primary-dark)}.etapas li.atual::before{background:var(--primary)}
+.abas{display:flex;gap:4px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.aba{display:inline-flex;align-items:center;gap:7px;padding:11px 14px;border:0;background:none;cursor:pointer;color:var(--muted);font-weight:700;font-size:12.5px;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.aba:hover{color:var(--strong)}
+.aba[aria-selected=true]{color:var(--primary-dark);border-bottom-color:var(--primary)}
+.aba .ponto{width:7px;height:7px;border-radius:50%;background:#F59E0B}
 
-.sec{padding:21px 0;border-bottom:1px solid var(--border)}
-.sec:last-child{border-bottom:0}
-.sec>h3{margin:0 0 13px;font-size:14px;color:var(--strong)}
-.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:17px 12px}
+.corpo{flex:1;overflow:auto;padding:20px 24px;background:#FCFCFD}
+.painel{display:none}.painel.ativo{display:block}
+.grade{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:18px;align-items:start}
+.bloco{background:#fff;border:1px solid var(--border);border-radius:10px;padding:16px 18px;margin-bottom:16px}
+.bloco>h3{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px;font-size:13px;color:var(--strong)}
+.bloco>h3 .dica{font-weight:500;color:var(--muted);font-size:11.5px}
+.bloco>h3 .dir{margin-left:auto}
+.bloco.ia{border-color:#BFDBFE;background:var(--primary-50)}
+.bloco.ia>h3{color:var(--primary-dark)}
+.bloco.ia select{height:28px;border:1px solid #BFDBFE;border-radius:6px;font-size:11px;background:#fff}
+.ia-txt{font-size:12.5px;line-height:1.55;color:#1E293B;white-space:pre-wrap}
+.kvs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px}
+.kv small{display:block;margin-bottom:3px;color:var(--muted);font-size:10px}
+.kv div{font-size:12px;font-weight:700;overflow-wrap:anywhere;color:var(--text)}
+.leve{font-weight:500;color:var(--muted)}
 .full{grid-column:1/-1}
-.kv small{display:block;margin-bottom:4px;color:var(--muted);font-size:10px}
-.kv div{overflow-wrap:anywhere;font-size:12px;font-weight:700;color:var(--text)}
-.highlight{padding:13px;background:#FFFAF0;border-left:3px solid #F59E0B;border-radius:6px}
-.highlight strong{display:block;margin-bottom:5px;color:var(--yellow);font-size:12px}
-.highlight p{margin:0;color:#78520A;font-size:11.5px;line-height:1.5}
-.highlight p+p{margin-top:6px}
-.tag-list{display:flex;flex-wrap:wrap;gap:7px}
-
-.campo{display:flex;flex-direction:column;gap:6px}
-.campo label,.field-label{color:#344054;font-size:11px;font-weight:800}
-.campo input,.campo select,.campo textarea,.control{width:100%;padding:9px 11px;color:var(--text);background:#fff;border:1px solid var(--border-2);border-radius:7px;outline:0;font-size:12px}
-.campo textarea,textarea.control{min-height:80px;resize:vertical}
-.campo input:focus,.campo select:focus,.campo textarea:focus,.control:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(58,134,255,.12)}
+.campos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+.campo{display:flex;flex-direction:column;gap:5px}
+.campo label,.field-label{color:#344054;font-size:11px;font-weight:700}
+.campo input,.campo select,.campo textarea{width:100%;min-height:36px;padding:7px 10px;color:var(--text);background:#fff;border:1px solid var(--border-2);border-radius:7px;outline:0;font-size:12px}
+.campo textarea{min-height:84px;resize:vertical}
+.campo input:focus,.campo select:focus,.campo textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(58,134,255,.12)}
 .check{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:#344054;cursor:pointer}
 .check input{accent-color:var(--primary);width:16px;height:16px}
 .pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--border);border-radius:7px;padding:10px 11px;font-size:12px;line-height:1.5}
@@ -136,50 +164,141 @@ body.drawer-open .drawer{transform:translateX(0);visibility:visible}
 .aviso.amarelo{background:var(--yellow-bg);color:#78350F}
 .aviso.vermelho{background:var(--red-bg);color:#7F1D1D}
 .aviso.azul{background:var(--primary-50);color:#1E3A8A;border:1px solid #BFDBFE}
-.avisos{display:flex;flex-direction:column;gap:8px;padding-top:16px}
+.avisos{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
 details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-size:12px}
 .desc{line-height:1.55}
 .desc blockquote{border-left:3px solid #A8C5FF;padding-left:8px;color:#374151;margin:4px 0}
+.highlight{padding:12px 13px;background:#FFFAF0;border-left:3px solid #F59E0B;border-radius:6px;font-size:12px;line-height:1.5;color:#78520A}
+.highlight strong{display:block;margin-bottom:4px;color:var(--yellow)}
+.highlight p{margin:0}.highlight p+p{margin-top:6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{padding:6px 11px;border:1px solid var(--border-2);border-radius:999px;background:#fff;font-size:11.5px;font-weight:600;color:#344054;cursor:pointer}
+.chip.on{border-color:var(--primary);background:var(--primary-50);color:var(--primary-dark)}
 
-.ia{background:var(--primary-50);border:1px solid #BFDBFE;border-radius:8px;padding:11px 12px;margin-bottom:8px}
-.ia .meta{font-size:10px;color:var(--muted);margin-bottom:4px}
-.ia .txt{white-space:pre-wrap;font-size:12px;line-height:1.5}
-
-.timeline{position:relative;display:grid;gap:18px;margin:0;padding:0;list-style:none}
-.timeline::before{position:absolute;top:5px;bottom:5px;left:5px;width:1px;background:var(--border-2);content:""}
-.timeline-item{position:relative;display:grid;grid-template-columns:12px 1fr;gap:12px}
-.timeline-dot{position:relative;z-index:1;width:11px;height:11px;margin-top:3px;background:var(--primary);border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 1px var(--primary)}
-.timeline-item.cinza .timeline-dot{background:var(--muted-2);box-shadow:0 0 0 1px var(--muted-2)}
-.timeline-content strong{display:block;margin-bottom:3px;font-size:12px;color:var(--strong)}
-.timeline-content p{margin:0 0 4px;color:#475467;font-size:11.5px;line-height:1.45;white-space:pre-wrap}
-.timeline-content time{color:var(--muted-2);font-size:10px}
-.timeline-item.os .timeline-dot{background:#7C3AED;box-shadow:0 0 0 1px #7C3AED}
-.timeline-item.os.cliente .timeline-dot{background:#fff;box-shadow:0 0 0 1px #7C3AED}
-.fonte-os{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:#F3E8FF;color:#6B21A8;font-size:9.5px;font-weight:600;vertical-align:1px}
-.timeline-legenda{display:flex;gap:14px;flex-wrap:wrap;margin:-4px 0 14px;color:var(--muted);font-size:10.5px}
-.timeline-legenda i{display:inline-block;width:9px;height:9px;margin-right:5px;border-radius:50%;vertical-align:-1px}
-
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 13px;border:0;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700;color:#344054;background:#F2F4F7}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 13px;border:0;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700;color:#344054;background:#F2F4F7;text-decoration:none}
 .btn:hover{background:#E4E7EC}
 .btn.prim{color:#fff;background:var(--primary)}
 .btn.prim:hover{background:var(--primary-dark)}
+.btn.sec{background:#fff;border:1px solid var(--border-2)}
+.btn.peq{min-height:30px;padding:0 10px;font-size:11.5px}
 .btn:disabled{opacity:.55;cursor:not-allowed}
+.acoes{display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.msg{font-size:11.5px;color:var(--muted)}
+.msg.erro{color:#DC2626}.msg.ok{color:#16A34A}
+
+/* Ditado */
+.ditavel{position:relative}
+.ditavel textarea{padding-right:44px}
+.mic{position:absolute;right:8px;bottom:8px;width:30px;height:30px;border:0;border-radius:50%;display:grid;place-items:center;background:#F2F4F7;color:#344054;cursor:pointer}
+.mic:hover{background:#E4E7EC}
+.mic.gravando{background:#EF4444;color:#fff;animation:pulsa 1.2s infinite}
+@keyframes pulsa{0%{box-shadow:0 0 0 0 rgba(239,68,68,.5)}100%{box-shadow:0 0 0 10px rgba(239,68,68,0)}}
+
+/* Serviços em risco */
+.serv-lista{display:grid;gap:6px}
+.serv{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;cursor:pointer;font-size:12px}
+.serv input{accent-color:#EF4444;width:15px;height:15px;margin:0}
+.serv.on{border-color:#FCA5A5;background:#FEF2F2}
+.serv b{font-weight:700}.serv .val{font-weight:800}
+.serv-total{display:flex;justify-content:space-between;margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--red-bg);color:var(--red);font-weight:800;font-size:12.5px}
+.serv-total span{font-weight:600}
 .servicos-edit{display:flex;flex-wrap:wrap;gap:6px}
 .servicos-edit label{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border:1px solid var(--border);border-radius:999px;font-size:12px;font-weight:600;cursor:pointer;background:#fff}
 .servicos-edit label:has(input:checked){border-color:var(--primary);background:#F0F4FF;color:var(--primary-dark)}
 .servicos-edit input{accent-color:var(--primary);margin:0}
+
+/* Linha do tempo */
+.timeline{position:relative;display:grid;gap:14px;margin:0;padding:0;list-style:none}
+.timeline::before{position:absolute;top:5px;bottom:5px;left:5px;width:1px;background:var(--border-2);content:""}
+.ev{position:relative;display:grid;grid-template-columns:12px 1fr;gap:12px}
+.ev .dot{position:relative;z-index:1;width:11px;height:11px;margin-top:3px;border:2px solid #fff;border-radius:50%;background:var(--primary);box-shadow:0 0 0 1px var(--primary)}
+.ev.time .dot{background:#7C3AED;box-shadow:0 0 0 1px #7C3AED}
+.ev.cliente .dot{background:#fff;box-shadow:0 0 0 1px #7C3AED}
+.ev.sistema .dot{background:var(--muted-2);box-shadow:0 0 0 1px var(--muted-2)}
+.ev strong{display:block;margin-bottom:3px;font-size:12px;color:var(--strong)}
+.ev p{margin:0 0 4px;color:#475467;font-size:11.5px;line-height:1.45;white-space:pre-wrap}
+.ev time{color:var(--muted-2);font-size:10px}
+.fonte{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:4px;background:#F3E8FF;color:#6B21A8;font-size:9.5px;font-weight:700;vertical-align:1px}
+.filtros-hist{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+
+/* Conversa (uTalk) */
+.chat{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+.chat-janela{background:#fff;border:1px solid var(--border);border-radius:10px;display:flex;flex-direction:column;height:min(560px,62vh)}
+.chat-cab{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--border)}
+.chat-cab b{font-size:13px}
+.chat-cab .dir{margin-left:auto}
+.chat-msgs{flex:1;overflow:auto;padding:16px;background:#F5F7FB;display:flex;flex-direction:column;gap:8px}
+.dia-sep{align-self:center;font-size:10.5px;color:var(--muted);background:#fff;border:1px solid var(--border);border-radius:999px;padding:2px 10px;margin:6px 0}
+.bolha{max-width:72%;padding:8px 11px;border-radius:10px;font-size:12.5px;line-height:1.45;background:#fff;border:1px solid var(--border);white-space:pre-wrap;overflow-wrap:anywhere}
+.bolha time{display:block;margin-top:3px;font-size:9.5px;color:var(--muted-2);text-align:right}
+.bolha.nos{align-self:flex-end;background:#DCF8C6;border-color:#C5E8B0}
+.bolha .autor{display:block;font-size:10.5px;font-weight:800;color:#0E7490;margin-bottom:2px}
+.chat-enviar{display:flex;gap:8px;align-items:flex-end;padding:10px;border-top:1px solid var(--border)}
+.chat-enviar .ditavel{flex:1}
+.chat-enviar textarea{width:100%;min-height:42px;max-height:120px;padding:10px 44px 10px 12px;border:1px solid var(--border-2);border-radius:10px;resize:vertical;font-size:12.5px}
+.chat-enviar .mic{bottom:6px}
+@media (max-width:900px){.chat{grid-template-columns:1fr}}
+
+/* Situação do cliente */
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.tile{background:#fff;border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+.tile small{display:block;color:var(--muted);font-size:10.5px;margin-bottom:4px}
+.tile b{font-size:18px;color:var(--strong)}
+.tile.ruim{border-color:#FCA5A5;background:#FEF2F2}.tile.ruim b{color:var(--red)}
+.tab{width:100%;border-collapse:collapse;font-size:12px}
+.tab th{text-align:left;color:var(--muted);font-size:10.5px;font-weight:700;padding:8px 10px;border-bottom:1px solid var(--border);text-transform:uppercase;letter-spacing:.03em}
+.tab td{padding:9px 10px;border-bottom:1px solid #F2F4F7}
+.tab .num{text-align:right;font-variant-numeric:tabular-nums}
+.tab tr.em-risco td{background:#FEF2F2}
+
+/* Contatos */
+.contato{border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:10px;background:#fff}
+.contato-cab{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.contato-cab b{font-size:12.5px}
+.contato-cab .dir{margin-left:auto}
+.contato .campos{grid-template-columns:repeat(3,minmax(0,1fr))}
+
+/* Desfecho */
+.escolha{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.op{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border:1.5px solid var(--border);border-radius:10px;background:#fff;cursor:pointer;text-align:left}
+.op.on{border-color:var(--primary);background:var(--primary-50)}
+.op b{display:block;font-size:13px;color:var(--strong);margin-bottom:2px}
+.op span span{font-size:11.5px;color:var(--muted)}
+.op .radio{width:16px;height:16px;border-radius:50%;border:2px solid var(--border-2);margin-top:2px;flex:0 0 auto}
+.op.on .radio{border-color:var(--primary);box-shadow:inset 0 0 0 3px #fff;background:var(--primary)}
+.passos{display:grid;gap:14px}
+.passo{background:#fff;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.passo-cab{display:flex;align-items:center;gap:12px;padding:13px 16px;cursor:pointer;width:100%;border:0;background:none;text-align:left}
+.passo-cab .n{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:800;background:#F2F4F7;color:#475467}
+.passo-cab b{font-size:13px;color:var(--strong)}
+.passo-cab .bdg{margin-left:auto}
+.passo-corpo{display:none;padding:14px 16px 16px;border-top:1px solid #F2F4F7}
+.passo.aberto .passo-corpo{display:block}
+.canal{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.canal label{display:flex;gap:8px;align-items:center;padding:9px 11px;border:1px solid var(--border-2);border-radius:8px;font-size:12px;font-weight:600;cursor:pointer}
+.canal input{accent-color:var(--primary)}
 .link-conf{margin-top:12px;padding:12px;border:1px solid #cfe0ff;border-radius:9px;background:#F0F4FF}
 .link-conf textarea{width:100%;min-height:120px;font-size:12px}
-.linha-acoes{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
 .selo-conf{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#F2F4F7;color:#344054}
 .selo-conf.ok{background:#ECFDF5;color:#047857}.selo-conf.esp{background:#FFFBEB;color:#B45309}.selo-conf.cor{background:#FEF2F2;color:#B91C1C}
-.drawer-footer{display:flex;align-items:center;gap:10px;padding:15px 24px;background:rgba(255,255,255,.96);border-top:1px solid var(--border);box-shadow:0 -5px 15px rgba(15,23,42,.04)}
-.drawer-footer .btn.prim{flex:1}
-.msg{font-size:11.5px;color:var(--muted)}
-.msg.erro{color:#DC2626}.msg.ok{color:#16A34A}
-.drawer-footer{flex-wrap:wrap}
-.drawer-footer .msg{order:-1;flex-basis:100%}
-.drawer-footer .msg:empty{display:none}
+
+/* Rodapé */
+.rodape{display:flex;align-items:center;gap:10px;padding:12px 24px;border-top:1px solid var(--border);background:#fff;flex:0 0 auto}
+.rodape .msg{margin-right:auto}
+.sujo{display:none;align-items:center;gap:8px;padding:7px 12px;border-radius:8px;background:#FFE4E6;border:1px solid #FDA4AF;color:#9F1239;font-weight:800;font-size:12px}
+.sujo::before{content:"";width:8px;height:8px;border-radius:50%;background:#E11D48}
+.rodape.com-sujo .sujo{display:inline-flex}
+.rodape .btn.prim{min-width:200px}
+
+@media (max-width:900px){
+  .grade,.escolha{grid-template-columns:1fr}
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cab-linha{flex-wrap:wrap}
+  .cab-dados{margin-left:0;width:100%}
+  .contato .campos,.campos,.kvs,.canal{grid-template-columns:1fr}
+  .caso-overlay{padding:0}
+  .caso{height:100%;border-radius:0}
+}
 
 /* MODAL */
 .modal{position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:30;display:none;align-items:center;justify-content:center;padding:16px}
@@ -198,7 +317,6 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
   .toolbar input[type=search]{width:100%}
   .toolbar select{flex:1;min-width:130px}
   .grid{grid-template-columns:1fr}
-  .drawer-header,.drawer-content,.drawer-footer{padding-right:18px;padding-left:18px}
 }
 </style>
 </head>
@@ -238,16 +356,18 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
   <section class="kanban" id="board" aria-label="Quadro de casos"><div class="estado">Carregando…</div></section>
 </main>
 
-<div class="drawer-overlay" onclick="fecharDrawer()"></div>
-<aside class="drawer" id="drawer" aria-labelledby="dr-titulo" aria-hidden="true">
-  <header class="drawer-header" id="dr-head"></header>
-  <div class="drawer-content" id="dr-body"></div>
-  <footer class="drawer-footer">
-    <button class="btn" type="button" onclick="fecharDrawer()">Fechar</button>
-    <button class="btn prim" type="button" id="btn-salvar" onclick="salvar()">Salvar alterações</button>
-    <span class="msg" id="msg-salvar"></span>
-  </footer>
-</aside>
+<div class="caso-overlay" id="caso-overlay" onclick="if(event.target===this)fecharCaso()">
+  <section class="caso" role="dialog" aria-modal="true" aria-labelledby="titulo-caso">
+    <header class="cab" id="caso-cab"></header>
+    <div class="corpo" id="caso-corpo"></div>
+    <footer class="rodape" id="rodape">
+      <span class="msg" id="msg-salvar"></span>
+      <span class="sujo">Alterações não salvas</span>
+      <button class="btn" type="button" onclick="fecharCaso()">Fechar</button>
+      <button class="btn prim" type="button" id="btn-salvar" onclick="salvar()">Salvar alterações</button>
+    </footer>
+  </section>
+</div>
 
 <div class="modal" id="modal-backup">
   <div class="modal-box" id="modal-backup-box"></div>
@@ -256,8 +376,8 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
 <script>
 'use strict';
 let session=null, casos=[], meta=null, atual=null, sujo={}, statusNovo=null;
-const ENCERRADOS=new Set(['retido','cancelado']);
-const NOMES_COLUNA={'retido':'Retido (ganho)','cancelado':'Cancelado (perdido)'};
+const ENCERRADOS=new Set(['retido','cancelado','não era risco']);
+const NOMES_COLUNA={'retido':'Retido (ganho)','cancelado':'Cancelado (perdido)','não era risco':'Não era risco'};
 const ICONE={
   fechar:'<svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
   externo:'<svg class="i" viewBox="0 0 24 24" style="width:13px;height:13px"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>'
@@ -389,8 +509,8 @@ function render(){
     let sub='';
     if(ENCERRADOS.has(e.nome)){
       itens=itens.filter(c=>diasDesde(c.fechadoEm||c.atualizadoEm)<=DIAS_ENCERRADOS);
-      const soma=itens.reduce((s,c)=>s+(e.nome==='retido'?(c.novoValor??c.mensalidade??0):(c.mensalidade??0)),0);
-      sub=`<div class="column-sub">${reais(soma)}/mês ${e.nome==='retido'?'retidos':'perdidos'}</div>`;
+      const soma=itens.reduce((s,c)=>s+(e.nome==='retido'?(c.novoValor??c.mensalidade??0):(valorEmRiscoCard(c)??c.mensalidade??0)),0);
+      sub=e.nome==='não era risco'?'':`<div class="column-sub">${reais(soma)}/mês ${e.nome==='retido'?'retidos':'perdidos'}</div>`;
     }
     itens.sort((a,b)=>(slaEstourado(b)-slaEstourado(a))||(pesoAlerta(b)-pesoAlerta(a))||((b.mensalidade||0)-(a.mensalidade||0)));
     const cls=e.nome==='retido'?'ganho':e.nome==='cancelado'?'perdido':'';
@@ -430,7 +550,8 @@ function cardHtml(c){
     <p>CNPJ: ${esc(cnpjFmt(c.cnpj))}</p>
     <p class="value">${c.mensalidade!=null?reais(c.mensalidade)+'/mês':'Sem mensalidade'}</p>
     ${linhaMotivo?`<p>${linhaMotivo}</p>`:''}
-    <p>${esc(c.gerente||'Sem gerente')} · há ${plural(diasDesde(c.criadoEm),'dia','dias')}</p>
+    ${(()=>{const r=valorEmRiscoCard(c);return r!=null&&c.mensalidade!=null&&Math.abs(r-c.mensalidade)>0.01?`<p class="risco-card">em risco ${reais(r)}/mês</p>`:'';})()}
+    <p>${tagGerente(c.gerente)} · há ${plural(diasDesde(c.criadoEm),'dia','dias')}</p>
     ${b.length?`<div class="badges">${b.join('')}</div>`:''}
     <div class="card-footer">${seloRisco(c)||'<span></span>'}<button class="details-button" type="button" onclick="event.stopPropagation();abrir('${esc(c.id)}')">Ver detalhes</button></div>
   </article>`;
@@ -448,9 +569,10 @@ function renderResumo(lista){
   document.getElementById('resumo').innerHTML=
     m(n(c=>c.status==='cliente em risco'),'Clientes em risco')+
     m(n(c=>c.status==='pedido de cancelamento'),'Pedidos sem tratativa')+
-    m(abertos.length,'Casos abertos',reais(abertos.reduce((s,c)=>s+(c.mensalidade||0),0))+'/mês em risco')+
+    m(abertos.length,'Casos abertos',reais(abertos.reduce((s,c)=>s+(valorEmRiscoCard(c)??c.mensalidade??0),0))+'/mês em risco')+
     m(retMes.length,'Retidos no mês',reais(retMes.reduce((s,c)=>s+(c.novoValor??c.mensalidade??0),0)))+
-    m(canMes.length,'Cancelados no mês',reais(canMes.reduce((s,c)=>s+(c.mensalidade||0),0)))+
+    m(canMes.length,'Cancelados no mês',reais(canMes.reduce((s,c)=>s+(valorEmRiscoCard(c)??c.mensalidade??0),0)))+
+    m(lista.filter(c=>c.status==='não era risco'&&doMes(c)).length,'Não era risco no mês','sinal que não se confirmou')+
     m(sla,'Pedidos sem 1º contato','SLA de 1 dia útil',sla?'alerta':'')+
     `<div class="metric ${sa?'alerta clicavel':''}" ${sa?'onclick="filtrarAcomp()" title="Ver só os casos sem acompanhamento real"':''}><strong>${sa}</strong><span>Sem acompanhamento real</span><span class="sub">segundo o Londrisoft OS</span></div>`+
     `<div class="metric ${bk?'alerta clicavel':''}" ${bk?'onclick="filtrarBackup()" title="Ver só os backups pendentes"':''}><strong>${bk}</strong><span>Backups a solicitar</span></div>`;
@@ -474,47 +596,116 @@ function eventosDoOS(com){
   return ev;
 }
 
-// ── detalhe ────────────────────────────────────────────────
-async function abrir(id){
-  sujo={};statusNovo=null;atual=null;
-  document.getElementById('msg-salvar').textContent='';
-  document.body.classList.add('drawer-open');
-  document.getElementById('drawer').setAttribute('aria-hidden','false');
+// ── detalhe do caso (modal em abas) ────────────────────────
+// Estado do caso aberto: o que veio do servidor (atual), o que mudou e ainda
+// não foi salvo (sujo = campos do card, painelSujo = parte do JSON do painel),
+// a situação do LondriConnect (situ) e a aba aberta.
+let conversaDados=null, conversaErro='', conversaTel='', painelSujo={}, situ=null, situErro='', abaAtual='acompanhamento', desfechoSel=null, histAberto=false, histFiltro='tudo', iaSel=0, canalContato='Ligação';
+const ABAS=[['acompanhamento','Acompanhamento'],['conversa','Conversa no WhatsApp'],['situacao','Situação do cliente'],['contatos','Cadastro e contatos'],['desfecho','Desfecho']];
+const ETAPAS_ABERTAS=['cliente em risco','pedido de cancelamento','em contato','em acompanhamento','em negociação'];
+const PALETA_GERENTE=[['#0E7490','#CFFAFE'],['#BE185D','#FCE7F3'],['#6D28D9','#EDE9FE'],['#B45309','#FEF3C7'],['#15803D','#DCFCE7'],['#1D4ED8','#DBEAFE']];
+const ICONE_MIC='<svg class="i" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>';
+
+/** Cor do gerente pela posição dele nas opções do campo (estável enquanto a lista não muda). */
+function corGerente(nome){
+  const ops=(meta&&meta.opcoes.gerente)||[];
+  const i=ops.findIndex(o=>o.nome===nome);
+  if(i<0)return null;
+  return PALETA_GERENTE[i%PALETA_GERENTE.length];
+}
+function estiloGerente(nome){const c=corGerente(nome);return c?`--gc:${c[0]};--gb:${c[1]}`:'';}
+function tagGerente(nome){return `<span class="tag-g" style="${estiloGerente(nome)}">${esc(nome||'Sem gerente')}</span>`;}
+
+/** Painel = o que está salvo + o que mudou nesta abertura. */
+function painelAtual(){return {...(atual?.caso.painel||{}),...painelSujo};}
+function marcarPainel(parte){Object.assign(painelSujo,parte);mostrarSujo();}
+function temSujo(){return Object.keys(sujo).length||Object.keys(painelSujo).length||(statusNovo&&statusNovo!==atual?.caso.status);}
+function mostrarSujo(){
+  const r=document.getElementById('rodape');if(!r)return;
+  r.classList.toggle('com-sujo',!!temSujo());
+  const m=document.getElementById('msg-salvar');
+  if(temSujo()&&m.classList.contains('ok')){m.className='msg';m.textContent='';}
+}
+
+/** Valor em risco: itens marcados > valor dos serviços do card > mensalidade. */
+function valorEmRisco(){
+  const p=painelAtual();
+  if(Array.isArray(p.itensRisco)&&p.itensRisco.length)return p.itensRisco.reduce((s,i)=>s+(Number(i.valor)||0),0);
+  const v=valorAtual('valorServicos');
+  if(v!=null)return Number(v);
+  return null;
+}
+function valorEmRiscoCard(c){
+  const p=c.painel||{};
+  if(Array.isArray(p.itensRisco)&&p.itensRisco.length)return p.itensRisco.reduce((s,i)=>s+(Number(i.valor)||0),0);
+  return c.valorServicos??null;
+}
+
+async function abrir(id,aba){
+  sujo={};painelSujo={};statusNovo=null;atual=null;situ=null;situErro='';conversaDados=null;conversaErro='';conversaTel='';histAberto=false;histFiltro='tudo';iaSel=0;desfechoSel=null;
+  abaAtual=aba||'acompanhamento';
+  document.body.classList.add('caso-aberto');
   const c=casos.find(x=>x.id===id);
-  document.getElementById('dr-head').innerHTML=cabecalhoDrawer(c?.razao||'');
-  document.getElementById('dr-body').innerHTML='<div class="msg">Carregando…</div>';
+  document.getElementById('caso-cab').innerHTML=`<div class="cab-linha"><div><h2>${esc(c?.razao||'')}</h2><div class="sub">Carregando…</div></div>
+    <div class="cab-dados"><button class="close" type="button" aria-label="Fechar" onclick="fecharCaso()">${ICONE.fechar}</button></div></div>`;
+  document.getElementById('caso-corpo').innerHTML='<div class="msg">Carregando…</div>';
+  document.getElementById('msg-salvar').textContent='';mostrarSujo();
   try{
     const d=await api('/api/clickup?action=obter-cancelamento&id='+encodeURIComponent(id));
-    atual=d;renderDrawer();
+    atual=d;desfechoSel=desfechoDoStatus(d.caso.status);renderCaso();
+    carregarSituacao(false);
+    if(abaAtual==='conversa')carregarConversa();
   }catch(e){
     if(e.message==='sessao')return;
-    document.getElementById('dr-body').innerHTML='<div class="aviso vermelho">'+esc(e.message)+'</div>';
+    document.getElementById('caso-corpo').innerHTML='<div class="aviso vermelho">'+esc(e.message)+'</div>';
   }
 }
-function fecharDrawer(forcar){
-  if(!forcar&&(Object.keys(sujo).length||statusNovo)&&!confirm('Há alterações não salvas. Fechar mesmo assim?'))return;
-  sujo={};statusNovo=null;atual=null;
-  document.body.classList.remove('drawer-open');
-  document.getElementById('drawer').setAttribute('aria-hidden','true');
+function fecharCaso(forcar){
+  if(!forcar&&atual&&temSujo()&&!confirm('Há alterações não salvas. Fechar mesmo assim?'))return;
+  sujo={};painelSujo={};statusNovo=null;atual=null;situ=null;
+  document.body.classList.remove('caso-aberto');
 }
+const fecharDrawer=fecharCaso;
+
+function desfechoDoStatus(s){
+  if(s==='retido'||s==='ajuste financeiro')return 'retido';
+  if(s==='pedido de cancelamento'||s==='inativação financeira'||s==='cancelado')return 'cancelamento';
+  if(s==='não era risco')return 'naorisco';
+  return null;
+}
+
+async function carregarSituacao(forcar){
+  if(!atual)return;
+  const id=atual.caso.id;
+  situErro='';
+  if(forcar){situ=null;renderSituacao();}
+  try{
+    const d=await api('/api/clickup?action=situacao-cancelamento&id='+encodeURIComponent(id));
+    if(!atual||atual.caso.id!==id)return;
+    situ=d;
+  }catch(e){
+    if(e.message==='sessao')return;
+    situErro=e.message;
+  }
+  renderCabecalho();renderSituacao();renderServicosRisco();
+}
+
 function kv(rot,val,full){return `<div class="kv ${full?'full':''}"><small>${esc(rot)}</small><div>${val==null||val===''?'—':val}</div></div>`;}
 function sel(chave,idAtual,vazio){
   const ops=(meta.opcoes[chave]||[]);
-  return `<select data-campo="${chave}" onchange="marcar('${chave}',this.value||null)"><option value="">${esc(vazio||'—')}</option>${ops.map(o=>`<option value="${esc(o.id)}" ${o.id===idAtual?'selected':''}>${esc(o.nome)}</option>`).join('')}</select>`;
+  const v=chave in sujo?sujo[chave]:idAtual;
+  return `<select data-campo="${chave}" onchange="marcar('${chave}',this.value||null)"><option value="">${esc(vazio||'—')}</option>${ops.map(o=>`<option value="${esc(o.id)}" ${o.id===v?'selected':''}>${esc(o.nome)}</option>`).join('')}</select>`;
+}
+function selLista(opcoes,atualV,onchange,vazio){
+  return `<select onchange="${onchange}"><option value="">${esc(vazio||'Selecione…')}</option>${opcoes.map(o=>`<option ${o===atualV?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
 }
 function marcar(chave,valor){
-  sujo[chave]=valor;
-  document.getElementById('msg-salvar').className='msg';
-  document.getElementById('msg-salvar').textContent='Alterações não salvas';
+  sujo[chave]=valor;mostrarSujo();
   if(chave==='naoCobrarMulta'||chave==='motivoIsencao')atualizarIsencao();
   if(chave==='planoGestor')atualizarBackupUi();
+  if(chave==='gerente')renderCabecalho();
 }
 function valorAtual(chave,idKey){return chave in sujo?sujo[chave]:atual.caso[idKey||chave];}
-
-function cabecalhoDrawer(titulo){
-  return `<div><span class="eyebrow">Detalhes do caso</span><h2 id="dr-titulo">${esc(titulo)}</h2></div>
-    <button class="close" type="button" aria-label="Fechar detalhes" onclick="fecharDrawer()">${ICONE.fechar}</button>`;
-}
 function iniciais(nome){
   return String(nome||'').replace(/\b(ltda|me|epp|eireli|s\/?a)\b\.?/gi,'').split(/\s+/).filter(Boolean).slice(0,2).map(p=>p[0]).join('').toUpperCase()||'—';
 }
@@ -526,208 +717,587 @@ function tempoDeCasa(ms){
   return [a?plural(a,'ano','anos'):'',m?plural(m,'mês','meses'):''].filter(Boolean).join(' e ');
 }
 function corEtapa(nome){return (meta.etapas.find(e=>e.nome===nome)||{}).cor||'#98A2B3';}
+function nomeEtapa(n){return NOMES_COLUNA[n]||cap(n);}
 
-function renderDrawer(){
-  const c=atual.caso, g=session.nivel==='gestao';
-  const nome=c.razao||c.nome;
-  document.getElementById('dr-head').innerHTML=cabecalhoDrawer(nome);
+// ── montagem ───────────────────────────────────────────────
+function renderCaso(){
+  renderCabecalho();
+  const corpo=document.getElementById('caso-corpo');
+  corpo.innerHTML=ABAS.map(([k])=>`<section class="painel ${k===abaAtual?'ativo':''}" id="p-${k}" role="tabpanel"></section>`).join('');
+  renderAcompanhamento();renderConversa();renderSituacao();renderContatos();renderDesfecho();
+  mostrarSujo();
+}
+function irAba(k){
+  abaAtual=k;
+  if(k==='conversa'&&!conversaDados&&!conversaErro)carregarConversa();
+  document.querySelectorAll('.aba').forEach(a=>a.setAttribute('aria-selected',String(a.dataset.aba===k)));
+  document.querySelectorAll('.painel').forEach(p=>p.classList.toggle('ativo',p.id==='p-'+k));
+  document.getElementById('caso-corpo').scrollTop=0;
+}
 
-  const ia=atual.comentarios.filter(x=>/^\s*\[Análise IA/i.test(x.texto));
-  const outros=atual.comentarios.filter(x=>!/^\s*\[Análise IA/i.test(x.texto));
-  const tags=[seloRisco(c),...selosDoCaso(c)].filter(Boolean);
-  const avisos=[];
-  if(c.responsavel&&/^n/i.test(c.responsavel))avisos.push('<div class="aviso amarelo">Quem pediu <b>não é o responsável</b> pela empresa (disse que o responsável pediu). Confirme a autorização no contato.</div>');
-  if(c.status==='ajuste financeiro'&&!c.formFinanceiro)avisos.push('<div class="aviso azul">Retido com ajuste: envie o formulário ao financeiro com o novo valor e as condições, e marque "Formulário ao financeiro enviado".</div>');
-
-  const eventos=[];
-  for(const x of outros){
-    if(RE_OS.test(x.texto))eventos.push(...eventosDoOS(x));
-    else eventos.push({titulo:x.autor||'Comentário',texto:x.texto,data:x.data});
-  }
-  eventos.sort((a,b)=>(b.data||0)-(a.data||0));
-  eventos.push({titulo:'Caso criado',texto:c.origem?'Origem: '+c.origem:'',data:c.criadoEm,cinza:true});
+function renderCabecalho(){
+  if(!atual)return;
+  const c=atual.caso,g=session.nivel==='gestao',nome=c.razao||c.nome;
+  const gerenteNome=g&&('gerente' in sujo)?rotulo('gerente',sujo.gerente):c.gerente;
+  const risco=valorEmRisco();
+  const atraso=situ&&situ.encontrado?situ.boletos.filter(b=>b.situacao==='Vencido').length:0;
+  const selos=[`<span class="bdg" style="color:#fff;background:${esc(corEtapa(c.status))}">${esc(nomeEtapa(c.status))}</span>`,seloRisco(c),
+    atraso?`<span class="bdg red">${plural(atraso,'boleto em atraso','boletos em atraso')}</span>`:'',...selosDoCaso(c)].filter(Boolean);
   const ac=c.acompanhamento||{};
-  if(ac.alerta)avisos.unshift(`<div class="aviso ${ac.alerta.nivel==='alto'?'vermelho':'amarelo'}"><b>${ac.alerta.nivel==='alto'?'Etapa sem registro de contato':'Sem acompanhamento real'}.</b> ${esc(ac.alerta.texto)} Se o contato foi feito por outro meio, registre na linha do tempo.</div>`);
-  if(ac.clienteProcurou)avisos.push(`<div class="aviso azul">O cliente falou conosco em <b>${dataBr(ac.clienteProcurou,true)}</b>, depois da última interação do time. Veja na linha do tempo.</div>`);
-
-  document.getElementById('dr-body').innerHTML=`
-    <section class="summary">
+  let faixa='';
+  if(ac.alerta)faixa=`<div class="alerta-faixa ${ac.alerta.nivel==='alto'?'vermelho':'amarelo'}"><span><b>${ac.alerta.nivel==='alto'?'Etapa sem registro de contato':'Sem acompanhamento real'}.</b> ${esc(ac.alerta.texto)} Se o contato foi feito por outro meio, registre em Acompanhamento.</span></div>`;
+  else if(ac.clienteProcurou)faixa=`<div class="alerta-faixa azul"><span>O cliente falou conosco em <b>${dataBr(ac.clienteProcurou,true)}</b>, depois da última interação do time. Veja os movimentos em Acompanhamento.</span></div>`;
+  const idx=ETAPAS_ABERTAS.indexOf(c.status);
+  const enc=ENCERRADOS.has(c.status)||!ETAPAS_ABERTAS.includes(c.status);
+  const etapas=ETAPAS_ABERTAS.filter(e=>meta.etapas.some(x=>x.nome===e)).map((e,i)=>`<li class="${e===c.status?'atual':(enc||i<idx)?'feita':''}">${esc(nomeEtapa(e))}</li>`).join('')+
+    `<li class="${enc?'atual':''}">${enc?esc(nomeEtapa(c.status)):'Desfecho'}</li>`;
+  const semDesfecho=!ENCERRADOS.has(c.status);
+  document.getElementById('caso-cab').innerHTML=`
+    <div class="cab-linha">
       <div class="avatar">${esc(iniciais(nome))}</div>
-      <div><h3>${esc(nome)}</h3><p>CNPJ: ${esc(cnpjFmt(c.cnpj))} · aberto em ${dataBr(c.criadoEm,true)}</p></div>
-      <div class="linha-selos"><span class="badge" style="color:#fff;background:${esc(corEtapa(c.status))}">${esc(NOMES_COLUNA[c.status]||cap(c.status))}</span></div>
-      <div class="links">
-        ${c.carteiraUrl?`<a href="${esc(c.carteiraUrl)}" target="_blank" rel="noopener">Cliente na Carteira CSM ${ICONE.externo}</a>`:''}
-        <a href="${esc(c.url)}" target="_blank" rel="noopener">Card no ClickUp ${ICONE.externo}</a>
+      <div style="min-width:0">
+        <h2 id="titulo-caso">${esc(nome)}</h2>
+        <div class="sub">CNPJ ${esc(cnpjFmt(c.cnpj))}${c.idNucleo?' · ID Núcleo '+esc(c.idNucleo):''} · aberto em ${dataBr(c.criadoEm,true)}${c.origem?' · origem: '+esc(c.origem):''}</div>
+        <div class="selos">${selos.join('')}
+          <span class="cab-links">${c.carteiraUrl?`<a href="${esc(c.carteiraUrl)}" target="_blank" rel="noopener">Carteira CSM ${ICONE.externo}</a>`:''}<a href="${esc(c.url)}" target="_blank" rel="noopener">Card no ClickUp ${ICONE.externo}</a></span></div>
       </div>
-    </section>
-    ${avisos.length?`<div class="avisos">${avisos.join('')}</div>`:''}
-
-    <section class="sec"><h3>Resumo do cliente</h3><div class="grid">
-      ${kv('Valor mensal (Carteira CSM)',reais(c.mensalidade))}
-      <div class="campo"><label>Gerente responsável</label>${g?sel('gerente',c.gerenteId,'Sem gerente'):`<div style="font-size:12px;font-weight:700">${esc(c.gerente||'—')}</div>`}</div>
-      ${kv('Origem',esc(c.origem))}${kv('Primeiro contato',c.primeiroContato?dataBr(c.primeiroContato):'ainda não registrado')}
-      ${kv('Tempo como cliente',esc(tempoDeCasa(c.clienteDesde)||'—')+(c.clienteDesde?` <span style="font-weight:500;color:var(--muted)">(desde ${dataBr(c.clienteDesde)})</span>`:''))}
-      ${kv('Serviços citados',esc((c.servicos||[]).join(', ')))}
-      ${kv('Última interação do time (Londrisoft OS)',c.osUltimaInteracaoTime?dataBr(c.osUltimaInteracaoTime,true):(c.osSincronizadoAte?'nenhuma registrada':'—'))}
-      ${kv('Último contato do cliente (Londrisoft OS)',c.osUltimoContatoCliente?dataBr(c.osUltimoContatoCliente,true):(c.osSincronizadoAte?'nenhum registrado':'—'))}
-      ${kv('Na etapa atual desde',c.etapaDesde?dataBr(c.etapaDesde,true):'—')}
-      ${kv('Sincronizado com o Londrisoft OS até',c.osSincronizadoAte?dataBr(c.osSincronizadoAte,true):'ainda não sincronizado')}
+      <div class="cab-dados">
+        <div class="kv risco"><small>Valor em risco</small><b id="cab-risco">${risco!=null?reais(risco):reais(c.mensalidade)}</b><div class="de">${risco!=null&&c.mensalidade!=null?'de '+reais(c.mensalidade)+'/mês':'mensalidade total'}</div></div>
+        <div class="kv gerente-dest" style="${estiloGerente(gerenteNome)}"><div><small>Gerente de contas</small>
+          ${g?sel('gerente',c.gerenteId,'Sem gerente'):`<b>${esc(c.gerente||'—')}</b>`}</div></div>
+        <button class="close" type="button" aria-label="Fechar" onclick="fecharCaso()">${ICONE.fechar}</button>
+      </div>
     </div>
-    <div class="linha-acoes"><button class="btn" type="button" id="btn-os" onclick="pedirAtualizacaoOs()" ${c.osAtualizacaoPedida?'disabled':''}>${c.osAtualizacaoPedida?'Atualização do histórico pedida':'Atualizar histórico agora'}</button>
-      <span class="msg" id="msg-os">${c.osAtualizacaoPedida?'Entra na próxima rodada da rotina (de hora em hora, dias úteis, 8h às 18h).':''}</span></div>
-    </section>
+    ${faixa}
+    <ol class="etapas">${etapas}</ol>
+    <nav class="abas" role="tablist">${ABAS.map(([k,n])=>`<button class="aba" type="button" role="tab" data-aba="${k}" aria-selected="${k===abaAtual}" onclick="irAba('${k}')">${n}${k==='desfecho'&&semDesfecho?' <span class="ponto" title="Ainda sem desfecho"></span>':''}</button>`).join('')}</nav>`;
+}
 
-    <section class="sec"><h3>Motivo informado</h3>
-      <div class="highlight">
-        <strong>${esc(c.fator||(c.status==='cliente em risco'?'Sinal de risco':'Motivo não informado'))}</strong>
-        ${c.detalhe?`<p>${esc(c.detalhe).replace(/\n/g,'<br>')}</p>`:''}
+// ── aba Acompanhamento ─────────────────────────────────────
+/** Comentários da IA, do mais novo ao mais antigo. */
+function analisesIA(){return atual.comentarios.filter(x=>/^\s*\[Análise IA/i.test(x.texto));}
+const SECOES_IA=['Resumo do cliente','Por que está em risco','Pendências em aberto','Grupo econômico','Sugestão de abordagem','Urgência'];
+/** Separa o comentário da IA nos blocos do prompt; o que não casar fica em "texto". */
+function secoesIA(txt){
+  const out={};let atualS=null;const resto=[];
+  const re=new RegExp('^[\\s\\-*•#]*\\**\\s*('+SECOES_IA.map(s=>s.normalize('NFC')).join('|')+')\\s*\\**\\s*:?\\s*\\**\\s*(.*)$','i');
+  for(const linha of String(txt).replace(/^\s*\[Análise IA[^\]]*\]\s*/i,'').split('\n')){
+    const m=linha.match(re);
+    if(m){atualS=SECOES_IA.find(s=>s.toLowerCase()===m[1].toLowerCase())||m[1];out[atualS]=m[2]?[m[2]]:[];continue;}
+    if(atualS)out[atualS].push(linha);else resto.push(linha);
+  }
+  const limpo={};for(const k in out)limpo[k]=out[k].join('\n').trim();
+  limpo._resto=resto.join('\n').trim();
+  return limpo;
+}
+function renderAcompanhamento(){
+  const c=atual.caso,el=document.getElementById('p-acompanhamento');
+  const ias=analisesIA();
+  const ia=ias[iaSel]||null,sec=ia?secoesIA(ia.texto):null;
+  const abordagem=sec&&(sec['Sugestão de abordagem']||'');
+  const urg=sec&&sec['Urgência'];
+  const blocoIA=ia?`<div class="bloco ia"><h3>Sugestão de abordagem (IA) <span class="dica">análise de ${dataBr(ia.data,true)}</span>
+      ${ias.length>1?`<select class="dir" onchange="iaSel=Number(this.value);renderAcompanhamento()">${ias.map((x,i)=>`<option value="${i}" ${i===iaSel?'selected':''}>${dataBr(x.data)}${i===0?' · mais recente':''}</option>`).join('')}</select>`:''}</h3>
+      <div class="ia-txt">${esc(abordagem||sec._resto||ia.texto)}</div>
+      ${urg?`<div class="ia-txt" style="margin-top:8px"><b>Urgência:</b> ${esc(urg)}</div>`:''}</div>`
+    :`<div class="bloco ia"><h3>Sugestão de abordagem (IA)</h3><div class="msg">Ainda sem análise. A rotina publica aqui o resumo do Londrisoft OS e a sugestão de abordagem.</div></div>`;
+
+  const statusSel=statusNovo||c.status;
+  const p=painelAtual();
+  el.innerHTML=`<div class="grade"><div>
+    ${blocoIA}
+    <div class="bloco"><h3>Registrar contato</h3>
+      <div class="campo"><label>Como foi</label><div class="chips">${meta.canaisContato.map(k=>`<button class="chip ${k===canalContato?'on':''}" type="button" onclick="canalContato='${k}';this.parentNode.querySelectorAll('.chip').forEach(x=>x.classList.toggle('on',x===this))">${esc(k)}</button>`).join('')}</div></div>
+      <div class="campo ditavel" style="margin-top:12px"><label for="novo-coment">O que foi conversado e combinado</label>
+        <textarea id="novo-coment" placeholder="Digite ou clique no microfone para ditar…"></textarea></div>
+      <div class="campos" style="margin-top:12px">
+        <div class="campo"><label for="sel-status">Etapa do caso</label>
+          <select id="sel-status" onchange="statusNovo=this.value;marcarStatus()">${meta.etapas.map(e=>`<option value="${esc(e.nome)}" ${e.nome===statusSel?'selected':''}>${esc(nomeEtapa(e.nome))}</option>`).join('')}</select></div>
+        <div class="campo"><label for="in-retorno">Próximo retorno combinado</label><input type="date" id="in-retorno" value="${isoDeMs(p.proximoRetorno)}"></div>
+      </div>
+      <div class="acoes"><button class="btn prim" type="button" id="btn-registrar" onclick="registrarContato()">Registrar</button><span class="msg" id="msg-coment">Vai para os movimentos e para o comentário do card. Salva também as outras alterações.</span></div>
+    </div>
+    <div class="bloco"><h3>Serviços em risco <span class="dica">marque o que o cliente quer cancelar</span></h3><div id="servicos-risco"></div></div>
+  </div><div>
+    <div class="bloco"><h3>Por que está em risco</h3>
+      <div class="highlight"><strong>${esc(c.fator||(c.status==='cliente em risco'?'Sinal de risco':'Motivo não informado'))}</strong>
         ${c.sinalRisco?`<p>${esc(c.sinalRisco).replace(/\n/g,'<br>')}</p>`:''}
+        ${c.detalhe?`<p>${esc(c.detalhe).replace(/\n/g,'<br>')}</p>`:''}
         ${c.continuar?`<p><b>O que faria continuar:</b> ${esc(c.continuar).replace(/\n/g,'<br>')}</p>`:''}
-        ${!c.detalhe&&!c.sinalRisco&&!c.continuar?'<p>Veja a descrição completa abaixo.</p>':''}
+        ${sec&&sec['Por que está em risco']?`<p><b>IA:</b> ${esc(sec['Por que está em risco']).replace(/\n/g,'<br>')}</p>`:''}</div>
+      ${ia?`<details style="margin-top:10px"><summary>Ver análise completa da IA (resumo, pendências, grupo econômico)</summary><div class="pre" style="margin-top:8px">${esc(ia.texto)}</div></details>`:''}
+      ${atual.descricao?`<details style="margin-top:10px"><summary>Ver descrição completa do card</summary><div class="desc pre" style="margin-top:8px;white-space:normal">${md(atual.descricao)}</div></details>`:''}
+      ${c.status==='cliente em risco'||c.sinalRisco?`<div class="campo" style="margin-top:12px;max-width:240px"><label>Nível de risco</label>${sel('nivelRisco',c.nivelRiscoId)}</div>`:''}
+    </div>
+    <div class="bloco" id="bloco-hist"></div>
+  </div></div>`;
+  ativarDitado(el);renderServicosRisco();renderMovimentos();
+}
+
+function eventosDoCaso(){
+  const c=atual.caso,ev=[];
+  for(const x of atual.comentarios){
+    if(/^\s*\[Análise IA/i.test(x.texto)){ev.push({titulo:'Nova análise da IA',texto:'',data:x.data,tipo:'sistema'});continue;}
+    if(RE_OS.test(x.texto)){for(const e of eventosDoOS(x))ev.push({...e,tipo:e.cliente?'cliente':'time'});continue;}
+    const painel=/\(painel\)/.test(x.texto);
+    ev.push({titulo:painel?(x.texto.split(' (painel)')[0]||'Painel'):(x.autor||'Comentário'),texto:painel?x.texto.replace(/^.*?\(painel\):?\s*/,''):x.texto,data:x.data,tipo:'painel'});
+  }
+  ev.sort((a,b)=>(b.data||0)-(a.data||0));
+  ev.push({titulo:'Caso criado',texto:c.origem?'Origem: '+c.origem:'',data:c.criadoEm,tipo:'sistema'});
+  return ev;
+}
+function renderMovimentos(){
+  const el=document.getElementById('bloco-hist');if(!el)return;
+  const c=atual.caso,todos=eventosDoCaso();
+  const filtrados=histFiltro==='tudo'?todos:todos.filter(e=>e.tipo===histFiltro);
+  const mostrar=histAberto?filtrados:todos.slice(0,3);
+  const F=[['tudo','Tudo'],['time','Time'],['cliente','Cliente'],['painel','Painel'],['sistema','Sistema']];
+  el.innerHTML=`<h3>Movimentos <span class="dica">${histAberto?plural(filtrados.length,'movimento','movimentos'):`${mostrar.length} de ${todos.length}`}</span></h3>
+    ${histAberto?`<div class="filtros-hist">${F.map(([k,n])=>`<button class="chip ${k===histFiltro?'on':''}" type="button" onclick="histFiltro='${k}';renderMovimentos()">${n}</button>`).join('')}</div>`:''}
+    <ol class="timeline">${mostrar.map(e=>`<li class="ev ${e.tipo}"><span class="dot"></span><div><strong>${esc(e.titulo)}${e.os?'<span class="fonte">Londrisoft OS</span>':''}</strong>${e.texto?`<p>${esc(e.texto)}</p>`:''}<time>${dataBr(e.data,!e.semHora)}</time></div></li>`).join('')||'<li class="msg">Nenhum movimento neste filtro.</li>'}</ol>
+    <div class="acoes">${todos.length>3?`<button class="btn sec peq" type="button" onclick="histAberto=!histAberto;histFiltro='tudo';renderMovimentos()">${histAberto?'Mostrar só os últimos':`Ver histórico completo (${todos.length})`}</button>`:''}
+      <button class="btn sec peq" type="button" id="btn-os" onclick="pedirAtualizacaoOs()" ${c.osAtualizacaoPedida?'disabled':''}>${c.osAtualizacaoPedida?'Atualização do Londrisoft OS pedida':'Atualizar Londrisoft OS agora'}</button>
+      <span class="msg" id="msg-os">${c.osAtualizacaoPedida?'Entra na próxima rodada da rotina (de hora em hora, dias úteis, 8h às 18h).':c.osSincronizadoAte?'Londrisoft OS sincronizado até '+dataBr(c.osSincronizadoAte,true):'Ainda não sincronizado com o Londrisoft OS'}</span></div>`;
+}
+
+/** Itens do boleto como serviços: marcar atualiza o valor em risco, a multa e o card. */
+function renderServicosRisco(){
+  const el=document.getElementById('servicos-risco');if(!el||!atual)return;
+  const p=painelAtual();
+  const marcados=new Set((p.itensRisco||[]).map(i=>i.nome));
+  if(!situ&&!situErro){el.innerHTML='<div class="msg">Buscando os produtos no LondriConnect…</div>';return;}
+  const itens=situ&&situ.encontrado?situ.itens:[];
+  const total=valorEmRisco();
+  const multa=situ&&situ.multa;
+  const linhaMulta=!multa?'':multa.aplica
+    ?`${total?reais(Math.round(total*0.3*multa.meses*100)/100):'—'} <span class="leve">(30% × ${plural(multa.meses,'mês','meses')} restantes)</span>`
+    :`<span class="leve">${esc(multa.motivo)}</span>`;
+  if(itens.length){
+    el.innerHTML=`<div class="serv-lista">${itens.map((i,k)=>`<label class="serv ${marcados.has(i.nome)?'on':''}"><input type="checkbox" data-k="${k}" ${marcados.has(i.nome)?'checked':''} onchange="marcarItemRisco()"><b>${esc(i.nome)}</b><span class="val">${reais(i.valor)}</span></label>`).join('')}</div>
+      <div class="serv-total"><span>Valor em risco</span><b>${total!=null?reais(total)+'/mês':'nenhum marcado'}</b></div>
+      <div class="kvs" style="margin-top:12px">${kv('Multa se cancelar hoje (sobre o valor em risco)',linhaMulta||'—')}
+        ${kv('De onde vêm os valores','<span class="leve">Itens do boleto de '+dataBr(Date.parse(situ.itensDoBoleto+'T12:00:00-03:00'))+' no LondriConnect.</span>')}</div>`;
+  }else{
+    el.innerHTML=`${situErro?`<div class="aviso amarelo" style="margin-bottom:10px">${esc(situErro)}</div>`:`<div class="msg" style="margin-bottom:10px">${situ&&!situ.encontrado?esc(situ.motivo):'Não deu para separar os produtos pelo boleto.'} Marque os serviços e informe o valor.</div>`}
+      <div class="servicos-edit">${(meta.opcoes.servicos||[]).map(o=>`<label><input type="checkbox" value="${esc(o.id)}" ${(valorAtual('servicos','servicosIds')||[]).includes(o.id)?'checked':''} onchange="marcarServicos()"> ${esc(o.nome)}</label>`).join('')}</div>
+      <div class="campo" style="margin-top:12px;max-width:260px"><label>Valor em risco (R$/mês)</label><input type="number" min="0" step="0.01" value="${valorAtual('valorServicos')??''}" oninput="marcar('valorServicos',this.value===''?null:Number(this.value));renderCabecalho()"></div>
+      ${linhaMulta?`<div class="kvs" style="margin-top:12px">${kv('Multa se cancelar hoje',linhaMulta)}</div>`:''}`;
+  }
+}
+function marcarItemRisco(){
+  const itens=situ.itens;
+  const escolhidos=[...document.querySelectorAll('#servicos-risco .serv input:checked')].map(i=>itens[Number(i.dataset.k)]);
+  const total=Math.round(escolhidos.reduce((s,i)=>s+i.valor,0)*100)/100;
+  marcarPainel({itensRisco:escolhidos.map(i=>({nome:i.nome,valor:i.valor}))});
+  marcar('valorServicos',escolhidos.length?total:null);
+  // Família de cada item -> opção do campo "Serviços a cancelar" (todos os itens = "Todos").
+  const ops=meta.opcoes.servicos||[];
+  const porNome=n=>ops.find(o=>o.nome.toLowerCase()===String(n).toLowerCase())?.id;
+  let ids;
+  if(escolhidos.length&&escolhidos.length===itens.length&&porNome('Todos'))ids=[porNome('Todos')];
+  else ids=[...new Set(escolhidos.map(i=>porNome(i.familia)||porNome('Outro')).filter(Boolean))];
+  marcar('servicos',ids);
+  renderServicosRisco();renderCabecalho();renderSituacao();
+}
+function marcarServicos(){
+  const ids=[...document.querySelectorAll('.servicos-edit input:checked')].map(i=>i.value);
+  marcar('servicos',ids);
+}
+
+async function registrarContato(){
+  const ta=document.getElementById('novo-coment'),m=document.getElementById('msg-coment');
+  const txt=ta.value.trim();
+  if(!txt){m.className='msg erro';m.textContent='Escreva o que foi conversado.';return;}
+  const ret=document.getElementById('in-retorno').value;
+  const partes=[`[Contato · ${canalContato}] ${txt}`];
+  if(ret)partes.push(`Próximo retorno: ${ret.split('-').reverse().join('/')}`);
+  const campos={};
+  if(ret!==isoDeMs(painelAtual().proximoRetorno))marcarPainel({proximoRetorno:ret?msDeIso(ret):null});
+  if(canalContato!=='Tentativa sem resposta'&&!atual.caso.primeiroContato&&!('primeiroContato' in sujo))campos.primeiroContato=Date.now();
+  await salvar({registro:partes.join('\n'),campos,msgEl:m,limparRegistro:true});
+}
+
+// ── aba Conversa no WhatsApp (uTalk) ───────────────────────
+async function carregarConversa(){
+  if(!atual)return;
+  const id=atual.caso.id;conversaErro='';conversaDados=null;renderConversa();
+  try{
+    const d=await api('/api/clickup?action=conversa-cancelamento&id='+encodeURIComponent(id)+(conversaTel?'&telefone='+encodeURIComponent(conversaTel):''));
+    if(!atual||atual.caso.id!==id)return;
+    conversaDados=d;if(d.telefone)conversaTel=d.telefone;
+  }catch(e){if(e.message==='sessao')return;conversaErro=e.message;}
+  renderConversa();
+}
+function diaChat(ms){
+  const d=new Date(ms),h=new Date();
+  const f=x=>x.toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
+  if(f(d)===f(h))return 'hoje';
+  return d.toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo',day:'numeric',month:'long'});
+}
+function renderConversa(){
+  const el=document.getElementById('p-conversa');if(!el||!atual)return;
+  const d=conversaDados;
+  const topoEnvio=`<div class="msg" style="margin-bottom:12px">Mesmo canal do uTalk usado no painel de implantação. As mensagens enviadas daqui também ficam registradas nos movimentos do caso.</div>`;
+  if(conversaErro){el.innerHTML=topoEnvio+`<div class="aviso amarelo">${esc(conversaErro)}</div><div class="acoes"><button class="btn sec" type="button" onclick="carregarConversa()">Tentar de novo</button></div>`;return;}
+  if(!d){el.innerHTML=topoEnvio+'<div class="msg">Carregando a conversa do uTalk…</div>';return;}
+  if(d.semTelefone){el.innerHTML=topoEnvio+'<div class="aviso amarelo">Nenhum contato com WhatsApp neste caso. Cadastre em Cadastro e contatos e salve.</div>';return;}
+  const msgs=d.mensagens||[];
+  let ultimoDia='';
+  const bolhas=msgs.slice().sort((a,b)=>(a.dataMs||0)-(b.dataMs||0)).map(m=>{
+    const dia=m.dataMs?diaChat(m.dataMs):'';
+    const sep=dia&&dia!==ultimoDia?`<span class="dia-sep">${esc(dia)}</span>`:'';ultimoDia=dia||ultimoDia;
+    const hora=m.dataMs?new Date(m.dataMs).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}):'';
+    return sep+`<div class="bolha ${m.deCliente?'':'nos'}">${!m.deCliente?`<span class="autor">${esc(m.autor||'Equipe')}</span>`:''}${esc(m.texto)}<time>${hora}</time></div>`;
+  }).join('');
+  el.innerHTML=topoEnvio+`<div class="chat">
+    <div class="chat-janela">
+      <div class="chat-cab"><span class="avatar" style="width:32px;height:32px;font-size:12px">${esc(iniciais(d.contatoNome||d.contatoNomeUmbler||'?'))}</span>
+        <div><b>${esc(d.contatoNome||d.contatoNomeUmbler||'Contato')}</b><div class="msg">${esc(d.telefone||'')}${d.setor?' · setor '+esc(d.setor):''}${d.aberta===false?' · conversa encerrada no uTalk':''}</div></div>
+        <button class="btn sec peq dir" type="button" onclick="carregarConversa()">Atualizar</button></div>
+      <div class="chat-msgs" id="chat-msgs">${d.semConversa?'<span class="dia-sep">Ainda não há conversa com este contato no uTalk. A primeira mensagem abre a conversa.</span>':(bolhas||'<span class="dia-sep">Sem mensagens recentes.</span>')}</div>
+      <div class="chat-enviar"><div class="ditavel"><textarea id="txt-whats" rows="2" placeholder="Escreva ou dite a mensagem…"></textarea></div>
+        <button class="btn prim" type="button" id="btn-whats" onclick="enviarWhatsapp()">Enviar</button></div>
+      <div class="msg" id="msg-whats" style="padding:0 12px 10px"></div>
+    </div>
+    <div>
+      <div class="bloco"><h3>Com quem é a conversa</h3>
+        <div class="campo"><label>Contato</label><select onchange="conversaTel=this.value;carregarConversa()">${d.contatos.map(k=>`<option value="${esc(k.e164)}" ${k.e164===d.telefone?'selected':''}>${esc(k.nome||'Contato')} · ${esc(k.e164)}</option>`).join('')}</select></div>
+        <p class="msg" style="margin:8px 0 0">Os números vêm da aba Cadastro e contatos (salve depois de editar). Mostra as últimas 10 mensagens.</p></div>
+    </div></div>`;
+  ativarDitado(el);
+  const box=document.getElementById('chat-msgs');if(box)box.scrollTop=box.scrollHeight;
+}
+async function enviarWhatsapp(){
+  const ta=document.getElementById('txt-whats'),m=document.getElementById('msg-whats'),b=document.getElementById('btn-whats');
+  const txt=ta.value.trim();if(!txt){m.className='msg erro';m.textContent='Escreva a mensagem.';return;}
+  b.disabled=true;m.className='msg';m.textContent='Enviando pelo uTalk…';
+  try{
+    await apiPost('/api/clickup?action=whatsapp-cancelamento',{id:atual.caso.id,telefone:conversaTel,mensagem:txt});
+    ta.value='';await carregarConversa();
+    const m2=document.getElementById('msg-whats');if(m2){m2.className='msg ok';m2.textContent='Enviada.';}
+  }catch(e){if(e.message!=='sessao'){m.className='msg erro';m.textContent=e.message;}}
+  finally{const b2=document.getElementById('btn-whats');if(b2)b2.disabled=false;}
+}
+
+// ── aba Situação do cliente ────────────────────────────────
+function renderSituacao(){
+  const el=document.getElementById('p-situacao');if(!el||!atual)return;
+  const c=atual.caso;
+  const topo=`<div class="acoes" style="margin:0 0 14px"><button class="btn sec" type="button" id="btn-lc" onclick="atualizarLondriConnect()">Atualizar dados do LondriConnect</button>
+    <span class="msg" id="msg-lc">${situ&&situ.atualizadoEm?'Consultado em '+dataBr(situ.atualizadoEm,true):''}</span></div>`;
+  if(situErro){el.innerHTML=topo+`<div class="aviso amarelo">${esc(situErro)}</div>`;return;}
+  if(!situ){el.innerHTML=topo+'<div class="msg">Consultando o LondriConnect…</div>';return;}
+  if(!situ.encontrado){el.innerHTML=topo+`<div class="aviso amarelo">${esc(situ.motivo)}</div>`;return;}
+  const abertos=situ.boletos.filter(b=>b.situacao==='Vencido'||b.situacao==='A vencer');
+  const vencidos=situ.boletos.filter(b=>b.situacao==='Vencido');
+  const totalAberto=abertos.reduce((s,b)=>s+b.valor,0);
+  const maiorAtraso=vencidos.reduce((m,b)=>Math.max(m,b.diasAtraso),0);
+  const marcados=new Set((painelAtual().itensRisco||[]).map(i=>i.nome));
+  const somaItens=situ.itens.reduce((s,i)=>s+i.valor,0);
+  const seloB=s=>s==='Pago'?'<span class="bdg grn">pago</span>':s==='Vencido'?'<span class="bdg red">vencido</span>':s==='A vencer'?'<span class="bdg blu">a vencer</span>':'<span class="bdg">cancelado</span>';
+  el.innerHTML=topo+`
+    <div class="tiles">
+      <div class="tile"><small>Mensalidade (Carteira CSM)</small><b>${reais(c.mensalidade)}</b></div>
+      <div class="tile ${vencidos.length?'ruim':''}"><small>Boletos em atraso</small><b>${vencidos.length}</b></div>
+      <div class="tile ${vencidos.length?'ruim':''}"><small>Total em aberto</small><b>${reais(totalAberto)}</b></div>
+      <div class="tile ${maiorAtraso?'ruim':''}"><small>Maior atraso</small><b>${maiorAtraso?plural(maiorAtraso,'dia','dias'):'—'}</b></div>
+    </div>
+    <div class="grade"><div>
+      <div class="bloco"><h3>Produtos contratados <span class="dica">${situ.contrato?`contrato ${dataBr(situ.contrato.inicio)} até ${dataBr(situ.contrato.fim)}`:'contrato vigente não encontrado'}</span></h3>
+        ${situ.itens.length?`<table class="tab"><thead><tr><th>Produto / plano</th><th class="num">Valor</th><th>Situação</th></tr></thead><tbody>
+          ${situ.itens.map(i=>`<tr class="${marcados.has(i.nome)?'em-risco':''}"><td>${esc(i.nome)}</td><td class="num">${reais(i.valor)}</td><td>${marcados.has(i.nome)?'<span class="bdg red">em risco</span>':'ativo'}</td></tr>`).join('')}
+          <tr><td><b>Total no boleto</b></td><td class="num"><b>${reais(somaItens)}</b></td><td></td></tr></tbody></table>
+          <div class="msg" style="margin-top:8px">Itens do boleto de ${dataBr(Date.parse(situ.itensDoBoleto+'T12:00:00-03:00'))}. Marque os que estão em risco em Acompanhamento.</div>`
+          :`<div class="msg">Não deu para separar os produtos pelo boleto. Aplicativos no cadastro: ${esc(situ.aplicativos||'—')}</div>`}
       </div>
-      ${atual.descricao?`<details style="margin-top:12px"><summary>Ver descrição completa do pedido</summary><div class="desc pre" style="margin-top:8px;white-space:normal">${md(atual.descricao)}</div></details>`:''}
-    </section>
-
-
-    <section class="sec"><h3>Pedido e confirmação do cliente</h3>
-      ${c.abertoPor||c.dataMencao?`<div class="grid">
-        ${kv('Registrado por',esc(c.abertoPor||'—'))}${kv('Data da menção',c.dataMencao?dataBr(c.dataMencao,true):'—')}
-        ${c.huggyUrl?kv('Atendimento no Huggy',`<a href="${esc(c.huggyUrl)}" target="_blank" rel="noopener">abrir ${ICONE.externo}</a>`):''}
-      </div>`:''}
-      <div class="campo" style="margin-top:12px"><label>Serviços a cancelar</label>
-        <div class="servicos-edit">${(meta.opcoes.servicos||[]).map(o=>`<label><input type="checkbox" value="${esc(o.id)}" ${(valorAtual('servicos','servicosIds')||[]).includes(o.id)?'checked':''} onchange="marcarServicos()"> ${esc(o.nome)}</label>`).join('')}</div></div>
-      <div class="grid" style="margin-top:12px">
-        <div class="campo"><label>Fator (motivo)</label>${sel('fator',c.fatorId,'Não informado')}</div>
-        <div class="campo"><label>Valor dos serviços cancelados (R$)</label><input type="number" min="0" step="0.01" value="${c.valorServicos??''}" oninput="marcar('valorServicos',this.value===''?null:Number(this.value))"></div>
-        <div class="campo"><label>Data considerada do pedido</label><input type="date" id="in-data-pedido" value="${isoDeMs(c.dataConsiderada)}" onchange="marcar('dataConsiderada',msDeIso(this.value))">
-          ${c.dataMencao?`<button class="btn" type="button" style="margin-top:6px" onclick="usarDataMencao()">Usar data da menção</button>`:''}</div>
-        <div class="kv"><small>Regra da data</small><div style="font-weight:500">Vazia = data em que o cliente confirmar. Define o boleto do mês (dias 1 a 3) e a multa.</div></div>
-        <div class="campo full"><label>Detalhamento (o que o cliente disse)</label><textarea oninput="marcar('detalhe',this.value)">${esc(c.detalhe||'')}</textarea></div>
+      <div class="bloco"><h3>Cadastro no LondriConnect</h3><div class="kvs">
+        ${kv('Situação',esc(situ.status))}${kv('Cidade/UF',esc(situ.cidadeUf))}
+        ${kv('Cliente desde',situ.clienteDesde?dataBr(situ.clienteDesde)+' <span class="leve">('+esc(tempoDeCasa(situ.clienteDesde))+')</span>':'—')}
+        ${kv('Multa',situ.multa.aplica?'30% × '+plural(situ.multa.meses,'mês','meses')+' restantes':'<span class="leve">'+esc(situ.multa.motivo)+'</span>')}
+        ${kv('Aplicativos',esc(situ.aplicativos),true)}</div></div>
+    </div><div>
+      <div class="bloco"><h3>Boletos <span class="dica">últimos 12</span></h3>
+        ${situ.boletos.length?`<table class="tab"><thead><tr><th>Vencimento</th><th class="num">Valor</th><th>Situação</th><th class="num">Atraso</th></tr></thead><tbody>
+          ${situ.boletos.map(b=>`<tr><td>${dataBr(Date.parse(b.vencimento+'T12:00:00-03:00'))}</td><td class="num">${reais(b.valor)}</td><td>${seloB(b.situacao)}</td><td class="num">${b.diasAtraso?plural(b.diasAtraso,'dia','dias'):'—'}</td></tr>`).join('')}</tbody></table>`
+          :'<div class="msg">Nenhum boleto encontrado.</div>'}
       </div>
-      <div class="linha-acoes">
-        <span class="selo-conf ${/confirmada/i.test(c.confirmacao||'')?'ok':/aguardando/i.test(c.confirmacao||'')?'esp':/corre/i.test(c.confirmacao||'')?'cor':''}">Confirmação: ${esc(c.confirmacao||'não enviada')}</span>
-        ${c.confirmacaoEnviada?`<span class="msg">link gerado em ${dataBr(c.confirmacaoEnviada,true)}</span>`:''}
-        ${c.confirmacaoRespondida?`<span class="msg">respondida em ${dataBr(c.confirmacaoRespondida,true)}</span>`:''}
-      </div>
-      ${/confirmada/i.test(c.confirmacao||'')?'':`<div class="linha-acoes"><button class="btn prim" type="button" id="btn-link-conf" onclick="gerarLinkConfirmacao()">${c.confirmacaoEnviada?'Gerar novo link de confirmação':'Gerar link de confirmação'}</button><span class="msg" id="msg-link-conf"></span></div>
-      <div class="msg" style="margin-top:6px">O cliente vê empresa, serviços, motivo, mensalidade dos serviços, multa e boletos em aberto. Gerar um novo link invalida o anterior.</div>`}
-      <div id="link-conf"></div>
-    </section>
+    </div></div>`;
+}
+async function atualizarLondriConnect(){
+  const b=document.getElementById('btn-lc'),m=document.getElementById('msg-lc');
+  b.disabled=true;m.className='msg';m.textContent='Atualizando boleto e multa no card…';
+  try{
+    const r=await apiPost('/api/clickup?action=atualizar-cobranca-cancelamento',{id:atual.caso.id});
+    atual.caso={...r.caso};
+    const i=casos.findIndex(x=>x.id===r.caso.id);if(i>=0)casos[i]=r.caso;
+    await carregarSituacao(true);
+    renderDesfecho();
+  }catch(e){if(e.message!=='sessao'){m.className='msg erro';m.textContent=e.message;b.disabled=false;}}
+}
 
-    <section class="sec"><h3>Classificação</h3>
-      ${tags.length?`<div class="tag-list">${tags.join('')}</div>`:'<div class="msg">Sem sinalizações.</div>'}
-      ${c.status==='cliente em risco'||c.sinalRisco?`<div class="campo" style="margin-top:14px;max-width:260px"><label>Nível de risco</label>${sel('nivelRisco',c.nivelRiscoId)}</div>`:''}
-    </section>
-
-    <section class="sec"><h3>Contato e pedido</h3><div class="grid">
-      ${kv('Solicitante',esc(c.solicitante))}${kv('É o responsável?',esc(c.responsavel))}
-      ${kv('Telefone / WhatsApp',esc(c.telefone))}${kv('E-mail',esc(c.email))}
-      ${kv('Melhor horário',esc(c.horario))}
+// ── aba Cadastro e contatos ────────────────────────────────
+/** Contatos salvos; sem nenhum, começa pelo que veio do formulário/extensão. */
+function contatosAtuais(){
+  const p=painelAtual();
+  if(Array.isArray(p.contatos)&&p.contatos.length)return p.contatos.map(c=>({...c}));
+  const c=atual.caso;
+  if(!c.solicitante&&!c.telefone&&!c.email)return [];
+  return [{nome:c.solicitante||'',cargo:'',responsavel:/^s/i.test(c.responsavel||''),whats:c.telefone||'',email:c.email||'',horario:c.horario||'',recebeLink:true,doPedido:true}];
+}
+function renderContatos(){
+  const el=document.getElementById('p-contatos');if(!el)return;
+  const c=atual.caso,lista=contatosAtuais();
+  const inp=(i,k,v,tipo)=>`<input ${tipo?`type="${tipo}"`:''} value="${esc(v||'')}" oninput="editarContato(${i},'${k}',this.value)">`;
+  el.innerHTML=`<div class="grade"><div>
+    <div class="bloco"><h3>Contatos <span class="dica">marque o responsável e quem recebe o link de confirmação</span><button class="btn sec peq dir" type="button" onclick="adicionarContato()">Adicionar contato</button></h3>
+      ${lista.length?lista.map((k,i)=>`<div class="contato">
+        <div class="contato-cab"><b>${esc(k.nome||'Contato '+(i+1))}</b>${k.responsavel?'<span class="bdg grn">responsável</span>':''}${k.recebeLink?'<span class="bdg blu">recebe o link de confirmação</span>':''}${k.doPedido?'<span class="bdg">dados do pedido</span>':''}
+          <button class="btn peq dir" type="button" onclick="removerContato(${i})">Remover</button></div>
+        <div class="campos">
+          <div class="campo"><label>Nome</label>${inp(i,'nome',k.nome)}</div>
+          <div class="campo"><label>Cargo</label>${inp(i,'cargo',k.cargo)}</div>
+          <div class="campo"><label>É o responsável?</label><select onchange="editarContato(${i},'responsavel',this.value==='sim')"><option value="sim" ${k.responsavel?'selected':''}>Sim</option><option value="nao" ${k.responsavel?'':'selected'}>Não</option></select></div>
+          <div class="campo"><label>WhatsApp</label>${inp(i,'whats',k.whats,'tel')}</div>
+          <div class="campo"><label>E-mail</label>${inp(i,'email',k.email,'email')}</div>
+          <div class="campo"><label>Melhor horário</label>${inp(i,'horario',k.horario)}</div>
+          <label class="check full"><input type="radio" name="recebe-link" ${k.recebeLink?'checked':''} onchange="editarContato(${i},'recebeLink',true)"> Recebe o link de confirmação do cancelamento</label>
+        </div></div>`).join(''):'<div class="msg">Nenhum contato. Adicione o responsável pela empresa.</div>'}
+      ${c.responsavel&&/^n/i.test(c.responsavel)?'<div class="aviso amarelo">Quem pediu <b>não é o responsável</b> pela empresa. Cadastre o responsável e marque-o para receber o link.</div>':''}
+    </div>
+  </div><div>
+    <div class="bloco"><h3>Cadastro</h3><div class="kvs">
+      ${kv('Tempo como cliente',esc(tempoDeCasa(c.clienteDesde)||'—')+(c.clienteDesde?` <span class="leve">(desde ${dataBr(c.clienteDesde)})</span>`:''))}
+      ${kv('Situação no Núcleo',esc(c.situacaoNucleo))}${kv('ID Núcleo',esc(c.idNucleo))}${kv('Cidade/UF',esc(c.cidadeUf))}
       ${kv('Outro CNPJ',esc(c.outroCnpj)+(c.outrosCnpjs?' — '+esc(c.outrosCnpjs):''))}
-      ${c.dataBaixa?kv('Data prevista da baixa',dataBr(c.dataBaixa)):''}
-      ${c.aceite?kv('Termos aceitos em',dataBr(c.aceite,true)):''}
-    </div></section>
-
-    <section class="sec"><h3>Dados do cadastro</h3><div class="grid">
-      ${kv('ID Núcleo',esc(c.idNucleo))}${kv('Situação no Núcleo',esc(c.situacaoNucleo))}
-      ${kv('Cidade/UF',esc(c.cidadeUf))}
-      <div class="campo"><label>Plano Gestor (corrija se estiver errado)</label>${sel('planoGestor',c.planoGestorId,'Não identificado')}</div>
+      ${kv('Primeiro contato',c.primeiroContato?dataBr(c.primeiroContato):'ainda não registrado')}
+      ${c.dataBaixa?kv('Data prevista da baixa',dataBr(c.dataBaixa)):''}${c.aceite?kv('Termos aceitos em',dataBr(c.aceite,true)):''}
       ${kv('Aplicativos',esc(Array.isArray(c.aplicativos)?c.aplicativos.join(', '):c.aplicativos),true)}
-    </div></section>
+    </div>
+    <div class="campo" style="margin-top:12px"><label>Plano Gestor (corrija se estiver errado)</label>${sel('planoGestor',c.planoGestorId,'Não identificado')}</div></div>
+    ${c.abertoPor||c.dataMencao||c.huggyUrl?`<div class="bloco"><h3>Registro do pedido</h3><div class="kvs">
+      ${kv('Registrado por',esc(c.abertoPor||'—'))}${kv('Data da menção',c.dataMencao?dataBr(c.dataMencao,true):'—')}
+      ${c.huggyUrl?kv('Atendimento no Huggy',`<a href="${esc(c.huggyUrl)}" target="_blank" rel="noopener">abrir ${ICONE.externo}</a>`):''}</div></div>`:''}
+  </div></div>`;
+}
+function gravarContatos(lista){
+  marcarPainel({contatos:lista.map(({doPedido,...k})=>k)});
+}
+function editarContato(i,k,v){
+  const lista=contatosAtuais();if(!lista[i])return;
+  if(k==='recebeLink')lista.forEach((x,j)=>x.recebeLink=j===i);else lista[i][k]=v;
+  gravarContatos(lista);
+  if(k!=='nome'&&k!=='cargo'&&k!=='whats'&&k!=='email'&&k!=='horario')renderContatos();
+  renderDesfecho();
+}
+function adicionarContato(){
+  const lista=contatosAtuais();
+  lista.push({nome:'',cargo:'',responsavel:false,whats:'',email:'',horario:'',recebeLink:!lista.length});
+  gravarContatos(lista);renderContatos();
+}
+function removerContato(i){
+  const lista=contatosAtuais();
+  if(!confirm('Remover este contato?'))return;
+  const tinhaLink=lista[i]?.recebeLink;lista.splice(i,1);
+  if(tinhaLink&&lista[0])lista[0].recebeLink=true;
+  gravarContatos(lista);renderContatos();renderDesfecho();
+}
 
-    <section class="sec"><h3>Cobrança e multa</h3><div class="grid">
+// ── aba Desfecho ───────────────────────────────────────────
+function renderDesfecho(){
+  const el=document.getElementById('p-desfecho');if(!el||!atual)return;
+  const c=atual.caso,p=painelAtual(),d=desfechoSel;
+  const OPS=[['retido','Cliente retido','Ação de retenção e novo valor.'],['cancelamento','Cliente confirmou o cancelamento','Pedido, link de confirmação, multa e backup.'],['naorisco','Não era risco real','O sinal não se confirmou no contato com o cliente.']];
+  const temNaoRisco=meta.etapas.some(e=>e.nome==='não era risco');
+  const dif=(chave)=>`<div class="campo"><label>O que dificultou reter</label>${selLista(meta.dificultouReter,p.dificultouReter||'',"marcarPainel({dificultouReter:this.value})")}</div>`;
+  let corpo='';
+  if(!d)corpo='<div class="msg">Escolha como o caso terminou. Enquanto não houver desfecho, ele segue no quadro.</div>';
+  if(d==='retido')corpo=`<div class="bloco"><h3>Retenção</h3><div class="campos">
+      <div class="campo"><label>Ação de retenção</label>${sel('acaoRetencao',c.acaoRetencaoId)}</div>
+      <div class="campo"><label>Novo valor mensal (R$)</label><input type="number" min="0" step="0.01" value="${valorAtual('novoValor')??''}" oninput="marcar('novoValor',this.value===''?null:Number(this.value))"></div>
+      ${dif()}
+      <label class="check" style="align-self:end;min-height:36px"><input type="checkbox" ${valorAtual('formFinanceiro')?'checked':''} onchange="marcar('formFinanceiro',this.checked)"> Formulário ao financeiro enviado</label>
+      <div class="campo full ditavel"><label>Detalhamento do gerente</label><textarea placeholder="Como foi a negociação, o que fez o cliente ficar…" oninput="marcarPainel({detalheDesfecho:this.value})">${esc(p.detalheDesfecho||'')}</textarea></div>
+    </div>
+    ${c.status==='retido'?'<div class="aviso azul" style="margin-top:12px">Caso encerrado como retido.</div>':`<div class="acoes"><button class="btn prim" type="button" onclick="encerrar('retido')">Encerrar como retido</button>
+      <button class="btn sec" type="button" onclick="encerrar('ajuste financeiro')">Retido com ajuste financeiro</button><span class="msg">Com desconto ou troca de plano, use "ajuste financeiro" até o financeiro aplicar.</span></div>`}</div>`;
+  if(d==='cancelamento')corpo=`<div class="passos">${passoPedido(c,p,dif)}${passoConfirmacao(c)}${passoCobranca(c)}
+    <article class="passo aberto"><button class="passo-cab" type="button" onclick="this.parentNode.classList.toggle('aberto')"><span class="n">4</span><b>Backup</b><span class="bdg">${esc(c.backup||'não definido')}</span></button><div class="passo-corpo"><div id="backup-ui"></div></div></article>
+    </div>
+    ${c.status==='cancelado'?'<div class="aviso azul" style="margin-top:14px">Caso encerrado como cancelado.</div>':`<div class="acoes"><button class="btn sec" type="button" onclick="encerrar('inativação financeira')">Mover para inativação financeira</button>
+      <button class="btn prim" type="button" onclick="encerrar('cancelado')">Encerrar como cancelado</button></div>`}`;
+  if(d==='naorisco'){
+    const n=p.naoRisco||{};
+    corpo=`<div class="bloco"><h3>Não era risco real</h3>
+      ${temNaoRisco?'':'<div class="aviso amarelo" style="margin-bottom:12px">A etapa "não era risco" ainda não existe na lista Cancelamentos do ClickUp. Os dados podem ser salvos, mas o encerramento só funciona depois de criada.</div>'}
+      <div class="campos">
+        <div class="campo"><label>Por que não era risco *</label>${selLista(meta.motivosNaoRisco,n.motivo||'',"editarNaoRisco('motivo',this.value)")}</div>
+        <div class="campo"><label>Data do contato que confirmou</label><input type="date" value="${isoDeMs(n.dataContato)}" onchange="editarNaoRisco('dataContato',msDeIso(this.value))"></div>
+        <div class="campo full ditavel"><label>Descrição *</label><textarea placeholder="Ex.: liguei para o cliente, ele está em acompanhamento dessa solicitação, porém não é risco de cancelamento." oninput="editarNaoRisco('descricao',this.value)">${esc(n.descricao||'')}</textarea></div>
+        <label class="check full"><input type="checkbox" ${n.seguirCarteira!==false?'checked':''} onchange="editarNaoRisco('seguirCarteira',this.checked)"> Seguir no acompanhamento da carteira (painel dos gerentes de contas)</label>
+      </div>
+      ${c.status==='não era risco'?'<div class="aviso azul" style="margin-top:12px">Caso encerrado: não era risco.</div>':`<div class="acoes"><button class="btn prim" type="button" onclick="encerrar('não era risco')">Encerrar: não era risco</button><span class="msg">Sai do quadro e conta à parte nos indicadores (não é retido nem cancelado).</span></div>`}</div>`;
+  }
+  el.innerHTML=`<div class="escolha">${OPS.map(([k,t,s])=>`<button class="op ${k===d?'on':''}" type="button" onclick="desfechoSel='${k}';renderDesfecho()"><span class="radio"></span><span><b>${t}</b><span>${s}</span></span></button>`).join('')}</div>${corpo}`;
+  ativarDitado(el);
+  if(d==='cancelamento'){atualizarIsencao();atualizarBackupUi();}
+}
+function editarNaoRisco(k,v){const n={...(painelAtual().naoRisco||{seguirCarteira:true})};n[k]=v;marcarPainel({naoRisco:n});}
+
+function passoPedido(c,p,dif){
+  return `<article class="passo aberto"><button class="passo-cab" type="button" onclick="this.parentNode.classList.toggle('aberto')"><span class="n">1</span><b>Dados do pedido</b>${c.fatorId&&(c.servicos||[]).length?'<span class="bdg grn">preenchido</span>':'<span class="bdg yel">a preencher</span>'}</button>
+    <div class="passo-corpo">
+      <div class="campo"><label>Serviços a cancelar</label>
+        <div class="servicos-edit">${(meta.opcoes.servicos||[]).map(o=>`<label><input type="checkbox" value="${esc(o.id)}" ${(valorAtual('servicos','servicosIds')||[]).includes(o.id)?'checked':''} onchange="marcarServicos()"> ${esc(o.nome)}</label>`).join('')}</div>
+        <span class="msg">Marcar os produtos em "Serviços em risco" (Acompanhamento) preenche aqui e o valor.</span></div>
+      <div class="campos" style="margin-top:12px">
+        <div class="campo"><label>Fator (motivo)</label>${sel('fator',c.fatorId,'Não informado')}</div>
+        <div class="campo"><label>Valor dos serviços cancelados (R$)</label><input type="number" min="0" step="0.01" value="${valorAtual('valorServicos')??''}" oninput="marcar('valorServicos',this.value===''?null:Number(this.value));renderCabecalho()"></div>
+        <div class="campo"><label>Data considerada do pedido</label><input type="date" id="in-data-pedido" value="${isoDeMs(valorAtual('dataConsiderada'))}" onchange="marcar('dataConsiderada',msDeIso(this.value))">
+          ${c.dataMencao?`<button class="btn peq" type="button" style="margin-top:4px;align-self:flex-start" onclick="usarDataMencao()">Usar data da menção</button>`:''}
+          <span class="msg">Vazia = data em que o cliente confirmar. Define o boleto do mês (dias 1 a 3) e a multa.</span></div>
+        ${dif()}
+        <div class="campo full ditavel"><label>Detalhamento (o que o cliente disse e o que foi tentado)</label><textarea oninput="marcar('detalhe',this.value)">${esc(valorAtual('detalhe')||'')}</textarea></div>
+      </div></div></article>`;
+}
+function passoConfirmacao(c){
+  const conf=c.confirmacao||'não enviada';
+  const cls=/confirmada/i.test(conf)?'grn':/aguardando/i.test(conf)?'yel':/corre/i.test(conf)?'red':'';
+  const lista=contatosAtuais();
+  const iDest=Math.max(0,lista.findIndex(k=>k.recebeLink));
+  return `<article class="passo aberto"><button class="passo-cab" type="button" onclick="this.parentNode.classList.toggle('aberto')"><span class="n">2</span><b>Confirmação do cliente</b><span class="bdg ${cls}">${esc(conf)}</span></button>
+    <div class="passo-corpo">
+      <div class="acoes" style="margin-top:0">${c.confirmacaoEnviada?`<span class="msg">Link gerado em ${dataBr(c.confirmacaoEnviada,true)}</span>`:''}${c.confirmacaoRespondida?`<span class="msg">· respondido em ${dataBr(c.confirmacaoRespondida,true)}</span>`:''}</div>
+      ${/confirmada/i.test(conf)?'<div class="aviso azul" style="margin-top:8px">O cliente confirmou o cancelamento.</div>':`
+      <div class="campos" style="margin-top:8px">
+        <div class="campo"><label>Enviar para</label>${lista.length?`<select id="conf-dest">${lista.map((k,i)=>`<option value="${i}" ${i===iDest?'selected':''}>${esc(k.nome||'Contato '+(i+1))}${k.responsavel?' · responsável':' · não é o responsável'}</option>`).join('')}</select>`:'<div class="msg">Cadastre um contato em Cadastro e contatos.</div>'}</div>
+        <div class="campo"><label>Como enviar</label><div class="canal">
+          <label><input type="radio" name="canal-conf" value="whats" checked> WhatsApp</label><label><input type="radio" name="canal-conf" value="email"> E-mail</label><label><input type="radio" name="canal-conf" value="copiar"> Só copiar</label></div></div>
+      </div>
+      <p class="msg">O cliente vê empresa, serviços, motivo, mensalidade dos serviços, multa e boletos em aberto. Gerar um novo link invalida o anterior. Pelo WhatsApp, o link sai direto pelo uTalk, na conversa deste contato. Salve as alterações antes.</p>
+      <div class="acoes"><button class="btn prim" type="button" id="btn-link-conf" onclick="gerarLinkConfirmacao()">${c.confirmacaoEnviada?'Gerar novo link de confirmação':'Gerar link de confirmação'}</button><span class="msg" id="msg-link-conf"></span></div>
+      <div id="link-conf"></div>`}
+    </div></article>`;
+}
+function passoCobranca(c){
+  return `<article class="passo"><button class="passo-cab" type="button" onclick="this.parentNode.classList.toggle('aberto')"><span class="n">3</span><b>Cobrança e multa</b><span class="bdg">${c.naoCobrarMulta?'multa isenta':c.multaEstimada!=null?'multa estimada '+reais(c.multaEstimada):'multa não calculada'}</span></button>
+    <div class="passo-corpo"><div class="campos">
       ${kv('Contrato vigente',c.contratoInicio||c.contratoFim?`${dataBr(c.contratoInicio)} até ${dataBr(c.contratoFim)}`:'não encontrado no LondriConnect')}
-      ${kv('Multa estimada',c.multaEstimada!=null?reais(c.multaEstimada):'não calculada')}
+      ${kv('Base da multa',c.valorServicos!=null?reais(c.valorServicos)+'/mês <span class="leve">(serviços cancelados)</span>':reais(c.mensalidade)+'/mês <span class="leve">(mensalidade total)</span>')}
       ${kv('Último boleto',c.boletoVenc?`venc. ${dataBr(c.boletoVenc)} · ${reais(c.boletoValor)} · ${esc(c.boletoSituacao||'')}`:'—',true)}
       ${c.sugestaoCobranca?`<div class="full kv"><small>Sugestão de cobrança (regra padrão; você decide)</small><div class="pre" style="font-weight:500">${esc(c.sugestaoCobranca)}</div></div>`:''}
-      <label class="check full"><input type="checkbox" id="chk-multa" ${c.naoCobrarMulta?'checked':''} onchange="marcar('naoCobrarMulta',this.checked)"> Não cobrar multa</label>
+      <label class="check full"><input type="checkbox" ${valorAtual('naoCobrarMulta')?'checked':''} onchange="marcar('naoCobrarMulta',this.checked)"> Não cobrar multa</label>
       <div class="campo" id="isencao-motivo"><label>Motivo da isenção *</label>${sel('motivoIsencao',c.motivoIsencaoId,'Selecione…')}</div>
       <div class="campo full" id="isencao-just"><label id="lbl-just">Justificativa (situação do cliente e quem autorizou)</label>
-        <textarea oninput="marcar('justificativaIsencao',this.value)">${esc(c.justificativaIsencao||'')}</textarea></div>
-    </div></section>
-
-    <section class="sec"><h3>Retenção</h3><div class="grid">
-      <div class="campo"><label>Ação de retenção</label>${sel('acaoRetencao',c.acaoRetencaoId)}</div>
-      <div class="campo"><label>Novo valor mensal (R$)</label><input type="number" min="0" step="0.01" value="${c.novoValor??''}" oninput="marcar('novoValor',this.value===''?null:Number(this.value))"></div>
-      <div class="campo"><label>Data do primeiro contato</label><input type="date" value="${isoDeMs(c.primeiroContato)}" onchange="marcar('primeiroContato',msDeIso(this.value))"></div>
-      <label class="check" style="align-self:end;min-height:38px"><input type="checkbox" ${c.formFinanceiro?'checked':''} onchange="marcar('formFinanceiro',this.checked)"> Formulário ao financeiro enviado</label>
-    </div></section>
-
-    <section class="sec"><h3>Backup</h3><div id="backup-ui"></div></section>
-
-    <section class="sec"><h3>Análise IA</h3>
-      ${ia.length?ia.map(x=>`<div class="ia"><div class="meta">${dataBr(x.data,true)}</div><div class="txt">${esc(x.texto)}</div></div>`).join(''):'<div class="msg">Ainda sem análise. A rotina publica aqui o resumo do Londrisoft OS e a sugestão de abordagem.</div>'}
-    </section>
-
-    <section class="sec"><h3>Linha do tempo</h3>
-      <div class="timeline-legenda"><span><i style="background:var(--primary)"></i>Comentários do painel</span><span><i style="background:#7C3AED"></i>Time falou com o cliente</span><span><i style="background:#fff;box-shadow:0 0 0 1px #7C3AED"></i>Cliente nos procurou</span></div>
-      <ol class="timeline">${eventos.map(ev=>`<li class="timeline-item ${ev.cinza?'cinza':''} ${ev.os?'os':''} ${ev.cliente?'cliente':''}"><span class="timeline-dot"></span><div class="timeline-content">
-        <strong>${esc(ev.titulo)}${ev.os?'<span class="fonte-os">Londrisoft OS</span>':''}</strong>${ev.texto?`<p>${esc(ev.texto)}</p>`:''}<time>${dataBr(ev.data,!ev.semHora)}</time></div></li>`).join('')}</ol>
-    </section>
-
-    <section class="sec"><h3>Próxima ação</h3>
-      <div class="campo"><label for="sel-status">Etapa do caso</label>
-        <select id="sel-status" onchange="statusNovo=this.value;marcarStatus()">
-          ${meta.etapas.map(e=>`<option value="${esc(e.nome)}" ${e.nome===c.status?'selected':''}>${esc(NOMES_COLUNA[e.nome]||cap(e.nome))}</option>`).join('')}
-        </select></div>
-      <div class="campo" style="margin-top:12px"><label for="novo-coment">Registrar na linha do tempo</label>
-        <textarea id="novo-coment" placeholder="Contato feito, combinados, próximos passos…"></textarea></div>
-      <div style="margin-top:8px;display:flex;gap:10px;align-items:center"><button class="btn" type="button" onclick="comentar()">Registrar comentário</button><span class="msg" id="msg-coment"></span></div>
-    </section>`;
-  atualizarIsencao();atualizarBackupUi();
+        <textarea oninput="marcar('justificativaIsencao',this.value)">${esc(valorAtual('justificativaIsencao')||'')}</textarea></div>
+    </div>
+    <div class="acoes"><button class="btn sec peq" type="button" onclick="irAba('situacao');atualizarLondriConnect()">Atualizar dados do LondriConnect</button><span class="msg">Recalcula boleto e multa com os dados de hoje.</span></div>
+    </div></article>`;
 }
+
+async function encerrar(status){
+  const p=painelAtual();
+  if(status==='não era risco'){
+    const n=p.naoRisco||{};
+    if(!n.motivo||!String(n.descricao||'').trim()){alert('Informe por que não era risco e descreva o contato.');return;}
+  }
+  if(!confirm(`Mover o caso para "${nomeEtapa(status)}"?`))return;
+  let registro='';
+  if(status==='não era risco'){const n=p.naoRisco;registro=`[Desfecho: não era risco] ${n.motivo}. ${n.descricao}${n.seguirCarteira!==false?'\nSegue no acompanhamento da carteira.':''}`;}
+  else if(status==='retido'||status==='ajuste financeiro')registro=`[Desfecho: retido]${p.dificultouReter?' O que dificultou: '+p.dificultouReter+'.':''}${p.detalheDesfecho?' '+p.detalheDesfecho:''}`;
+  else if(status==='cancelado')registro=`[Desfecho: cancelado]${p.dificultouReter?' O que dificultou reter: '+p.dificultouReter+'.':''}`;
+  statusNovo=status;
+  await salvar({registro:registro.trim()});
+}
+
+// ── ditado (Chrome/Edge) ───────────────────────────────────
+const Reconhecimento=window.SpeechRecognition||window.webkitSpeechRecognition;
+let ditadoAtivo=null;
+function ativarDitado(raiz){
+  raiz.querySelectorAll('.ditavel').forEach(caixa=>{
+    if(caixa.querySelector('.mic'))return;
+    const area=caixa.querySelector('textarea');
+    const b=document.createElement('button');
+    b.type='button';b.className='mic';b.title='Ditar (fale e clique de novo para parar)';b.innerHTML=ICONE_MIC;
+    caixa.appendChild(b);
+    b.addEventListener('click',()=>{
+      if(!Reconhecimento){alert('Este navegador não tem ditado. No Chrome ou no Edge funciona.');return;}
+      if(ditadoAtivo){const era=ditadoAtivo.botao;ditadoAtivo.rec.stop();if(era===b)return;}
+      const rec=new Reconhecimento();
+      rec.lang='pt-BR';rec.continuous=true;rec.interimResults=false;
+      rec.onresult=ev=>{
+        for(let i=ev.resultIndex;i<ev.results.length;i++){
+          if(ev.results[i].isFinal){
+            area.value+=(area.value&&!/\s$/.test(area.value)?' ':'')+ev.results[i][0].transcript.trim();
+            area.dispatchEvent(new Event('input',{bubbles:true}));
+          }
+        }
+      };
+      const fim=()=>{if(ditadoAtivo&&ditadoAtivo.rec===rec)ditadoAtivo=null;b.classList.remove('gravando');};
+      rec.onend=fim;
+      rec.onerror=e=>{fim();if(e.error==='not-allowed')alert('O navegador bloqueou o microfone. Libere o acesso no cadeado da barra de endereço.');};
+      rec.start();ditadoAtivo={rec,botao:b};b.classList.add('gravando');
+    });
+  });
+}
+
 function marcarStatus(){
-  document.getElementById('msg-salvar').className='msg';
-  let t='Alterações não salvas';
-  if(statusNovo==='em contato'&&!atual.caso.primeiroContato&&!('primeiroContato' in sujo))t+=' · a data do primeiro contato será preenchida com hoje';
-  if((statusNovo==='inativação financeira'||statusNovo==='cancelado')&&!atual.caso.backupId)t+=' · o backup ficará '+(planoAtualPermite()?'"Pendente de solicitação"':'"Não se aplica"');
-  document.getElementById('msg-salvar').textContent=t;
+  mostrarSujo();
+  const m=document.getElementById('msg-salvar');m.className='msg';
+  let t='';
+  if(statusNovo==='em contato'&&!atual.caso.primeiroContato&&!('primeiroContato' in sujo))t='A data do primeiro contato será preenchida com hoje.';
+  if((statusNovo==='inativação financeira'||statusNovo==='cancelado')&&!atual.caso.backupId)t='O backup ficará '+(planoAtualPermite()?'"Pendente de solicitação".':'"Não se aplica".');
+  m.textContent=t;
 }
 function atualizarIsencao(){
+  const mo=document.getElementById('isencao-motivo'),ju=document.getElementById('isencao-just');if(!mo)return;
   const on=valorAtual('naoCobrarMulta');
-  document.getElementById('isencao-motivo').style.display=on?'':'none';
-  document.getElementById('isencao-just').style.display=on?'':'none';
+  mo.style.display=on?'':'none';ju.style.display=on?'':'none';
   const lider=valorAtual('motivoIsencao','motivoIsencaoId')===meta.motivoLiderancaId;
   document.getElementById('lbl-just').textContent='Justificativa (situação do cliente e quem autorizou)'+(lider?' *':'');
 }
 function rotulo(chave,id){return (meta.opcoes[chave]||[]).find(o=>o.id===id)?.nome||null;}
 function planoAtualPermite(){
-  const n=String(rotulo('planoGestor',valorAtual('planoGestor','planoGestorId'))||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+  const n=String(rotulo('planoGestor',valorAtual('planoGestor','planoGestorId'))||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
   return /^(nfe|basico|intermediario|avancado) (cloud|nuvem)$/.test(n);
 }
 function atualizarBackupUi(){
   const c=atual.caso, el=document.getElementById('backup-ui');if(!el)return;
   const planoMudou='planoGestor' in sujo;
   const permite=planoAtualPermite();
-  el.innerHTML=`<div class="grid">
+  el.innerHTML=`<div class="campos">
       <div class="campo"><label>Situação do backup</label>${sel('backup',c.backupId)}</div>
       ${kv('Plano Gestor',esc(rotulo('planoGestor',valorAtual('planoGestor','planoGestorId'))||'não identificado')+(permite?' <span class="bdg grn">nuvem</span>':' <span class="bdg">sem backup por aqui</span>'))}
     </div>
     ${planoMudou?'<div class="aviso amarelo" style="margin-top:8px">Salve a correção do plano antes de solicitar o backup.</div>':''}
-    <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-      <button class="btn ${permite&&!planoMudou?'prim':''}" type="button" onclick="pedirBackup()">Solicitar backup</button>
-      <span class="msg">Só para Gestor em plano nuvem (NFe, Básico, Intermediário ou Avançado Cloud).</span>
-    </div>`;
+    <div class="acoes"><button class="btn ${permite&&!planoMudou?'prim':''}" type="button" onclick="pedirBackup()">Solicitar backup</button>
+      <span class="msg">Só para Gestor em plano nuvem. Plano errado? Corrija em Cadastro e contatos.</span></div>`;
 }
 
-function marcarServicos(){
-  const ids=[...document.querySelectorAll('.servicos-edit input:checked')].map(i=>i.value);
-  marcar('servicos',ids);
-}
 function usarDataMencao(){
   const iso=isoDeMs(atual.caso.dataMencao);
   document.getElementById('in-data-pedido').value=iso;
   marcar('dataConsiderada',msDeIso(iso));
 }
+function soDigitos(v){return String(v||'').replace(/\D/g,'');}
 async function gerarLinkConfirmacao(){
   const msg=document.getElementById('msg-link-conf'),btn=document.getElementById('btn-link-conf');
-  if(Object.keys(sujo).length){msg.className='msg erro';msg.textContent='Salve as alterações antes de gerar o link.';return;}
+  if(temSujo()){msg.className='msg erro';msg.textContent='Salve as alterações antes de gerar o link.';return;}
+  const lista=contatosAtuais();
+  const dest=lista[Number(document.getElementById('conf-dest')?.value||0)]||null;
+  const canal=document.querySelector('input[name=canal-conf]:checked')?.value||'copiar';
+  if(canal==='whats'&&!soDigitos(dest?.whats)){msg.className='msg erro';msg.textContent='O contato escolhido não tem WhatsApp. Cadastre em Cadastro e contatos ou escolha outro canal.';return;}
+  if(canal==='email'&&!dest?.email){msg.className='msg erro';msg.textContent='O contato escolhido não tem e-mail. Cadastre em Cadastro e contatos ou escolha outro canal.';return;}
   btn.disabled=true;msg.className='msg';msg.textContent='Gerando…';
   try{
-    const r=await apiPost('/api/clickup?action=gerar-confirmacao-cancelamento',{id:atual.caso.id});
+    const r=await apiPost('/api/clickup?action=gerar-confirmacao-cancelamento',{id:atual.caso.id,canal,telefone:canal==='whats'?dest.whats:undefined});
     msg.textContent='';
-    document.getElementById('link-conf').innerHTML=`<div class="link-conf"><div class="campo"><label>Mensagem sugerida (copie e envie ao cliente)</label><textarea id="txt-link-conf" readonly>${esc(r.mensagem)}</textarea></div>
-      <div class="linha-acoes"><button class="btn prim" type="button" onclick="copiarLinkConf()">Copiar mensagem</button><span class="msg" id="msg-copia">Válido até ${dataBr(r.validoAte,true)}.</span></div></div>`;
+    if(canal==='whats'){
+      if(r.enviado){msg.className='msg ok';msg.textContent='Link enviado pelo WhatsApp (uTalk) para '+(dest.nome||'o contato')+'.';conversaDados=null;}
+      else{msg.className='msg erro';msg.textContent=r.envioErro||'O WhatsApp não saiu.';}
+    }
+    const enviar=canal==='email'?`<a class="btn prim" href="mailto:${encodeURIComponent(dest.email)}?subject=${encodeURIComponent('Confirmação do pedido de cancelamento')}&body=${encodeURIComponent(r.mensagem)}">Abrir e-mail</a>`:'';
+    document.getElementById('link-conf').innerHTML=`<div class="link-conf"><div class="campo"><label>Mensagem${dest?' para '+esc(dest.nome||'o contato'):''}</label><textarea id="txt-link-conf" readonly>${esc(r.mensagem)}</textarea></div>
+      <div class="acoes">${enviar}<button class="btn ${enviar?'sec':'prim'}" type="button" onclick="copiarLinkConf()">Copiar mensagem</button><span class="msg" id="msg-copia">Válido até ${dataBr(r.validoAte,true)}.</span></div></div>`;
     atual.caso.confirmacaoEnviada=Date.now();
   }catch(e){
     if(e.message==='sessao')return;
@@ -744,22 +1314,27 @@ async function pedirAtualizacaoOs(){
   btn.disabled=true;msg.className='msg';msg.textContent='Pedindo…';
   try{
     await apiPost('/api/clickup?action=pedir-atualizacao-os',{id:atual.caso.id});
-    atual.caso.osAtualizacaoPedida=true;btn.textContent='Atualização do histórico pedida';
+    atual.caso.osAtualizacaoPedida=true;btn.textContent='Atualização do Londrisoft OS pedida';
     msg.textContent='Entra na próxima rodada da rotina (de hora em hora, dias úteis, 8h às 18h).';
   }catch(e){
     if(e.message==='sessao')return;
     btn.disabled=false;msg.className='msg erro';msg.textContent=e.message;
   }
 }
-async function salvar(){
+
+/** Salva campos, dados do painel e etapa. opts.registro vira comentário no card. */
+async function salvar(opts){
   if(!atual)return;
-  const msg=document.getElementById('msg-salvar'),btn=document.getElementById('btn-salvar');
-  const corpo={id:atual.caso.id,campos:{...sujo}};
+  opts=opts||{};
+  const msg=opts.msgEl||document.getElementById('msg-salvar'),btn=document.getElementById('btn-salvar');
+  const corpo={id:atual.caso.id,campos:{...sujo,...(opts.campos||{})}};
+  if(Object.keys(painelSujo).length)corpo.campos.painel={...painelSujo};
   if(statusNovo&&statusNovo!==atual.caso.status)corpo.status=statusNovo;
-  if(!Object.keys(corpo.campos).length&&!corpo.status){msg.className='msg';msg.textContent='Nada para salvar.';return;}
+  if(opts.registro)corpo.registro=opts.registro;
+  if(!Object.keys(corpo.campos).length&&!corpo.status&&!corpo.registro){msg.className='msg';msg.textContent='Nada para salvar.';return;}
   // Mesma regra do servidor, aqui só para avisar antes.
   if(valorAtual('naoCobrarMulta')){
-    if(!valorAtual('motivoIsencao','motivoIsencaoId')){msg.className='msg erro';msg.textContent='Informe o motivo da isenção da multa.';return;}
+    if(!valorAtual('motivoIsencao','motivoIsencaoId')){msg.className='msg erro';msg.textContent='Informe o motivo da isenção da multa (Desfecho > Cobrança e multa).';return;}
     if(valorAtual('motivoIsencao','motivoIsencaoId')===meta.motivoLiderancaId&&!String(valorAtual('justificativaIsencao')||'').trim()){
       msg.className='msg erro';msg.textContent='Para "Autorizado pela liderança", descreva a situação e quem autorizou.';return;}
   }
@@ -767,24 +1342,16 @@ async function salvar(){
   try{
     const r=await apiPost('/api/clickup?action=salvar-cancelamento',corpo);
     const i=casos.findIndex(x=>x.id===r.caso.id);if(i>=0)casos[i]=r.caso;
-    sujo={};statusNovo=null;
-    await abrir(r.caso.id);render();
-    const m=document.getElementById('msg-salvar');m.className='msg ok';m.textContent='Salvo.';
+    sujo={};painelSujo={};statusNovo=null;
+    const aba=abaAtual,s=situ,ds=desfechoSel;
+    const d=await api('/api/clickup?action=obter-cancelamento&id='+encodeURIComponent(r.caso.id));
+    atual=d;situ=s;abaAtual=aba;desfechoSel=ds||desfechoDoStatus(d.caso.status);
+    renderCaso();render();
+    const m=document.getElementById('msg-salvar');m.className='msg ok';m.textContent=opts.registro?'Registrado e salvo.':'Salvo.';
   }catch(e){
     if(e.message==='sessao')return;
     msg.className='msg erro';msg.textContent=e.message;
   }finally{btn.disabled=false;}
-}
-
-async function comentar(){
-  const ta=document.getElementById('novo-coment'),m=document.getElementById('msg-coment');
-  if(!ta.value.trim()){m.className='msg erro';m.textContent='Escreva o comentário.';return;}
-  m.className='msg';m.textContent='Enviando…';
-  try{
-    await apiPost('/api/clickup?action=comentar-cancelamento',{id:atual.caso.id,texto:ta.value});
-    const d=await api('/api/clickup?action=obter-cancelamento&id='+encodeURIComponent(atual.caso.id));
-    const pend={...sujo},st=statusNovo;atual=d;renderDrawer();sujo=pend;statusNovo=st;
-  }catch(e){if(e.message!=='sessao'){m.className='msg erro';m.textContent=e.message;}}
 }
 
 // ── backup ─────────────────────────────────────────────────
@@ -835,7 +1402,7 @@ async function confirmarBackup(){
   }catch(e){if(e.message!=='sessao'){m.className='msg erro';m.textContent=e.message;}b.disabled=false;}
 }
 
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(document.getElementById('modal-backup').classList.contains('aberto'))fecharModal();else if(atual)fecharDrawer();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(document.getElementById('modal-backup').classList.contains('aberto'))fecharModal();else if(atual)fecharCaso();}});
 restaurarSessao();
 </script>
 </body>

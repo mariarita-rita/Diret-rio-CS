@@ -2038,8 +2038,8 @@ export const CONFIRMACAO_OPCAO = {
   correcao: 'c7bce6b1-4ec5-4246-8529-5c2c7c8de238',
 };
 
-/** Etapas em que o caso ainda está em aberto (retido/cancelado encerram). */
-const STATUS_CANCELAMENTO_ENCERRADO = new Set(['retido', 'cancelado']);
+/** Etapas que encerram o caso (retido, cancelado ou o sinal de risco que não se confirmou). */
+const STATUS_CANCELAMENTO_ENCERRADO = new Set(['retido', 'cancelado', 'não era risco']);
 
 export async function criarTaskCancelamento(payload) {
   return cu(`/list/${LISTA_CANCELAMENTOS}/task`, {

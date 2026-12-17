@@ -7,6 +7,17 @@
 //   POST ?action=comentar-cancelamento         { id, texto }
 //   GET  ?action=previa-backup-cancelamento&id= -> { permite, plano, email, versao, nrSerie, ... }
 //   POST ?action=solicitar-backup-cancelamento { id, texto, backupAte, email?, versao?, nrSerie? }
+//   GET  ?action=situacao-cancelamento&id=     -> produtos (itens do boleto), boletos e regra da multa (LondriConnect, ao vivo)
+//   POST ?action=atualizar-cobranca-cancelamento { id } -> regrava boleto, multa e sugestão com dados frescos
+//   GET  ?action=conversa-cancelamento&id=&telefone= -> conversa no uTalk (só leitura, não cria nada)
+//   POST ?action=whatsapp-cancelamento         { id, telefone, mensagem } -> manda pelo uTalk
+//   POST ?action=gerar-confirmacao-cancelamento { id, canal?: 'whats', telefone? } -> gera o link e, com canal
+//        'whats', já manda pelo uTalk (mesmo canal e integração do painel de implantação).
+// Telefones só dos contatos do próprio caso: o painel não manda mensagem para número qualquer.
+//
+// "Painel - dados" (campo de texto com JSON): contatos, itens em risco,
+// desfecho ("o que dificultou reter", detalhamento, "não era risco") e próximo
+// retorno. O campo é achado pelo NOME, então pode ser criado à mão no ClickUp.
 //
 // Permissões (decididas AQUI, não na tela):
 //   gestao -> todos os casos, pode trocar o gerente;
@@ -32,14 +43,19 @@ import {
   metaListaCancelamentos,
   obterTaskComMarkdown,
 } from './clickup.js';
-import { planoPermiteBackup, opcaoGerente, usuarioGerente, camposCobranca, valorDosServicos } from './cancelamento.js';
+import {
+  planoPermiteBackup, opcaoGerente, usuarioGerente, camposCobranca, valorDosServicos, itensDoBoleto, partesBrasilia,
+} from './cancelamento.js';
 import { gerarLinkConfirmacao } from './confirmacao-cancelamento.js';
 import { dadosClientePorDocumento } from './londriconnect.js';
+import { telefoneParaE164, garantirContato, garantirConversa, enviarMensagem, buscarHistoricoConversa } from './umbler.js';
 
 export const ACOES_PAINEL_CANCELAMENTO = new Set([
   'cancelamentos', 'obter-cancelamento', 'salvar-cancelamento', 'comentar-cancelamento',
   'previa-backup-cancelamento', 'solicitar-backup-cancelamento',
   'gerar-confirmacao-cancelamento', 'pedir-atualizacao-os',
+  'situacao-cancelamento', 'atualizar-cobranca-cancelamento',
+  'conversa-cancelamento', 'whatsapp-cancelamento',
 ]);
 const NIVEIS_PAINEL = new Set(['gestao', 'csm']);
 
@@ -101,7 +117,105 @@ const EDITAVEIS = {
   servicos: { id: CF.SERVICOS, tipo: 'rotulos' },
   valorServicos: { id: CF.VALOR_SERVICOS, tipo: 'valor' },
   dataConsiderada: { id: CF.DATA_CONSIDERADA, tipo: 'data' },
+  // Contatos, itens em risco e desfecho (JSON). id resolvido pelo nome do campo.
+  painel: { id: null, tipo: 'painel' },
 };
+
+/** Nome do campo de texto que guarda os dados do painel. */
+export const NOME_CAMPO_PAINEL = 'Painel - dados';
+/** Etapa de encerramento para o sinal de risco que não se confirmou. */
+export const STATUS_NAO_RISCO = 'não era risco';
+
+export const MOTIVOS_NAO_RISCO = [
+  'A IA interpretou errado a conversa',
+  'Demanda pontual, já resolvida',
+  'Cliente em acompanhamento normal da carteira',
+  'Outro',
+];
+export const DIFICULTOU_RETER = [
+  'Nada, foi tranquilo',
+  'Preço',
+  'Produto não atendia',
+  'Cliente já tinha decidido',
+  'Atendimento / suporte',
+  'Demora no contato',
+  'Outro',
+];
+const CANAIS_CONTATO = ['Ligação', 'WhatsApp', 'E-mail', 'Reunião', 'Tentativa sem resposta'];
+
+const normNome = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+const ehCampoPainel = (f) => normNome(f?.name) === normNome(NOME_CAMPO_PAINEL);
+
+const msOuNull = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+const textoOuVazio = (v, max) => texto(typeof v === 'string' ? v : '', max);
+
+/**
+ * Valida e normaliza os dados do painel vindos do navegador. Campos fora da
+ * lista são descartados; `undefined` = inválido.
+ */
+export function limparPainel(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const out = {};
+  if (v.contatos !== undefined) {
+    if (!Array.isArray(v.contatos) || v.contatos.length > 10) return undefined;
+    out.contatos = v.contatos.map((c) => ({
+      nome: textoOuVazio(c?.nome, 80),
+      cargo: textoOuVazio(c?.cargo, 60),
+      responsavel: c?.responsavel === true,
+      whats: textoOuVazio(c?.whats, 30),
+      email: textoOuVazio(c?.email, 120),
+      horario: textoOuVazio(c?.horario, 120),
+      recebeLink: c?.recebeLink === true,
+    })).filter((c) => c.nome || c.whats || c.email);
+    // Só um contato recebe o link de confirmação.
+    let achou = false;
+    for (const c of out.contatos) { if (c.recebeLink) { if (achou) c.recebeLink = false; achou = true; } }
+  }
+  if (v.itensRisco !== undefined) {
+    if (!Array.isArray(v.itensRisco) || v.itensRisco.length > 40) return undefined;
+    out.itensRisco = v.itensRisco
+      .map((i) => ({ nome: textoOuVazio(i?.nome, 120), valor: Math.round(Number(i?.valor) * 100) / 100 }))
+      .filter((i) => i.nome && Number.isFinite(i.valor) && i.valor >= 0);
+  }
+  if (v.dificultouReter !== undefined) {
+    const d = textoOuVazio(v.dificultouReter, 60);
+    if (d && !DIFICULTOU_RETER.includes(d)) return undefined;
+    out.dificultouReter = d;
+  }
+  if (v.detalheDesfecho !== undefined) out.detalheDesfecho = textoOuVazio(v.detalheDesfecho, 3000);
+  if (v.proximoRetorno !== undefined) out.proximoRetorno = msOuNull(v.proximoRetorno);
+  if (v.naoRisco !== undefined) {
+    const n = v.naoRisco;
+    if (n === null) out.naoRisco = null;
+    else {
+      if (typeof n !== 'object') return undefined;
+      const motivo = textoOuVazio(n.motivo, 80);
+      if (motivo && !MOTIVOS_NAO_RISCO.includes(motivo)) return undefined;
+      out.naoRisco = {
+        motivo,
+        dataContato: msOuNull(n.dataContato),
+        descricao: textoOuVazio(n.descricao, 3000),
+        seguirCarteira: n.seguirCarteira !== false,
+      };
+    }
+  }
+  return out;
+}
+
+/** JSON do campo "Painel - dados" de uma task ({} se vazio ou inválido). */
+function lerPainel(t) {
+  const f = (t.custom_fields || []).find(ehCampoPainel);
+  if (!f || typeof f.value !== 'string' || !f.value.trim()) return {};
+  try {
+    const v = JSON.parse(f.value);
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
 /** Mudanças que pedem novo cálculo de boleto/multa. */
 const AFETAM_COBRANCA = new Set(['dataConsiderada', 'valorServicos', 'servicos']);
 
@@ -119,7 +233,14 @@ async function meta() {
     const f = campos.find((c) => c.id === def.id);
     opcoes[chave] = (f?.type_config?.options || []).map((o) => ({ id: o.id, nome: o.name || o.label, cor: o.color || null }));
   }
+  const campoPainel = campos.find(ehCampoPainel);
   const valor = {
+    campoPainelId: campoPainel?.id || null,
+    // Texto curto no ClickUp aceita só 2048 caracteres; o tipo "Texto" (longo) aguenta bem mais.
+    campoPainelLimite: campoPainel?.type === 'short_text' ? 2048 : 30000,
+    motivosNaoRisco: MOTIVOS_NAO_RISCO,
+    dificultouReter: DIFICULTOU_RETER,
+    canaisContato: CANAIS_CONTATO,
     etapas: statuses
       .slice()
       .sort((a, b) => (a.orderindex ?? 0) - (b.orderindex ?? 0))
@@ -234,6 +355,7 @@ function mapCaso(t) {
     confirmacaoRespondida: num(v(CF.CONFIRMACAO_RESPONDIDA)),
     abertoPor: v(CF.ABERTO_POR),
     huggyUrl: v(CF.HUGGY_ATENDIMENTO),
+    painel: lerPainel(t),
   };
 }
 
@@ -244,7 +366,7 @@ function mapCaso(t) {
 // Aqui só se compara datas; o alerta sai igual na lista e no detalhe.
 
 const DIA_MS = 86400000;
-const STATUS_ENCERRADOS = new Set(['retido', 'cancelado']);
+const STATUS_ENCERRADOS = new Set(['retido', 'cancelado', STATUS_NAO_RISCO]);
 /** Etapas em que o gerente diz estar falando com o cliente. */
 export const ETAPAS_DE_CONTATO = new Set(['em contato', 'em acompanhamento', 'em negociação']);
 /** Dias sem interação do time até virar "sem acompanhamento real". */
@@ -397,6 +519,7 @@ function converter(def, valor, opcoesValidas) {
     return Number.isFinite(n) && n > 0 ? n : undefined;
   }
   if (def.tipo === 'texto') return texto(valor, 2000) || null;
+  if (def.tipo === 'painel') return limparPainel(valor);
   if (def.tipo === 'rotulos') {
     if (!Array.isArray(valor) || valor.length > 20) return undefined;
     return valor.every((x) => opcoesValidas.some((o) => o.id === x)) ? [...new Set(valor)] : undefined;
@@ -421,6 +544,23 @@ async function salvar(req, res, sessao) {
     if (def.soGestao && sessao.nivel !== 'gestao') {
       return erro(res, 403, 'sem_permissao', 'Só a gestão pode trocar o gerente de contas.');
     }
+    if (def.tipo === 'painel') {
+      if (!m.campoPainelId) {
+        return erro(res, 409, 'campo_painel', `Falta criar o campo "${NOME_CAMPO_PAINEL}" (texto) na lista Cancelamentos do ClickUp.`);
+      }
+      const limpo = converter(def, valor, []);
+      if (!limpo) return erro(res, 400, 'valor_invalido', 'Dados do painel inválidos.');
+      // Mescla com o que já está salvo: cada aba manda só a sua parte.
+      const junto = { ...(caso.painel || {}), ...limpo };
+      const json = JSON.stringify(junto);
+      if (json.length > m.campoPainelLimite) {
+        return erro(res, 400, 'painel_grande', m.campoPainelLimite < 30000
+          ? `Os dados do painel passaram do limite do campo "${NOME_CAMPO_PAINEL}" (texto curto, 2048 caracteres). Ele precisa ser do tipo Texto no ClickUp.`
+          : 'Dados do painel grandes demais.');
+      }
+      mudancas.push({ chave, def: { ...def, id: m.campoPainelId }, valor: json, painel: junto });
+      continue;
+    }
     const v = converter(def, valor, m.opcoes[chave] || []);
     if (v === undefined) return erro(res, 400, 'valor_invalido', 'Valor inválido para o campo.');
     mudancas.push({ chave, def, valor: v });
@@ -429,8 +569,20 @@ async function salvar(req, res, sessao) {
   let status = null;
   if (corpo.status !== undefined && corpo.status !== null && corpo.status !== '') {
     status = String(corpo.status).toLowerCase();
-    if (!m.etapas.some((e) => e.nome === status)) return erro(res, 400, 'etapa_invalida', 'Etapa inválida.');
+    if (!m.etapas.some((e) => e.nome === status)) {
+      if (status === STATUS_NAO_RISCO) {
+        return erro(res, 409, 'etapa_nao_risco', `Falta criar a etapa "${STATUS_NAO_RISCO}" (tipo concluído) na lista Cancelamentos do ClickUp.`);
+      }
+      return erro(res, 400, 'etapa_invalida', 'Etapa inválida.');
+    }
   }
+  const painelFinal = mudancas.find((x) => x.chave === 'painel')?.painel || caso.painel || {};
+  if (status === STATUS_NAO_RISCO && status !== caso.status) {
+    const n = painelFinal.naoRisco;
+    if (!n?.motivo) return erro(res, 400, 'motivo_nao_risco', 'Informe por que não era risco.');
+    if (!n?.descricao) return erro(res, 400, 'descricao_nao_risco', 'Descreva o contato que confirmou que não era risco.');
+  }
+  const registro = texto(corpo.registro, 4000);
 
   // Estado final (atual + mudanças) para as regras que cruzam campos.
   const final = { ...caso };
@@ -488,6 +640,7 @@ async function salvar(req, res, sessao) {
     }
   }
 
+  if (registro) await criarComentario(caso.id, `${assinatura(sessao)} (painel): ${registro}`).catch(() => {});
   if (status && status !== caso.status) {
     await criarComentario(caso.id, `${assinatura(sessao)} (painel) moveu o caso de "${caso.status}" para "${status}".`).catch(() => {});
   }
@@ -534,7 +687,8 @@ async function recalcularCobranca(caso, final, mudancas, sessao, m) {
       await gravarCampo(caso.id, c.id, c.value).catch(() => {});
     }
   }
-  await criarComentario(caso.id, `${assinatura(sessao)} (painel) alterou: ${notas.join('; ')}. Boleto e multa recalculados com a data ${dataBrMs(dataPedido)}.`).catch(() => {});
+  const oQue = notas.length ? `alterou: ${notas.join('; ')}.` : 'atualizou os dados do LondriConnect.';
+  await criarComentario(caso.id, `${assinatura(sessao)} (painel) ${oQue} Boleto e multa recalculados com a data ${dataBrMs(dataPedido)}.`).catch(() => {});
 }
 
 function rotulosNomes(m, final) {
@@ -663,6 +817,11 @@ async function gerarConfirmacao(req, res, sessao) {
   if (STATUS_ENCERRADOS.has(caso.status)) return erro(res, 409, 'encerrado', 'Caso encerrado: não dá para pedir confirmação.');
   if (!caso.servicos.length) return erro(res, 400, 'servicos', 'Marque os serviços que serão cancelados antes de gerar o link.');
   if (!caso.fatorId) return erro(res, 400, 'fator', 'Escolha o fator (motivo) do cancelamento antes de gerar o link.');
+  let destino = null;
+  if (corpo.canal === 'whats') {
+    destino = contatoDoCaso(caso, corpo.telefone);
+    if (!destino) return erro(res, 400, 'telefone', 'Escolha um contato do caso com WhatsApp válido (aba Cadastro e contatos).');
+  }
   const link = await gerarLinkConfirmacao(caso.id);
   await criarComentario(caso.id, `${assinatura(sessao)} (painel) gerou o link de confirmação para o cliente (válido até ${new Date(link.validoAte).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}). Links anteriores deixaram de valer.`).catch(() => {});
   const mensagem = [
@@ -671,7 +830,75 @@ async function gerarConfirmacao(req, res, sessao) {
     link.url,
     'O link vale por 7 dias.',
   ].join('\n\n');
-  return res.status(200).json({ ok: true, url: link.url, validoAte: link.validoAte, mensagem });
+  let enviado = false;
+  let envioErro = null;
+  if (destino) {
+    try {
+      await mandarWhatsapp(caso, destino, mensagem);
+      enviado = true;
+      await criarComentario(caso.id, `${assinatura(sessao)} (painel) enviou o link de confirmação pelo WhatsApp (uTalk) para ${destino.nome || 'o contato'}.`).catch(() => {});
+    } catch (e) {
+      console.error(`[painel-cancelamento] uTalk falhou em ${caso.id}: ${e?.name} ${e?.status || ''}`);
+      envioErro = 'O link foi gerado, mas o WhatsApp não saiu pelo uTalk. Copie a mensagem e envie por lá.';
+    }
+  }
+  return res.status(200).json({ ok: true, url: link.url, validoAte: link.validoAte, mensagem, enviado, envioErro });
+}
+
+// ── WhatsApp pelo uTalk ──────────────────────────────────────────────────
+
+/** Contatos do caso com telefone (painel + o que veio do pedido). */
+function contatosComTelefone(caso) {
+  const lista = Array.isArray(caso.painel?.contatos) ? caso.painel.contatos : [];
+  const todos = [...lista.map((c) => ({ nome: c.nome, telefone: c.whats })), { nome: caso.solicitante, telefone: caso.telefone }];
+  const vistos = new Set();
+  const out = [];
+  for (const c of todos) {
+    const e164 = telefoneParaE164(c.telefone);
+    if (!e164 || vistos.has(e164)) continue;
+    vistos.add(e164);
+    out.push({ nome: String(c.nome || '').trim(), e164 });
+  }
+  return out;
+}
+/** O telefone pedido, se for de um contato do caso. */
+function contatoDoCaso(caso, telefone) {
+  const e164 = telefoneParaE164(telefone);
+  return e164 ? contatosComTelefone(caso).find((c) => c.e164 === e164) || null : null;
+}
+async function mandarWhatsapp(caso, destino, mensagem) {
+  const contactId = await garantirContato(destino.e164, destino.nome || caso.razao);
+  if (!contactId) throw new Error('uTalk não devolveu o contato');
+  const conversa = await garantirConversa(contactId);
+  if (!conversa) throw new Error('uTalk não devolveu a conversa');
+  await enviarMensagem(conversa.id, mensagem);
+  return conversa;
+}
+
+async function conversa(req, res, sessao) {
+  const r = await carregarComPermissao(res, sessao, String(req.query?.id || ''));
+  if (!r) return undefined;
+  res.setHeader('Cache-Control', 'no-store');
+  const contatos = contatosComTelefone(r.caso);
+  if (!contatos.length) return res.status(200).json({ ok: true, semTelefone: true, contatos: [] });
+  const destino = req.query?.telefone ? contatoDoCaso(r.caso, req.query.telefone) : contatos[0];
+  if (!destino) return erro(res, 400, 'telefone', 'Telefone não é de um contato deste caso.');
+  const historico = await buscarHistoricoConversa(destino.e164);
+  return res.status(200).json({ ok: true, contatos, telefone: destino.e164, contatoNome: destino.nome, ...(historico || { semConversa: true }) });
+}
+
+async function whatsapp(req, res, sessao) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const r = await carregarComPermissao(res, sessao, String(corpo.id || ''));
+  if (!r) return undefined;
+  const mensagem = texto(corpo.mensagem, 4096);
+  if (!mensagem) return erro(res, 400, 'texto_vazio', 'Escreva a mensagem.');
+  const destino = contatoDoCaso(r.caso, corpo.telefone);
+  if (!destino) return erro(res, 400, 'telefone', 'Escolha um contato do caso com WhatsApp válido.');
+  await mandarWhatsapp(r.caso, destino, mensagem);
+  await criarComentario(r.caso.id, `${assinatura(sessao)} (painel) mandou WhatsApp (uTalk) para ${destino.nome || destino.e164}: ${mensagem.slice(0, 500)}`).catch(() => {});
+  return res.status(200).json({ ok: true });
 }
 
 /** Marca o caso para a próxima rodada (de hora em hora) da rotina do Londrisoft OS. */
@@ -682,6 +909,86 @@ async function pedirAtualizacaoOs(req, res, sessao) {
   if (!r) return undefined;
   await gravarCampo(r.caso.id, CF.OS_ATUALIZACAO_PEDIDA, true);
   return res.status(200).json({ ok: true });
+}
+
+// ── Situação do cliente (LondriConnect, ao vivo) ─────────────────────────
+
+const DIA_EM_MS = 86400000;
+
+/** Itens (produto e valor) do boleto mais recente cuja descrição fecha com o valor. */
+function itensAtuais(boletos) {
+  for (const b of boletos) {
+    if (b.cancelado) continue;
+    const itens = itensDoBoleto(b.descricao).filter((i) => i.familia !== null);
+    if (!itens.length) continue;
+    const soma = Math.round(itens.reduce((t, i) => t + i.valor, 0) * 100) / 100;
+    if (Math.abs(soma - b.valor) > 0.05) continue;
+    return { vencimento: b.vencimento, itens };
+  }
+  return null;
+}
+
+/** Meses restantes de multa, pela mesma regra de analisarCobranca (1º ano de cliente). */
+function regraMulta(info, agora) {
+  if (!info.contrato?.fim) return { aplica: false, meses: 0, motivo: 'Contrato sem data de fim no LondriConnect: multa não calculada.' };
+  if (info.clienteDesde && agora - info.clienteDesde >= 365 * DIA_EM_MS) {
+    return { aplica: false, meses: 0, motivo: 'Cliente há mais de 1 ano: fora do período de multa.' };
+  }
+  const fim = partesBrasilia(info.contrato.fim);
+  const hoje = partesBrasilia(agora);
+  const meses = Math.max(0, (fim.ano * 12 + fim.mes) - (hoje.ano * 12 + hoje.mes));
+  return { aplica: true, meses, motivo: '' };
+}
+
+async function situacao(req, res, sessao) {
+  const r = await carregarComPermissao(res, sessao, String(req.query?.id || ''));
+  if (!r) return undefined;
+  const doc = String(r.caso.cnpj || '').replace(/\D/g, '');
+  res.setHeader('Cache-Control', 'no-store');
+  if (!doc) return res.status(200).json({ encontrado: false, motivo: 'Caso sem CNPJ/CPF.' });
+  let info;
+  try {
+    info = await dadosClientePorDocumento(doc);
+  } catch (e) {
+    console.error(`[painel-cancelamento] LondriConnect falhou em ${r.caso.id}: ${e?.name} ${e?.message}`);
+    return erro(res, 502, 'londriconnect', 'Não foi possível consultar o LondriConnect agora. Tente de novo em instantes.');
+  }
+  if (!info) return res.status(200).json({ encontrado: false, motivo: 'Documento não encontrado no LondriConnect.' });
+  const agora = Date.now();
+  const hoje = partesBrasilia(agora).iso;
+  const boletos = info.boletos.map((b) => {
+    const situacaoB = b.cancelado ? 'Cancelado' : b.pago ? 'Pago' : b.vencimento < hoje ? 'Vencido' : 'A vencer';
+    const diasAtraso = situacaoB === 'Vencido'
+      ? Math.round((Date.parse(`${hoje}T12:00:00Z`) - Date.parse(`${b.vencimento}T12:00:00Z`)) / DIA_EM_MS)
+      : 0;
+    return { vencimento: b.vencimento, valor: b.valor, situacao: situacaoB, diasAtraso };
+  });
+  const atuais = itensAtuais(info.boletos);
+  return res.status(200).json({
+    encontrado: true,
+    atualizadoEm: agora,
+    status: info.status,
+    aplicativos: info.aplicativos,
+    cidadeUf: info.cidadeUf,
+    clienteDesde: info.clienteDesde,
+    contrato: info.contrato,
+    boletos,
+    itens: atuais ? atuais.itens.map((i) => ({ nome: i.nome, valor: i.valor, familia: i.familia })) : [],
+    itensDoBoleto: atuais?.vencimento || null,
+    multa: regraMulta(info, agora),
+  });
+}
+
+/** Botão "Atualizar dados do LondriConnect": regrava boleto, multa e sugestão no card. */
+async function atualizarCobranca(req, res, sessao) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const r = await carregarComPermissao(res, sessao, String(corpo.id || ''));
+  if (!r) return undefined;
+  const m = await meta();
+  await recalcularCobranca(r.caso, { ...r.caso }, [], sessao, m);
+  const atualizado = await obterTaskComMarkdown(r.caso.id);
+  return res.status(200).json({ ok: true, caso: comAcompanhamento(mapCaso(atualizado)) });
 }
 
 /** Ponto de entrada, chamado por api/clickup.js depois de exigirSessao. */
@@ -703,8 +1010,12 @@ export async function tratarPainelCancelamento(req, res, sessao, acao) {
   if (post && acao === 'solicitar-backup-cancelamento') return solicitarBackup(req, res, sessao);
   if (post && acao === 'gerar-confirmacao-cancelamento') return gerarConfirmacao(req, res, sessao);
   if (post && acao === 'pedir-atualizacao-os') return pedirAtualizacaoOs(req, res, sessao);
+  if (get && acao === 'situacao-cancelamento') return situacao(req, res, sessao);
+  if (post && acao === 'atualizar-cobranca-cancelamento') return atualizarCobranca(req, res, sessao);
+  if (get && acao === 'conversa-cancelamento') return conversa(req, res, sessao);
+  if (post && acao === 'whatsapp-cancelamento') return whatsapp(req, res, sessao);
   return erro(res, 405, 'metodo_nao_permitido', 'Método não permitido para esta ação.');
 }
 
 // Para os testes.
-export const _interno = { mapCaso, converter, BACKUP_OPCAO, opcaoGerente, avaliarAcompanhamento };
+export const _interno = { mapCaso, converter, BACKUP_OPCAO, opcaoGerente, avaliarAcompanhamento, limparPainel, itensAtuais, regraMulta, contatosComTelefone, contatoDoCaso };

@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Esboço v2 · Detalhe do caso em abas (Cancelamentos)</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+:root{
+  --primary:#3A86FF;--primary-dark:#0A41B4;--primary-100:#DBEAFE;--primary-50:#EFF6FF;
+  --night:#000035;--text:#172033;--strong:#303030;--muted:#667085;--muted-2:#98A2B3;
+  --border:#E4E7EC;--border-2:#D0D5DD;--bg:#F7F8FC;--col:#EEF1F7;
+  --green:#166534;--green-bg:#DCFCE7;--yellow:#92400E;--yellow-bg:#FEF3C7;--red:#991B1B;--red-bg:#FEE2E2;
+  --roxo:#7C3AED;
+  /* Cor de cada gerente (definida uma vez, usada no quadro e no modal) */
+  --g1:#0E7490;--g1-bg:#CFFAFE;--g2:#BE185D;--g2-bg:#FCE7F3;--g3:#6D28D9;--g3-bg:#EDE9FE;
+}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--text);background:var(--bg);font-family:Inter,system-ui,sans-serif;font-size:13px}
+button,input,select,textarea{font:inherit}
+.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
+.oculto{display:none!important}
+
+/* Faixa do esboço */
+.faixa-esboco{position:fixed;top:0;left:0;right:0;z-index:80;display:flex;align-items:center;gap:12px;padding:7px 18px;background:#FEF3C7;color:#78350F;font-size:12px;border-bottom:1px solid #FCD34D}
+.faixa-esboco label{display:flex;gap:6px;align-items:center;cursor:pointer;font-weight:600}
+.faixa-esboco .dir{margin-left:auto;display:flex;gap:16px}
+.faixa-esboco button{border:1px solid #F59E0B;background:#fff;color:#78350F;border-radius:6px;padding:3px 10px;font-weight:700;cursor:pointer;font-size:11.5px}
+
+/* Topo do painel + sino */
+.topbar{position:sticky;top:31px;z-index:40;display:flex;align-items:center;gap:12px;min-height:54px;margin-top:31px;padding:0 22px;color:#fff;background:var(--night)}
+.brand{font-weight:800;font-size:14px}.brand span{color:#93C5FD;font-weight:700}
+.sino{position:relative;margin-left:auto;width:36px;height:36px;border:0;border-radius:8px;background:rgba(255,255,255,.12);color:#fff;display:grid;place-items:center;cursor:pointer}
+.sino .num{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#EF4444;color:#fff;font-size:10.5px;font-weight:800;display:grid;place-items:center;border:2px solid var(--night)}
+.notifs{position:absolute;top:50px;right:22px;width:380px;background:#fff;color:var(--text);border:1px solid var(--border);border-radius:12px;box-shadow:0 18px 48px rgba(0,0,53,.25);overflow:hidden}
+.notifs header{display:flex;align-items:center;padding:12px 14px;border-bottom:1px solid var(--border);font-weight:800;font-size:13px}
+.notifs header a{margin-left:auto;font-size:11.5px;font-weight:600;color:var(--primary-dark);cursor:pointer}
+.notifs .filtro{display:flex;gap:6px;padding:8px 14px;border-bottom:1px solid #F2F4F7}
+.notif{display:flex;gap:10px;padding:11px 14px;border-bottom:1px solid #F2F4F7;cursor:pointer}
+.notif:hover{background:#F9FAFB}
+.notif.nova{background:var(--primary-50)}
+.notif .ic{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;flex:0 0 auto}
+.notif b{font-size:12px;display:block}
+.notif p{margin:2px 0 3px;font-size:11.5px;color:#475467;line-height:1.4}
+.notif time{font-size:10px;color:var(--muted-2)}
+
+/* Quadro (fundo) */
+.quadro{display:flex;gap:12px;padding:20px 22px}
+.coluna{flex:0 0 270px;background:var(--col);border-radius:9px;padding:11px;min-height:520px}
+.coluna h4{margin:0 0 10px;font-size:12px}
+.card{position:relative;background:#fff;border:1px solid var(--border);border-radius:8px;padding:11px;margin-bottom:9px}
+.card h5{margin:0 0 4px;font-size:12px;padding-right:14px}
+.card .m{color:var(--muted);font-size:11px;margin-bottom:6px}
+.card .v{font-weight:800;font-size:12px;margin-bottom:6px}
+.card .v small{font-weight:600;color:var(--red)}
+.card .novidade{position:absolute;top:11px;right:11px;width:9px;height:9px;border-radius:50%;background:#EF4444}
+.tag-g{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;font-size:10.5px;font-weight:800}
+.tag-g::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.g1{color:var(--g1);background:var(--g1-bg)}.g2{color:var(--g2);background:var(--g2-bg)}.g3{color:var(--g3);background:var(--g3-bg)}
+
+/* Modal */
+.overlay{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:44px 24px 20px;background:rgba(0,0,53,.45)}
+.modal{width:min(1160px,100%);height:min(880px,100%);display:flex;flex-direction:column;background:#fff;border-radius:14px;box-shadow:0 24px 64px rgba(0,0,53,.35);overflow:hidden}
+.cab{padding:16px 24px 0;border-bottom:1px solid var(--border)}
+.cab-linha{display:flex;align-items:flex-start;gap:14px}
+.avatar{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:var(--primary-50);color:var(--primary-dark);font-weight:800;font-size:14px;flex:0 0 auto}
+.cab h2{margin:0;font-size:17px;color:var(--strong)}
+.cab .sub{margin-top:3px;color:var(--muted);font-size:12px}
+.selos{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+.selo{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#F2F4F7;color:#344054}
+.selo.etapa{background:#F59E0B;color:#fff}
+.selo.amarelo{background:var(--yellow-bg);color:var(--yellow)}
+.selo.azul{background:var(--primary-50);color:#1E3A8A}
+.selo.verde{background:var(--green-bg);color:var(--green)}
+.selo.vermelho{background:var(--red-bg);color:var(--red)}
+.links{display:flex;gap:16px;margin-left:4px}
+.links a{color:var(--primary-dark);font-size:12px;font-weight:600;text-decoration:none}
+.cab-dados{margin-left:auto;display:flex;gap:18px;align-items:flex-start}
+.cab-dados .kv small{display:block;color:var(--muted);font-size:10px;margin-bottom:3px}
+.cab-dados .kv b{font-size:15px;color:var(--strong)}
+.cab-dados .kv .de{font-size:11px;color:var(--muted);font-weight:600}
+.risco b{color:var(--red)!important}
+.gerente-dest{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 10px;border-radius:10px;background:var(--g1-bg);color:var(--g1)}
+.gerente-dest small{color:var(--g1)!important;opacity:.8}
+.gerente-dest select{border:0;background:transparent;color:var(--g1);font-weight:800;font-size:13px;padding:0;cursor:pointer}
+.fechar{width:34px;height:34px;border:0;border-radius:8px;background:#F2F4F7;display:grid;place-items:center;cursor:pointer;color:#344054}
+.alerta-faixa{margin-top:12px;display:flex;gap:10px;align-items:center;padding:8px 12px;border-radius:8px;background:var(--primary-50);border:1px solid #BFDBFE;color:#1E3A8A;font-size:12px}
+.alerta-faixa a{margin-left:auto;color:var(--primary-dark);font-weight:700;cursor:pointer;white-space:nowrap}
+.etapas{display:flex;margin:12px 0 0;padding:0;list-style:none}
+.etapas li{flex:1;padding:0 0 8px;font-size:10.5px;color:var(--muted-2);font-weight:600;text-align:center}
+.etapas li::before{content:"";display:block;height:4px;border-radius:2px;margin:0 2px 6px;background:var(--border)}
+.etapas li.atual{color:var(--primary-dark)}.etapas li.atual::before{background:var(--primary)}
+.abas{display:flex;gap:4px}
+.aba{display:inline-flex;align-items:center;gap:7px;padding:11px 14px;border:0;background:none;cursor:pointer;color:var(--muted);font-weight:700;font-size:12.5px;border-bottom:2px solid transparent;margin-bottom:-1px}
+.aba:hover{color:var(--strong)}
+.aba[aria-selected=true]{color:var(--primary-dark);border-bottom-color:var(--primary)}
+.aba .cont{min-width:18px;padding:1px 6px;border-radius:999px;background:#F2F4F7;color:#475467;font-size:10.5px}
+.aba .cont.nova{background:#EF4444;color:#fff}
+.aba .ponto{width:7px;height:7px;border-radius:50%;background:#F59E0B}
+
+.corpo{flex:1;overflow:auto;padding:20px 24px;background:#FCFCFD}
+.painel{display:none}.painel.ativo{display:block}
+.grade{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:18px;align-items:start}
+.bloco{background:#fff;border:1px solid var(--border);border-radius:10px;padding:16px 18px;margin-bottom:16px}
+.bloco h3{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:13px;color:var(--strong)}
+.bloco h3 .dica{font-weight:500;color:var(--muted);font-size:11.5px}
+.bloco h3 .dir{margin-left:auto}
+.bloco.ia{border-color:#BFDBFE;background:var(--primary-50)}
+.bloco.ia h3{color:var(--primary-dark)}
+.kvs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px}
+.kvs.tres{grid-template-columns:repeat(3,minmax(0,1fr))}
+.kv small{display:block;margin-bottom:3px;color:var(--muted);font-size:10px}
+.kv div{font-size:12px;font-weight:700;overflow-wrap:anywhere}
+.leve{font-weight:500;color:var(--muted)}
+.full{grid-column:1/-1}
+.campo label{display:block;margin-bottom:5px;color:#344054;font-size:11px;font-weight:700}
+.campo input,.campo select,.campo textarea{width:100%;min-height:36px;padding:7px 10px;border:1px solid var(--border-2);border-radius:7px;background:#fff;color:var(--text);font-size:12px}
+.campo textarea{min-height:84px;resize:vertical}
+.campo input:focus,.campo select:focus,.campo textarea:focus{outline:0;border-color:var(--primary);box-shadow:0 0 0 3px rgba(58,134,255,.12)}
+.campos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 13px;border:0;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700;color:#344054;background:#F2F4F7}
+.btn:hover{background:#E4E7EC}
+.btn.prim{color:#fff;background:var(--primary)}.btn.prim:hover{background:var(--primary-dark)}
+.btn.sec{background:#fff;border:1px solid var(--border-2)}
+.btn.peq{min-height:30px;padding:0 10px;font-size:11.5px}
+.acoes{display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.msg{color:var(--muted);font-size:11.5px}
+.highlight{padding:12px 13px;background:#FFFAF0;border-left:3px solid #F59E0B;border-radius:6px;font-size:12px;line-height:1.5}
+.highlight b{display:block;margin-bottom:4px;color:var(--yellow)}
+.highlight ul,.bloco.ia ul{margin:0;padding-left:16px}
+.bloco.ia li,.bloco.ia p{font-size:12.5px;line-height:1.55;color:#1E293B;margin:0 0 5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{padding:6px 11px;border:1px solid var(--border-2);border-radius:999px;background:#fff;font-size:11.5px;font-weight:600;color:#344054;cursor:pointer}
+.chip.on{border-color:var(--primary);background:var(--primary-50);color:var(--primary-dark)}
+
+/* Ditado: microfone dentro do campo de texto */
+.ditavel{position:relative}
+.ditavel textarea{padding-right:44px}
+.mic{position:absolute;right:8px;bottom:8px;width:30px;height:30px;border:0;border-radius:50%;display:grid;place-items:center;background:#F2F4F7;color:#344054;cursor:pointer}
+.mic:hover{background:#E4E7EC}
+.mic.gravando{background:#EF4444;color:#fff;animation:pulsa 1.2s infinite}
+@keyframes pulsa{0%{box-shadow:0 0 0 0 rgba(239,68,68,.5)}100%{box-shadow:0 0 0 10px rgba(239,68,68,0)}}
+.dica-mic{font-size:10.5px;color:var(--muted);margin-top:4px}
+
+/* Serviços em risco */
+.serv-lista{display:grid;gap:6px}
+.serv{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;cursor:pointer;font-size:12px}
+.serv input{accent-color:#EF4444;width:15px;height:15px}
+.serv.on{border-color:#FCA5A5;background:#FEF2F2}
+.serv b{font-weight:700}.serv .val{font-weight:800}
+.serv-total{display:flex;justify-content:space-between;margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--red-bg);color:var(--red);font-weight:800;font-size:12.5px}
+.serv-total span{font-weight:600}
+
+/* Linha do tempo */
+.timeline{position:relative;display:grid;gap:14px;margin:0;padding:0;list-style:none}
+.timeline::before{position:absolute;top:5px;bottom:5px;left:5px;width:1px;background:var(--border-2);content:""}
+.ev{position:relative;display:grid;grid-template-columns:12px 1fr;gap:12px}
+.ev .dot{position:relative;z-index:1;width:11px;height:11px;margin-top:3px;border:2px solid #fff;border-radius:50%;background:var(--primary);box-shadow:0 0 0 1px var(--primary)}
+.ev.time .dot{background:var(--roxo);box-shadow:0 0 0 1px var(--roxo)}
+.ev.cliente .dot{background:#fff;box-shadow:0 0 0 1px var(--roxo)}
+.ev.sistema .dot{background:var(--muted-2);box-shadow:0 0 0 1px var(--muted-2)}
+.ev strong{display:block;margin-bottom:3px;font-size:12px;color:var(--strong)}
+.ev p{margin:0 0 4px;color:#475467;font-size:11.5px;line-height:1.45}
+.ev time{color:var(--muted-2);font-size:10px}
+.fonte{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:4px;background:#F3E8FF;color:#6B21A8;font-size:9.5px;font-weight:700;vertical-align:1px}
+.ev.extra{display:none}
+.historico-aberto .ev.extra{display:grid}
+.filtros-hist{display:none;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.historico-aberto .filtros-hist{display:flex}
+
+/* Conversas (uTalk) */
+.chat{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+.chat-janela{background:#fff;border:1px solid var(--border);border-radius:10px;display:flex;flex-direction:column;height:560px}
+.chat-cab{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--border)}
+.chat-cab b{font-size:13px}
+.chat-cab .msg{margin-left:auto}
+.chat-msgs{flex:1;overflow:auto;padding:16px;background:#F5F7FB;display:flex;flex-direction:column;gap:8px}
+.dia-sep{align-self:center;font-size:10.5px;color:var(--muted);background:#fff;border:1px solid var(--border);border-radius:999px;padding:2px 10px;margin:6px 0}
+.bolha{max-width:72%;padding:8px 11px;border-radius:10px;font-size:12.5px;line-height:1.45;background:#fff;border:1px solid var(--border)}
+.bolha time{display:block;margin-top:3px;font-size:9.5px;color:var(--muted-2);text-align:right}
+.bolha.nos{align-self:flex-end;background:#DCF8C6;border-color:#C5E8B0}
+.bolha .autor{display:block;font-size:10.5px;font-weight:800;color:var(--g1);margin-bottom:2px}
+.bolha.nova{box-shadow:0 0 0 2px #EF4444}
+.chat-enviar{display:flex;gap:8px;align-items:flex-end;padding:10px;border-top:1px solid var(--border)}
+.chat-enviar .ditavel{flex:1}
+.chat-enviar textarea{width:100%;min-height:42px;max-height:120px;padding:10px 44px 10px 12px;border:1px solid var(--border-2);border-radius:10px;resize:none;font-size:12.5px}
+.chat-enviar .mic{bottom:6px}
+
+/* Situação do cliente */
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.tile{background:#fff;border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+.tile small{display:block;color:var(--muted);font-size:10.5px;margin-bottom:4px}
+.tile b{font-size:18px;color:var(--strong)}
+.tile.ruim{border-color:#FCA5A5;background:#FEF2F2}.tile.ruim b{color:var(--red)}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;color:var(--muted);font-size:10.5px;font-weight:700;padding:8px 10px;border-bottom:1px solid var(--border);text-transform:uppercase;letter-spacing:.03em}
+td{padding:9px 10px;border-bottom:1px solid #F2F4F7}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+tr.em-risco td{background:#FEF2F2}
+
+/* Contatos editáveis */
+.contato{border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:10px;background:#fff}
+.contato-cab{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.contato-cab b{font-size:12.5px}
+.contato .campos{grid-template-columns:repeat(3,minmax(0,1fr))}
+
+/* Desfecho */
+.escolha{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.op{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border:1.5px solid var(--border);border-radius:10px;background:#fff;cursor:pointer;text-align:left}
+.op.on{border-color:var(--primary);background:var(--primary-50)}
+.op b{display:block;font-size:13px;color:var(--strong);margin-bottom:2px}
+.op span span{font-size:11.5px;color:var(--muted)}
+.op .radio{width:16px;height:16px;border-radius:50%;border:2px solid var(--border-2);margin-top:2px;flex:0 0 auto}
+.op.on .radio{border-color:var(--primary);box-shadow:inset 0 0 0 3px #fff;background:var(--primary)}
+.passos{display:grid;gap:14px}
+.passo{background:#fff;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.passo-cab{display:flex;align-items:center;gap:12px;padding:13px 16px;cursor:pointer}
+.passo-cab .n{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:800;background:#F2F4F7;color:#475467}
+.passo.agora .passo-cab .n{background:var(--primary);color:#fff}
+.passo-cab b{font-size:13px;color:var(--strong)}
+.passo-cab .selo{margin-left:auto}
+.passo-corpo{display:none;padding:14px 16px 16px;border-top:1px solid #F2F4F7}
+.passo.aberto .passo-corpo{display:block}
+.canal{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.canal label{display:flex;gap:8px;align-items:center;padding:9px 11px;border:1px solid var(--border-2);border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;margin:0}
+.canal input{accent-color:var(--primary)}
+.check{display:flex;gap:8px;align-items:center;font-size:12px;font-weight:600;cursor:pointer}
+.check input{accent-color:var(--primary)}
+
+/* Rodapé */
+.rodape{display:flex;align-items:center;gap:10px;padding:12px 24px;border-top:1px solid var(--border);background:#fff}
+.sujo{margin-right:auto;display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border-radius:8px;background:#FFE4E6;border:1px solid #FDA4AF;color:#9F1239;font-weight:800;font-size:12px}
+.sujo::before{content:"";width:8px;height:8px;border-radius:50%;background:#E11D48}
+
+/* Notas */
+.nota{display:flex;gap:10px;margin:0 0 16px;padding:10px 12px;border:1px dashed #F59E0B;border-radius:8px;background:#FFFBEB;color:#78350F;font-size:11.5px;line-height:1.5}
+.nota b{white-space:nowrap}
+body.sem-notas .nota{display:none}
+</style>
+</head>
+<body>
+
+<div class="faixa-esboco">
+  <b>ESBOÇO v2 PARA VALIDAÇÃO</b> · dados de exemplo · nada aqui salva ou envia
+  <div class="dir">
+    <button type="button" id="abrir-modal">Abrir o caso</button>
+    <label><input type="checkbox" id="ver-notas" checked> Mostrar notas do esboço</label>
+  </div>
+</div>
+
+<!-- PAINEL: topo com sino de notificações -->
+<div class="topbar">
+  <div class="brand">CS Hub <span>· Cancelamentos e retenção</span></div>
+  <button class="sino" type="button" id="sino" aria-label="Notificações (4 novas)">
+    <svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+    <span class="num">4</span>
+  </button>
+  <div class="notifs oculto" id="notifs">
+    <header>Notificações <span class="leve" style="font-weight:500;margin-left:6px">dos seus clientes</span><a>Marcar todas como lidas</a></header>
+    <div class="filtro"><button class="chip on" type="button">Meus clientes</button><button class="chip" type="button">Todos</button></div>
+    <div class="notif nova" data-abrir="conversas"><span class="ic" style="background:#DCFCE7;color:#166534"><svg class="i" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+      <div><b>Nova mensagem no WhatsApp</b><p>EMPRESA EXEMPLO: "Consigo falar amanhã à tarde, pode ser?"</p><time>há 5 min</time></div></div>
+    <div class="notif nova" data-abrir="acompanhamento"><span class="ic" style="background:#F3E8FF;color:#6B21A8"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M3 12h18"/></svg></span>
+      <div><b>Novo registro no Londrisoft OS</b><p>EMPRESA EXEMPLO: chat do suporte sobre a jornada de trabalho no Unique.</p><time>há 40 min</time></div></div>
+    <div class="notif nova" data-abrir="acompanhamento"><span class="ic" style="background:var(--primary-50);color:var(--primary-dark)"><svg class="i" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8L4 10.7l5 3.6L7.2 20 12 16.5 16.8 20 15 14.3l5-3.6-6.1-1.9z"/></svg></span>
+      <div><b>Nova análise da IA</b><p>OUTRO CLIENTE LTDA: risco subiu de médio para alto.</p><time>hoje, 08:05</time></div></div>
+    <div class="notif nova"><span class="ic" style="background:var(--green-bg);color:var(--green)"><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
+      <div><b>Cliente respondeu o link de confirmação</b><p>TERCEIRO CLIENTE ME confirmou o cancelamento do Simplaz.</p><time>ontem, 16:20</time></div></div>
+  </div>
+</div>
+
+<!-- Quadro: cards com a tag colorida do gerente e ponto de novidade -->
+<div class="quadro">
+  <div class="coluna"><h4>Cliente em risco</h4>
+    <div class="card"><span class="novidade" title="Novidade desde a sua última visita"></span><h5>EMPRESA EXEMPLO CONTABIL LTDA</h5><div class="m">CNPJ 00.000.000/0001-00</div>
+      <div class="v">R$ 1.651,01/mês · <small>em risco R$ 639,80</small></div><span class="tag-g g1">Gian Luca</span></div>
+    <div class="card"><h5>OUTRO CLIENTE LTDA</h5><div class="m">CNPJ 11.111.111/0001-11</div><div class="v">R$ 986,89/mês</div><span class="tag-g g1">Gian Luca</span></div>
+    <div class="card"><h5>CLIENTE TRÊS COMÉRCIO</h5><div class="m">CNPJ 22.222.222/0001-22</div><div class="v">R$ 984,93/mês</div><span class="tag-g g3">Maria Rita</span></div>
+  </div>
+  <div class="coluna"><h4>Pedido de cancelamento</h4>
+    <div class="card"><h5>CLIENTE QUATRO S/C</h5><div class="m">CNPJ 33.333.333/0001-33</div><div class="v">R$ 527,00/mês</div><span class="tag-g g1">Gian Luca</span></div>
+    <div class="card"><span class="novidade"></span><h5>CLIENTE CINCO LTDA</h5><div class="m">CNPJ 44.444.444/0001-44</div><div class="v">Sem mensalidade</div><span class="tag-g g2">Patricia Carvalho</span></div>
+  </div>
+  <div class="coluna"><h4>Em contato</h4><div class="card"><h5>CLIENTE SEIS ME</h5><div class="m">CNPJ 55.555.555/0001-55</div><div class="v">R$ 410,00/mês</div><span class="tag-g g2">Patricia Carvalho</span></div></div>
+  <div class="coluna"><h4>Em negociação</h4></div>
+</div>
+
+<div class="overlay" id="overlay">
+<section class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-caso">
+
+  <header class="cab">
+    <div class="cab-linha">
+      <div class="avatar">EX</div>
+      <div style="min-width:0">
+        <h2 id="titulo-caso">EMPRESA EXEMPLO CONTABIL LTDA</h2>
+        <div class="sub">CNPJ 00.000.000/0001-00 · ID Núcleo 1234 · aberto em 14/12/2026, 17:02 · origem: Rotina de risco (IA)</div>
+        <div class="selos">
+          <span class="selo etapa">Cliente em risco</span>
+          <span class="selo amarelo">Risco médio</span>
+          <span class="selo vermelho">2 boletos em atraso</span>
+          <span class="selo">Sem contato há 2 dias úteis</span>
+          <span class="links"><a href="#">Carteira CSM ↗</a><a href="#">Card no ClickUp ↗</a></span>
+        </div>
+      </div>
+      <div class="cab-dados">
+        <div class="kv risco"><small>Valor em risco</small><b id="cab-risco">R$ 639,80</b><div class="de">de R$ 1.651,01/mês</div></div>
+        <div class="kv gerente-dest"><div><small>Gerente de contas</small>
+          <select><option>Gian Luca</option><option>Patricia Carvalho</option><option>Maria Rita</option></select></div></div>
+        <button class="fechar" type="button" id="fechar" aria-label="Fechar"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+    </div>
+    <div class="alerta-faixa"><span>Nova mensagem do cliente no WhatsApp há 5 min. O cliente também falou com o suporte em <b>15/12, 11:37</b>.</span>
+      <a data-ir="conversas">Ver conversa</a></div>
+    <ol class="etapas">
+      <li class="atual">Cliente em risco</li><li>Pedido de cancelamento</li><li>Em contato</li><li>Em negociação</li><li>Desfecho</li>
+    </ol>
+    <nav class="abas" role="tablist">
+      <button class="aba" role="tab" data-aba="acompanhamento" aria-selected="true">Acompanhamento</button>
+      <button class="aba" role="tab" data-aba="conversas" aria-selected="false">Conversa no WhatsApp <span class="cont nova">1</span></button>
+      <button class="aba" role="tab" data-aba="situacao" aria-selected="false">Situação do cliente</button>
+      <button class="aba" role="tab" data-aba="contatos" aria-selected="false">Cadastro e contatos</button>
+      <button class="aba" role="tab" data-aba="desfecho" aria-selected="false">Desfecho <span class="ponto" title="Ainda sem desfecho"></span></button>
+    </nav>
+  </header>
+
+  <div class="corpo">
+
+    <!-- ── 1. ACOMPANHAMENTO (com a análise da IA) ─────────────── -->
+    <section class="painel ativo" id="p-acompanhamento">
+      <div class="nota"><b>Nota:</b> junta Acompanhamento e Análise IA. À esquerda, o que fazer agora: abordagem sugerida, registrar contato (com microfone para ditar) e os serviços em risco, que atualizam o valor em risco no topo e a multa. À direita, o porquê do risco e os últimos movimentos. "Ver histórico completo" abre a linha do tempo inteira aqui mesmo, com filtros.</div>
+      <div class="grade">
+        <div>
+          <div class="bloco ia"><h3>Sugestão de abordagem (IA) <span class="dica">análise de 14/12, 17:04</span>
+            <select class="dir" style="height:28px;border:1px solid #BFDBFE;border-radius:6px;font-size:11px;background:#fff"><option>14/12 — mais recente</option><option>02/12</option></select></h3>
+            <ul>
+              <li>Ligar hoje: ouvir por que o Waipe "não funciona" e oferecer uma sessão prática de ativação.</li>
+              <li>Explicar o que o Simplaz Diamante entrega. Se não usam, revisar o plano junto, em vez de esperar o cancelamento.</li>
+              <li>Cobrar as 3 análises N2 paradas há mais de 7 dias.</li>
+            </ul>
+          </div>
+
+          <div class="bloco"><h3>Registrar contato</h3>
+            <div class="campo"><label>Como foi</label>
+              <div class="chips" data-unico>
+                <button class="chip on" type="button">Ligação</button><button class="chip" type="button">WhatsApp</button><button class="chip" type="button">E-mail</button><button class="chip" type="button">Reunião</button><button class="chip" type="button">Tentativa sem resposta</button>
+              </div></div>
+            <div class="campo ditavel" style="margin-top:12px"><label>O que foi conversado e combinado</label>
+              <textarea placeholder="Digite ou clique no microfone para ditar…"></textarea></div>
+            <div class="campos" style="margin-top:12px">
+              <div class="campo"><label>Etapa do caso</label><select><option>Cliente em risco</option><option>Pedido de cancelamento</option><option selected>Em contato</option><option>Em negociação</option></select></div>
+              <div class="campo"><label>Próximo retorno combinado</label><input type="date" value="2026-12-19"></div>
+            </div>
+            <div class="acoes"><button class="btn prim" type="button">Registrar</button><span class="msg">Vai para a linha do tempo e para o comentário do card.</span></div>
+          </div>
+
+          <div class="bloco"><h3>Serviços em risco <span class="dica">marque o que o cliente quer cancelar</span></h3>
+            <div class="serv-lista" id="servicos">
+              <label class="serv"><input type="checkbox" data-v="720.00"><b>Unique Premium</b><span class="val">R$ 720,00</span></label>
+              <label class="serv on"><input type="checkbox" data-v="289.90" checked><b>Simplaz Diamante</b><span class="val">R$ 289,90</span></label>
+              <label class="serv"><input type="checkbox" data-v="118.31"><b>Classificador Tributário Ouro</b><span class="val">R$ 118,31</span></label>
+              <label class="serv on"><input type="checkbox" data-v="349.90" checked><b>Waipe Time</b><span class="val">R$ 349,90</span></label>
+              <label class="serv"><input type="checkbox" data-v="172.90"><b>Datalab</b><span class="val">R$ 172,90</span></label>
+            </div>
+            <div class="serv-total"><span>Valor em risco</span><b id="tot-risco">R$ 639,80/mês</b></div>
+            <div class="kvs" style="margin-top:12px">
+              <div class="kv"><small>Multa se cancelar hoje (sobre o valor em risco)</small><div id="multa">R$ 767,76 <span class="leve">(30% × 4 meses)</span></div></div>
+              <div class="kv"><small>De onde vêm os valores</small><div class="leve" style="font-weight:500">Itens do último boleto (LondriConnect). Se não der para separar, usa a mensalidade total.</div></div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="bloco"><h3>Por que está em risco</h3>
+            <div class="highlight"><b>Sinais (IA, 14/12)</b><ul>
+              <li>Pediu cancelamento do Waipe Time por telefone (Financeiro) em 14/12.</li>
+              <li>Perguntou o que é o Simplaz Diamante na mesma ligação.</li>
+              <li>Desde jun/2026: 81 conversas, 9 negativas, nota do auditor 2,9.</li></ul></div>
+            <p class="msg" style="margin:10px 0 0">Não é risco de perder a conta inteira; é risco de downgrade de Waipe e Simplaz.</p>
+            <details style="margin-top:10px"><summary style="cursor:pointer;color:var(--primary-dark);font-weight:600;font-size:12px">Ver análise completa da IA (resumo, pendências, grupo econômico)</summary>
+              <p class="msg" style="margin-top:8px">Resumo do cliente, pendências em aberto e grupo econômico, em blocos…</p></details>
+          </div>
+
+          <div class="bloco" id="bloco-hist"><h3>Movimentos <span class="dica" id="hist-dica">3 de 14</span></h3>
+            <div class="filtros-hist">
+              <button class="chip on" type="button">Tudo</button><button class="chip" type="button">Time</button><button class="chip" type="button">Cliente</button><button class="chip" type="button">Painel</button><button class="chip" type="button">Sistema</button>
+            </div>
+            <ol class="timeline">
+              <li class="ev cliente"><span class="dot"></span><div><strong>WhatsApp · Cliente<span class="fonte">uTalk</span></strong><p>"Consigo falar amanhã à tarde, pode ser?"</p><time>17/12, 09:12</time></div></li>
+              <li class="ev cliente"><span class="dot"></span><div><strong>Chat do suporte · Cliente<span class="fonte">Londrisoft OS</span></strong><p>Dificuldade na atualização da jornada de trabalho no Unique. Não resolvido.</p><time>15/12, 11:37</time></div></li>
+              <li class="ev"><span class="dot"></span><div><strong>Maria Rita · comentário</strong><p>[Rotina de risco] Cliente diz que cada atualização do Unique gera backup de todas as empresas. Pediu ligação urgente.</p><time>15/12, 07:59</time></div></li>
+              <li class="ev time extra"><span class="dot"></span><div><strong>WhatsApp · Time<span class="fonte">Londrisoft OS</span></strong><p>Cliente reclamou dos backups do Unique; gerente pediu prints e ofereceu acesso remoto.</p><time>14/12, 17:05</time></div></li>
+              <li class="ev sistema extra"><span class="dot"></span><div><strong>Caso criado</strong><p>Origem: Rotina de risco (Londrisoft OS)</p><time>14/12, 17:02</time></div></li>
+              <li class="ev time extra"><span class="dot"></span><div><strong>Ligação · Financeiro<span class="fonte">Londrisoft OS</span></strong><p>Pediu para cancelar o Waipe Time e perguntou o que é o Simplaz Diamante.</p><time>14/12, 10:01</time></div></li>
+            </ol>
+            <div class="acoes"><button class="btn sec peq" type="button" id="ver-hist">Ver histórico completo (14)</button>
+              <span class="msg">Londrisoft OS sincronizado até 17/12, 07:40</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 2. CONVERSA NO WHATSAPP (uTalk) ─────────────── -->
+    <section class="painel" id="p-conversas">
+      <div class="nota"><b>Nota:</b> mesma integração do painel de implantação (uTalk). Mostra a conversa em andamento com o cliente e um resumo feito pela IA, e dá para responder por aqui sem abrir o uTalk. Mensagem nova do cliente vira notificação no sino e ponto no card.</div>
+      <div class="chat">
+        <div class="chat-janela">
+          <div class="chat-cab"><span class="avatar" style="width:32px;height:32px;font-size:12px">CE</span>
+            <div><b>Contato Exemplo</b><div class="msg">(00) 00000-0000 · responsável</div></div>
+            <span class="msg">conversa aberta no canal do CS · <a href="#" style="color:var(--primary-dark);font-weight:700">abrir no uTalk ↗</a></span></div>
+          <div class="chat-msgs">
+            <span class="dia-sep">16 de dezembro</span>
+            <div class="bolha nos"><span class="autor">Gian Luca</span>Olá, tudo bem? Vi que vocês tiveram dificuldade com o Waipe Time. Posso te ligar para entender melhor e ver como ajudar?<time>16:02</time></div>
+            <div class="bolha">Oi. Pode sim, mas hoje não consigo. Estou fechando a folha.<time>16:40</time></div>
+            <div class="bolha nos"><span class="autor">Gian Luca</span>Sem problemas. Qual o melhor dia e horário para você?<time>16:41</time></div>
+            <span class="dia-sep">hoje</span>
+            <div class="bolha nova">Consigo falar amanhã à tarde, pode ser?<time>09:12</time></div>
+          </div>
+          <div class="chat-enviar">
+            <div class="ditavel"><textarea rows="1" placeholder="Escreva ou dite a resposta…"></textarea></div>
+            <button class="btn prim" type="button">Enviar</button>
+          </div>
+        </div>
+        <div>
+          <div class="bloco ia"><h3>Resumo da conversa (IA)</h3>
+            <p>Gerente ofereceu ligação para entender o problema com o Waipe. Cliente aceitou, mas pediu para ser amanhã à tarde (fechamento da folha).</p>
+            <p><b>Próximo passo:</b> confirmar o horário de amanhã à tarde e atualizar o melhor horário do contato.</p></div>
+          <div class="bloco"><h3>Com quem é a conversa</h3>
+            <div class="campo"><label>Contato</label><select><option>Contato Exemplo · responsável</option><option>Financeiro · (00) 00000-0001</option></select></div>
+            <p class="msg" style="margin:8px 0 0">Os números vêm da aba Cadastro e contatos.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 3. SITUAÇÃO DO CLIENTE (LondriConnect) ─────────────── -->
+    <section class="painel" id="p-situacao">
+      <div class="nota"><b>Nota:</b> substitui a aba Histórico. Tudo vem do LondriConnect e pode ser atualizado a qualquer momento pelo botão, para casos que ficam muito tempo em acompanhamento. As linhas em vermelho são os serviços marcados como em risco.</div>
+      <div class="acoes" style="margin:0 0 14px"><button class="btn sec" type="button">Atualizar dados do LondriConnect</button><span class="msg">Atualizado em 14/12/2026, 17:02 (criação do caso)</span></div>
+      <div class="tiles">
+        <div class="tile"><small>Mensalidade total</small><b>R$ 1.651,01</b></div>
+        <div class="tile ruim"><small>Boletos em aberto</small><b>2</b></div>
+        <div class="tile ruim"><small>Total em aberto</small><b>R$ 3.302,02</b></div>
+        <div class="tile ruim"><small>Maior atraso</small><b>13 dias</b></div>
+      </div>
+      <div class="grade">
+        <div class="bloco"><h3>Produtos contratados <span class="dica">contrato 01/05/2026 até 30/04/2027</span></h3>
+          <table><thead><tr><th>Produto / plano</th><th class="num">Valor</th><th>Situação</th></tr></thead><tbody>
+            <tr><td>Unique Premium</td><td class="num">R$ 720,00</td><td>Ativo</td></tr>
+            <tr class="em-risco"><td>Simplaz Diamante (Gold Contador)</td><td class="num">R$ 289,90</td><td><span class="selo vermelho">em risco</span></td></tr>
+            <tr><td>Classificador Tributário Ouro</td><td class="num">R$ 118,31</td><td>Ativo</td></tr>
+            <tr class="em-risco"><td>Waipe Time</td><td class="num">R$ 349,90</td><td><span class="selo vermelho">em risco</span></td></tr>
+            <tr><td>Datalab</td><td class="num">R$ 172,90</td><td>Ativo</td></tr>
+          </tbody></table></div>
+        <div class="bloco"><h3>Boletos</h3>
+          <table><thead><tr><th>Vencimento</th><th class="num">Valor</th><th>Situação</th><th class="num">Atraso</th></tr></thead><tbody>
+            <tr><td>15/12/2026</td><td class="num">R$ 1.651,01</td><td><span class="selo vermelho">em aberto</span></td><td class="num">2 dias</td></tr>
+            <tr><td>04/12/2026</td><td class="num">R$ 1.651,01</td><td><span class="selo vermelho">em aberto</span></td><td class="num">13 dias</td></tr>
+            <tr><td>15/11/2026</td><td class="num">R$ 1.651,01</td><td><span class="selo verde">pago</span></td><td class="num">—</td></tr>
+            <tr><td>15/10/2026</td><td class="num">R$ 1.651,01</td><td><span class="selo verde">pago</span></td><td class="num">—</td></tr>
+          </tbody></table></div>
+      </div>
+    </section>
+
+    <!-- ── 4. CADASTRO E CONTATOS (editável) ─────────────── -->
+    <section class="painel" id="p-contatos">
+      <div class="nota"><b>Nota:</b> contatos editáveis e mais de um por caso. Marca quem é o responsável e para quem vai o link de confirmação. Quem falou do cancelamento nem sempre é o responsável: aqui se cadastra o responsável para mandar o link.</div>
+      <div class="grade">
+        <div>
+          <div class="bloco"><h3>Contatos <button class="btn sec peq dir" type="button">Adicionar contato</button></h3>
+            <div class="contato">
+              <div class="contato-cab"><b>Contato Exemplo</b><span class="selo verde">responsável</span><span class="selo azul">recebe o link de confirmação</span></div>
+              <div class="campos">
+                <div class="campo"><label>Nome</label><input value="Contato Exemplo"></div>
+                <div class="campo"><label>Cargo</label><input value="Sócio"></div>
+                <div class="campo"><label>É o responsável?</label><select><option selected>Sim</option><option>Não</option></select></div>
+                <div class="campo"><label>WhatsApp</label><input value="(00) 00000-0000"></div>
+                <div class="campo"><label>E-mail</label><input value="contato@exemplo.com"></div>
+                <div class="campo"><label>Melhor horário</label><input value="Quinta à tarde (combinado em 16/12)"></div>
+              </div>
+            </div>
+            <div class="contato">
+              <div class="contato-cab"><b>Financeiro</b><span class="selo">pediu o cancelamento</span></div>
+              <div class="campos">
+                <div class="campo"><label>Nome</label><input value="Pessoa do Financeiro"></div>
+                <div class="campo"><label>Cargo</label><input value="Financeiro"></div>
+                <div class="campo"><label>É o responsável?</label><select><option>Sim</option><option selected>Não</option></select></div>
+                <div class="campo"><label>WhatsApp</label><input value="(00) 00000-0001"></div>
+                <div class="campo"><label>E-mail</label><input value="financeiro@exemplo.com"></div>
+                <div class="campo"><label>Melhor horário</label><input value="Manhã"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="bloco"><h3>Cadastro</h3>
+            <div class="kvs">
+              <div class="kv"><small>Tempo como cliente</small><div>4 anos <span class="leve">(desde 03/2022)</span></div></div>
+              <div class="kv"><small>Situação no Núcleo</small><div>Ativo</div></div>
+              <div class="kv"><small>Cidade/UF</small><div>Curitiba/PR</div></div>
+              <div class="kv"><small>Usuários ativos</small><div>21</div></div>
+              <div class="kv"><small>Outro CNPJ</small><div>Não</div></div>
+              <div class="kv"><small>NPS</small><div>Promotor</div></div>
+            </div>
+            <div class="campo" style="margin-top:12px"><label>Plano Gestor (corrija se estiver errado)</label>
+              <select><option>Não identificado</option><option>Avançado Cloud</option><option>Avançado Local</option></select></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 5. DESFECHO ─────────────── -->
+    <section class="painel" id="p-desfecho">
+      <div class="nota"><b>Nota:</b> três caminhos. "Não era risco real" encerra os casos que a IA sinalizou errado, com o motivo. Retido e Cancelamento pedem o que dificultou a retenção. O link de confirmação escolhe o contato e o canal (WhatsApp pelo uTalk, e-mail ou copiar).</div>
+      <div class="escolha">
+        <button class="op" type="button" data-desfecho="retido"><span class="radio"></span><span><b>Cliente retido</b><span>Ação de retenção e novo valor.</span></span></button>
+        <button class="op on" type="button" data-desfecho="cancelamento"><span class="radio"></span><span><b>Cliente confirmou o cancelamento</b><span>Pedido, link de confirmação, multa e backup.</span></span></button>
+        <button class="op" type="button" data-desfecho="naorisco"><span class="radio"></span><span><b>Não era risco real</b><span>O sinal não se confirmou no contato com o cliente.</span></span></button>
+      </div>
+
+      <!-- Retido -->
+      <div id="d-retido" class="oculto">
+        <div class="bloco"><h3>Retenção</h3>
+          <div class="campos">
+            <div class="campo"><label>Ação de retenção</label><select><option>—</option><option>Desconto</option><option>Troca de plano</option><option>Treinamento / ativação</option></select></div>
+            <div class="campo"><label>Novo valor mensal (R$)</label><input type="number" placeholder="0,00"></div>
+            <div class="campo"><label>O que dificultou reter</label><select><option>Nada, foi tranquilo</option><option>Preço</option><option>Produto não atendia</option><option>Atendimento / suporte</option><option>Demora no contato</option><option>Outro</option></select></div>
+            <label class="check" style="align-self:end;min-height:36px"><input type="checkbox"> Formulário ao financeiro enviado</label>
+            <div class="campo full ditavel"><label>Detalhamento do gerente</label><textarea placeholder="Como foi a negociação, o que fez o cliente ficar…"></textarea></div>
+          </div>
+          <div class="acoes"><button class="btn prim" type="button">Encerrar como retido</button><span class="msg">Move o caso para "Retido (ganho)".</span></div>
+        </div>
+      </div>
+
+      <!-- Cancelamento -->
+      <div id="d-cancelamento" class="passos">
+        <article class="passo agora aberto">
+          <div class="passo-cab"><span class="n">1</span><b>Dados do pedido</b><span class="selo amarelo">a preencher</span></div>
+          <div class="passo-corpo">
+            <div class="kvs" style="margin-bottom:12px">
+              <div class="kv"><small>Serviços a cancelar</small><div>Simplaz Diamante, Waipe Time <span class="leve">(da aba Acompanhamento)</span></div></div>
+              <div class="kv"><small>Valor dos serviços cancelados</small><div>R$ 639,80/mês <span class="leve">· editável</span></div></div>
+            </div>
+            <div class="campos">
+              <div class="campo"><label>Fator (motivo)</label><select><option>Não informado</option><option selected>Produto não atende</option></select></div>
+              <div class="campo"><label>Data considerada do pedido</label><input type="date"><span class="msg">Vazia = data em que o cliente confirmar.</span></div>
+              <div class="campo"><label>O que dificultou reter</label><select><option>Selecione…</option><option>Preço</option><option>Produto não atendia</option><option>Cliente já tinha decidido</option><option>Atendimento / suporte</option><option>Demora no contato</option><option>Outro</option></select></div>
+              <div class="campo"><label>Valor dos serviços cancelados (R$)</label><input type="number" value="639.80"></div>
+              <div class="campo full ditavel"><label>Detalhamento (o que o cliente disse e o que foi tentado)</label><textarea></textarea></div>
+            </div>
+          </div>
+        </article>
+        <article class="passo aberto">
+          <div class="passo-cab"><span class="n">2</span><b>Confirmação do cliente</b><span class="selo">não enviada</span></div>
+          <div class="passo-corpo">
+            <div class="campos">
+              <div class="campo"><label>Enviar para</label><select><option>Contato Exemplo · responsável</option><option>Pessoa do Financeiro · não é o responsável</option></select></div>
+              <div class="campo"><label>Como enviar</label>
+                <div class="canal"><label><input type="radio" name="canal" checked> WhatsApp</label><label><input type="radio" name="canal"> E-mail</label><label><input type="radio" name="canal"> Só copiar</label></div></div>
+            </div>
+            <p class="msg">O cliente vê empresa, serviços, motivo, mensalidade dos serviços, multa e boletos em aberto. Gerar um novo link invalida o anterior.</p>
+            <div class="acoes"><button class="btn prim" type="button">Gerar e enviar link de confirmação</button><span class="msg">WhatsApp sai pelo uTalk, na conversa deste cliente.</span></div>
+          </div>
+        </article>
+        <article class="passo">
+          <div class="passo-cab"><span class="n">3</span><b>Cobrança e multa</b><span class="selo">multa estimada R$ 767,76</span></div>
+          <div class="passo-corpo">
+            <div class="kvs"><div class="kv"><small>Base da multa</small><div>R$ 639,80/mês (serviços cancelados) × 30% × 4 meses</div></div>
+              <div class="kv"><small>Boletos em aberto</small><div>2 · R$ 3.302,02</div></div></div>
+            <label class="check" style="margin-top:12px"><input type="checkbox"> Não cobrar multa</label>
+          </div>
+        </article>
+        <article class="passo">
+          <div class="passo-cab"><span class="n">4</span><b>Backup</b><span class="selo">não se aplica</span></div>
+          <div class="passo-corpo"><div class="acoes" style="margin-top:0"><button class="btn" type="button" disabled style="opacity:.55">Solicitar backup</button>
+            <span class="msg">Só para Gestor em plano nuvem. Plano não identificado: corrija em Cadastro e contatos.</span></div></div>
+        </article>
+      </div>
+
+      <!-- Não era risco real -->
+      <div id="d-naorisco" class="oculto">
+        <div class="bloco"><h3>Não era risco real</h3>
+          <div class="campos">
+            <div class="campo"><label>Por que não era risco</label><select><option>Selecione…</option><option>A IA interpretou errado a conversa</option><option>Demanda pontual, já resolvida</option><option>Cliente em acompanhamento normal da carteira</option><option>Outro</option></select></div>
+            <div class="campo"><label>Data do contato que confirmou</label><input type="date" value="2026-12-17"></div>
+            <div class="campo full ditavel"><label>Descrição *</label><textarea placeholder="Ex.: liguei para o cliente, ele está em acompanhamento dessa solicitação, porém não é risco de cancelamento."></textarea></div>
+            <label class="check full"><input type="checkbox" checked> Seguir no acompanhamento da carteira (painel dos gerentes de contas)</label>
+          </div>
+          <div class="acoes"><button class="btn prim" type="button">Encerrar: não era risco</button><span class="msg">Sai do quadro e conta à parte nos indicadores (não é retido nem cancelado).</span></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <footer class="rodape">
+    <span class="sujo">Alterações não salvas</span>
+    <button class="btn" type="button">Fechar</button>
+    <button class="btn prim" type="button" style="min-width:200px">Salvar alterações</button>
+  </footer>
+</section>
+</div>
+
+<script>
+// Só para navegar no esboço.
+const brl = (n) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+function abrir(nome) {
+  document.querySelectorAll('.aba').forEach((a) => a.setAttribute('aria-selected', String(a.dataset.aba === nome)));
+  document.querySelectorAll('.painel').forEach((p) => p.classList.toggle('ativo', p.id === 'p-' + nome));
+  document.querySelector('.corpo').scrollTop = 0;
+}
+document.querySelectorAll('.aba').forEach((a) => a.addEventListener('click', () => abrir(a.dataset.aba)));
+document.querySelectorAll('[data-ir]').forEach((b) => b.addEventListener('click', () => abrir(b.dataset.ir)));
+
+// Abrir/fechar o modal e o sino
+const overlay = document.getElementById('overlay');
+document.getElementById('fechar').addEventListener('click', () => overlay.classList.add('oculto'));
+document.getElementById('abrir-modal').addEventListener('click', () => overlay.classList.remove('oculto'));
+document.querySelectorAll('.card').forEach((c) => c.addEventListener('click', () => overlay.classList.remove('oculto')));
+document.getElementById('sino').addEventListener('click', () => document.getElementById('notifs').classList.toggle('oculto'));
+document.querySelectorAll('.notif[data-abrir]').forEach((n) => n.addEventListener('click', () => {
+  document.getElementById('notifs').classList.add('oculto');
+  overlay.classList.remove('oculto');
+  abrir(n.dataset.abrir);
+}));
+
+// Serviços em risco -> valor em risco e multa
+function recalcular() {
+  let t = 0;
+  document.querySelectorAll('#servicos input').forEach((i) => {
+    i.closest('.serv').classList.toggle('on', i.checked);
+    if (i.checked) t += Number(i.dataset.v);
+  });
+  document.getElementById('tot-risco').textContent = brl(t) + '/mês';
+  document.getElementById('cab-risco').textContent = brl(t);
+  document.getElementById('multa').innerHTML = brl(t * 0.3 * 4) + ' <span class="leve">(30% × 4 meses)</span>';
+}
+document.querySelectorAll('#servicos input').forEach((i) => i.addEventListener('change', recalcular));
+
+// Histórico completo dentro do Acompanhamento
+document.getElementById('ver-hist').addEventListener('click', (e) => {
+  const b = document.getElementById('bloco-hist');
+  const aberto = b.classList.toggle('historico-aberto');
+  e.target.textContent = aberto ? 'Mostrar só os últimos' : 'Ver histórico completo (14)';
+  document.getElementById('hist-dica').textContent = aberto ? '14 movimentos' : '3 de 14';
+});
+
+// Chips de escolha única
+document.querySelectorAll('.chips[data-unico], .filtros-hist, .notifs .filtro').forEach((g) => g.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => {
+  g.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === c));
+})));
+
+// Desfecho
+document.querySelectorAll('.op').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('.op').forEach((o) => o.classList.toggle('on', o === b));
+  for (const k of ['retido', 'cancelamento', 'naorisco']) document.getElementById('d-' + k).classList.toggle('oculto', b.dataset.desfecho !== k);
+}));
+document.querySelectorAll('.passo-cab').forEach((c) => c.addEventListener('click', () => c.parentElement.classList.toggle('aberto')));
+
+// Microfone: ditado pelo reconhecimento de voz do Chrome (funciona de verdade no Chrome/Edge).
+const Reconhecimento = window.SpeechRecognition || window.webkitSpeechRecognition;
+document.querySelectorAll('.ditavel').forEach((caixa) => {
+  const area = caixa.querySelector('textarea');
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'mic';
+  b.title = 'Ditar';
+  b.innerHTML = '<svg class="i" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>';
+  caixa.appendChild(b);
+  let rec = null;
+  b.addEventListener('click', () => {
+    if (!Reconhecimento) return alert('Este navegador não tem ditado. No Chrome ou no Edge funciona.');
+    if (rec) { rec.stop(); return; }
+    rec = new Reconhecimento();
+    rec.lang = 'pt-BR';
+    rec.continuous = true;
+    rec.interimResults = false;
+    rec.onresult = (ev) => {
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        if (ev.results[i].isFinal) area.value += (area.value && !/\s$/.test(area.value) ? ' ' : '') + ev.results[i][0].transcript.trim();
+      }
+    };
+    rec.onend = () => { rec = null; b.classList.remove('gravando'); };
+    rec.onerror = () => { rec = null; b.classList.remove('gravando'); };
+    rec.start();
+    b.classList.add('gravando');
+  });
+});
+
+document.getElementById('ver-notas').addEventListener('change', (e) => document.body.classList.toggle('sem-notas', !e.target.checked));
+</script>
+</body>
+</html>
