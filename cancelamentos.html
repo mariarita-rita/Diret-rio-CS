@@ -59,6 +59,11 @@ svg.i{width:16px;height:16px;flex:0 0 auto;stroke:currentColor;fill:none;stroke-
 .toolbar input:focus,.toolbar select:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(58,134,255,.12)}
 .toolbar label{display:inline-flex;align-items:center;gap:6px;color:#344054;font-size:12px;font-weight:600;cursor:pointer}
 .toolbar label input{accent-color:var(--primary)}
+/* Dentro do dashboard de carteiras (iframe): o dashboard já tem cabeçalho, usuário e Sair. */
+.btn-embutido{display:none}
+body.embutido .topbar{display:none}
+body.embutido .btn-embutido{display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 12px;margin-left:auto;border:1px solid var(--border);border-radius:7px;background:#fff;color:#344054;font-size:12px;font-weight:700;cursor:pointer}
+body.embutido .btn-embutido:hover{border-color:var(--primary);color:var(--primary)}
 
 /* QUADRO */
 .kanban{display:flex;gap:12px;overflow-x:auto;padding:0 22px 16px;align-items:flex-start}
@@ -338,6 +343,7 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
 </style>
 </head>
 <body>
+<script>if(window.self!==window.top)document.body.classList.add('embutido')</script>
 
 <div class="login-overlay" id="login-overlay">
   <div class="login-card">
@@ -368,6 +374,7 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
       <label><input type="checkbox" id="f-backup" onchange="render()"> Só backup pendente</label>
       <label><input type="checkbox" id="f-acomp" onchange="render()"> Só sem acompanhamento real</label>
       <label><input type="checkbox" id="f-encerrados" onchange="render()" checked> Mostrar retidos e cancelados (últimos 90 dias)</label>
+      <button type="button" class="btn-embutido" onclick="carregar()" title="Recarregar os casos"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>Atualizar</button>
     </section>
   </div>
   <section class="kanban" id="board" aria-label="Quadro de casos"><div class="estado">Carregando…</div></section>

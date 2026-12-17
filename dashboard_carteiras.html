@@ -918,6 +918,13 @@ function buildTabs(){
   // Ativar primeira aba
   switchTab(primeiraAtiva, tabsCarteira[0]?.csm || null);
 }
+// A aba integrada vai do fim da barra de abas até o fim da janela, sem rolagem dupla.
+function ajustarAlturaIframe(){
+  const f=document.querySelector('#iframe-section iframe');
+  if(!f||currentTab!=='cancelamentos')return;
+  f.style.height=Math.max(400,window.innerHeight-(f.getBoundingClientRect().top+window.scrollY))+'px';
+}
+window.addEventListener('resize',ajustarAlturaIframe);
 function switchTab(tabId,csm){
   currentTab=tabId;currentPage=1;
   document.querySelectorAll('.tab-item').forEach(b=>b.classList.remove('active'));
@@ -946,8 +953,13 @@ function switchTab(tabId,csm){
     iframeSection.style.display='block';
     banner.className='csm-banner';banner.innerHTML='';
 
-    // Todas as abas estáticas abrem via iframe com URL externa
-    iframeSection.innerHTML=`<iframe src="${ABAS_IFRAME[tabId]}" style="width:100%;height:calc(100vh - 100px);border:none;border-radius:12px" allow="fullscreen"></iframe>`;
+    // Cancelamentos ocupa a tela toda, sem moldura: parece uma aba do próprio dashboard
+    // (a página esconde o cabeçalho dela quando está aqui dentro).
+    const integrada = tabId==='cancelamentos';
+    iframeSection.style.padding = integrada ? '0' : '1.5rem 2rem';
+    iframeSection.style.maxWidth = integrada ? 'none' : '1440px';
+    iframeSection.innerHTML=`<iframe src="${ABAS_IFRAME[tabId]}" style="display:block;width:100%;height:calc(100vh - 100px);border:none;border-radius:${integrada?'0':'12px'}" allow="fullscreen"></iframe>`;
+    if(integrada) ajustarAlturaIframe();
     return;
   }
 
