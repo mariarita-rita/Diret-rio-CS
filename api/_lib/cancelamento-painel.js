@@ -27,6 +27,7 @@
 
 import { erro, lerCorpo, texto, taskIdValido, ErroCorpo } from './http.js';
 import { pertenceAoCsm } from './auth.js';
+import { eventosDosCasos, JANELA_DIAS } from './notificacoes.js';
 import {
   CF_CANCELAMENTO as CF,
   LISTA_CANCELAMENTOS,
@@ -56,7 +57,7 @@ export const ACOES_PAINEL_CANCELAMENTO = new Set([
   'previa-backup-cancelamento', 'solicitar-backup-cancelamento',
   'gerar-confirmacao-cancelamento', 'pedir-atualizacao-os',
   'situacao-cancelamento', 'atualizar-cobranca-cancelamento',
-  'conversa-cancelamento', 'whatsapp-cancelamento', 'analises-cancelamento',
+  'conversa-cancelamento', 'whatsapp-cancelamento', 'analises-cancelamento', 'notificacoes-cancelamento',
 ]);
 const NIVEIS_PAINEL = new Set(['gestao', 'csm']);
 
@@ -1078,7 +1079,24 @@ export async function tratarPainelCancelamento(req, res, sessao, acao) {
   if (get && acao === 'conversa-cancelamento') return conversa(req, res, sessao);
   if (post && acao === 'whatsapp-cancelamento') return whatsapp(req, res, sessao);
   if (get && acao === 'analises-cancelamento') return analises(req, res, sessao);
+  if (get && acao === 'notificacoes-cancelamento') return notificacoes(res, sessao);
   return erro(res, 405, 'metodo_nao_permitido', 'Método não permitido para esta ação.');
+}
+
+/** Sino: eventos recentes dos casos que a pessoa pode ver. */
+async function notificacoes(res, sessao) {
+  const todos = (await listarCancelamentos()).map(mapCaso);
+  const visiveis = new Set(todos.filter((c) => podeVer(sessao, c)).map((c) => c.id));
+  const eventos = await eventosDosCasos('cancelamentos', todos, {
+    quemSou: sessao.nome,
+    criacao: (c) => ({
+      tipo: 'novo',
+      titulo: c.status === 'pedido de cancelamento' ? 'Novo pedido de cancelamento' : 'Novo caso no painel',
+      texto: [c.status && c.status !== 'pedido de cancelamento' ? c.status : '', c.origem ? `origem: ${c.origem}` : ''].filter(Boolean).join(' · '),
+    }),
+  });
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({ eventos: eventos.filter((e) => visiveis.has(e.casoId)), janelaDias: JANELA_DIAS });
 }
 
 /** Análises N2 do cliente (lista Análises - ISSUE), de todos os status, pelo ID Núcleo. */

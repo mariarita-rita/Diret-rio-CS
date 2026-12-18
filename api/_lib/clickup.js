@@ -1434,6 +1434,12 @@ export async function atualizarComentario(comentarioId, texto) {
  * card "Comentarios" quanto no relatorio de finalizacao por IA, que
  * justamente precisa do historico inteiro.
  */
+/** Só a primeira página de comentários (os ~25 mais recentes): para as notificações. */
+export async function comentariosRecentes(taskId) {
+  const r = await cu(`/task/${taskId}/comment`);
+  return Array.isArray(r.comments) ? r.comments : [];
+}
+
 export async function listarComentarios(taskId) {
   const todos = [];
   let start, startId;

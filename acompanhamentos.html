@@ -59,6 +59,30 @@ svg.i{width:16px;height:16px;flex:0 0 auto;stroke:currentColor;fill:none;stroke-
 .toolbar input:focus,.toolbar select:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(58,134,255,.12)}
 .toolbar label{display:inline-flex;align-items:center;gap:6px;color:#344054;font-size:12px;font-weight:600;cursor:pointer}
 .toolbar label input{accent-color:var(--primary)}
+/* SINO DE NOTIFICAÇÕES */
+.sino-wrap{position:relative;margin-left:auto}
+.sino{position:relative;width:38px;height:38px;border:1px solid var(--border);border-radius:7px;background:#fff;color:#344054;display:grid;place-items:center;cursor:pointer}
+.sino:hover,.sino[aria-expanded=true]{border-color:var(--primary);color:var(--primary)}
+.sino .i{width:17px;height:17px}
+.sino .num{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#EF4444;color:#fff;font-size:10.5px;font-weight:800;display:grid;place-items:center;border:2px solid #fff}
+.notifs{position:absolute;top:46px;right:0;z-index:30;width:min(400px,92vw);max-height:min(560px,75vh);display:flex;flex-direction:column;background:#fff;color:var(--text);border:1px solid var(--border);border-radius:12px;box-shadow:0 18px 48px rgba(0,0,53,.22);overflow:hidden}
+.notifs[hidden]{display:none}
+.notifs header{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border);font-weight:800;font-size:13px}
+.notifs header .lnk{margin-left:auto}
+.notifs .filtro{display:flex;gap:6px;padding:8px 14px;border-bottom:1px solid #F2F4F7}
+.notifs .lista{overflow:auto}
+.notif{display:flex;gap:10px;width:100%;padding:11px 14px;border:0;border-bottom:1px solid #F2F4F7;background:#fff;text-align:left;font:inherit;cursor:pointer}
+.notif:hover{background:#F9FAFB}
+.notif.nova{background:var(--primary-50)}
+.notif .ic{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;flex:0 0 auto}
+.notif .ic .i{width:15px;height:15px}
+.notif b{font-size:12px;display:block;color:var(--strong)}
+.notif .cli{font-size:11px;font-weight:700;color:#344054;margin-top:1px}
+.notif p{margin:2px 0 3px;font-size:11.5px;color:#475467;line-height:1.4}
+.notif time{font-size:10px;color:var(--muted-2)}
+.notifs .vazio{padding:22px 14px;text-align:center;font-size:12px;color:var(--muted)}
+.card{position:relative}
+.card .novidade{position:absolute;top:10px;right:10px;width:9px;height:9px;border-radius:50%;background:#EF4444;box-shadow:0 0 0 2px #fff}
 /* Dentro do dashboard de carteiras (iframe): o dashboard já tem cabeçalho, usuário e Sair. */
 .btn-embutido{display:none}
 body.embutido .topbar{display:none}
@@ -399,7 +423,11 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
       <select id="f-tipo" onchange="render()"><option value="">Todos os tipos</option></select>
       <label><input type="checkbox" id="f-alerta" onchange="render()"> Só com alerta</label>
       <label><input type="checkbox" id="f-encerrados" onchange="render()"> Mostrar finalizados (últimos 90 dias)</label>
-      <button type="button" class="btn prim" style="margin-left:auto" onclick="abrirNovo()"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>Novo acompanhamento</button>
+<div class="sino-wrap">
+        <button type="button" class="sino" id="sino" aria-label="Notificações" aria-expanded="false" onclick="alternarNotifs()"><svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="num" id="sino-num" hidden></span></button>
+        <div class="notifs" id="notifs" hidden role="dialog" aria-label="Notificações"></div>
+      </div>
+      <button type="button" class="btn prim" onclick="abrirNovo()"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>Novo acompanhamento</button>
       <button type="button" class="btn-embutido" style="margin-left:0" onclick="carregar()" title="Recarregar"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>Atualizar</button>
     </section>
   </div>
@@ -487,7 +515,7 @@ let osSel=0,slackAberto=false,slackEnviado=null;
 function eventosDoOS(com){
   const ev=[];
   for(const linha of String(com.texto).split('\n')){
-    const m=linha.match(/^\s*[-•]\s*(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*(.+)$/);
+    const m=linha.match(/^\s*(?:[-•]\s*)?(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*(.+)$/);
     if(!m)continue;
     const data=Date.parse(`${m[1]}T${m[2]||'12:00'}:00-03:00`);
     ev.push({titulo:`${m[3]} · ${m[4]}`,texto:m[5].trim(),data:isNaN(data)?com.data:data,os:true,tipo:/^(cliente|suporte)/i.test(m[4])?'cliente':'time',semHora:!m[2]});
@@ -674,12 +702,90 @@ async function restaurarSessao(){
 }
 
 // ── dados ──────────────────────────────────────────────────
+const ACAO_NOTIF='notificacoes-acompanhamento';
+// ── Sino de notificações ───────────────────────────────────
+// Os eventos vêm do servidor (comentários recentes dos cards). O que já foi
+// visto fica neste navegador: "vistoAte" (marcar todas) e a lista de ids lidos.
+let notifs=[],notifFiltro='novas',notifJanela=7;
+const ICONES_NOTIF={
+  cliente:['#DCFCE7','#166534','<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'],
+  os:['#F3E8FF','#6B21A8','<path d="M3 12h4l3-9 4 18 3-9h4"/>'],
+  ia:['var(--primary-50)','var(--primary-dark)','<path d="m12 3-1.9 5.8L4 10.7l5 3.6L7.2 20 12 16.5 16.8 20 15 14.3l5-3.6-6.1-1.9z"/>'],
+  confirmado:['var(--green-bg)','var(--green)','<path d="M20 6 9 17l-5-5"/>'],
+  correcao:['var(--yellow-bg)','var(--yellow)','<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'],
+  novo:['#E0F2FE','#075985','<path d="M12 5v14"/><path d="M5 12h14"/>'],
+  retorno:['var(--red-bg)','var(--red)','<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'],
+  painel:['#F2F4F7','#344054','<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h10"/>'],
+  comentario:['#F2F4F7','#344054','<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'],
+};
+function chaveNotif(){return 'cshub-notif:'+ACAO_NOTIF+':'+((session&&session.nome)||'')}
+function estadoNotif(){
+  let e=null;try{e=JSON.parse(localStorage.getItem(chaveNotif()))}catch(_){}
+  if(!e||typeof e!=='object'){e={vistoAte:Date.now()-86400000,lidas:[]};salvarEstadoNotif(e);} // 1º uso: só o último dia aparece como novo
+  return e;
+}
+function salvarEstadoNotif(e){try{e.lidas=(e.lidas||[]).slice(-400);localStorage.setItem(chaveNotif(),JSON.stringify(e))}catch(_){}}
+function notifNova(n,e){e=e||estadoNotif();return n.data>(e.vistoAte||0)&&!(e.lidas||[]).includes(n.id);}
+function casosComNovidade(){const e=estadoNotif(),s=new Set();for(const n of notifs)if(notifNova(n,e))s.add(n.casoId);return s;}
+function quando(ms){
+  const min=Math.round((Date.now()-ms)/60000);
+  if(min<1)return 'agora';if(min<60)return `há ${min} min`;
+  const hoje=isoDeMs(Date.now()),dia=isoDeMs(ms);
+  const hora=new Date(ms).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'});
+  if(dia===hoje)return 'hoje, '+hora;
+  if(dia===isoDeMs(Date.now()-86400000))return 'ontem, '+hora;
+  return dataBr(ms)+', '+hora;
+}
+async function carregarNotifs(){
+  if(!session)return;
+  try{const d=await api('/api/clickup?action='+ACAO_NOTIF);notifs=d.eventos||[];notifJanela=d.janelaDias||7;}
+  catch(e){return;}
+  renderSino();render();
+}
+function renderSino(){
+  const e=estadoNotif(),novas=notifs.filter(n=>notifNova(n,e)).length;
+  const num=document.getElementById('sino-num'),btn=document.getElementById('sino');if(!num)return;
+  num.hidden=!novas;num.textContent=novas>99?'99+':novas;
+  btn.setAttribute('aria-label',novas?`Notificações (${novas} novas)`:'Notificações');
+  if(!document.getElementById('notifs').hidden)renderNotifs();
+}
+function renderNotifs(){
+  const el=document.getElementById('notifs'),e=estadoNotif();
+  const novas=notifs.filter(n=>notifNova(n,e));
+  const lista=notifFiltro==='novas'?novas:notifs;
+  el.innerHTML=`<header>Notificações <span class="leve" style="font-weight:500">últimos ${notifJanela} dias</span>${novas.length?'<button class="lnk" type="button" onclick="marcarTodasLidas()">Marcar todas como lidas</button>':''}</header>
+    <div class="filtro">${[['novas',`Novas (${novas.length})`],['todas',`Todas (${notifs.length})`]].map(([k,n])=>`<button class="chip ${k===notifFiltro?'on':''}" type="button" onclick="notifFiltro='${k}';renderNotifs()">${n}</button>`).join('')}</div>
+    <div class="lista">${lista.map(n=>{const ic=ICONES_NOTIF[n.tipo]||ICONES_NOTIF.painel;return `<button type="button" class="notif ${notifNova(n,e)?'nova':''}" onclick="abrirNotif('${esc(n.id)}')">
+      <span class="ic" style="background:${ic[0]};color:${ic[1]}"><svg class="i" viewBox="0 0 24 24">${ic[2]}</svg></span>
+      <div><b>${esc(n.titulo)}</b><div class="cli">${esc(n.razao)}${session.nivel==='gestao'&&n.gerente?` · <span class="leve">${esc(n.gerente)}</span>`:''}</div>${n.texto?`<p>${esc(n.texto)}</p>`:''}<time>${quando(n.data)}</time></div></button>`;}).join('')
+      ||`<div class="vazio">${notifFiltro==='novas'?'Nenhuma novidade. Veja em "Todas" o que já foi lido.':'Nada nos últimos dias.'}</div>`}</div>`;
+}
+function alternarNotifs(forcarFechar){
+  const el=document.getElementById('notifs'),btn=document.getElementById('sino');
+  const abrir=forcarFechar?false:el.hidden;
+  el.hidden=!abrir;btn.setAttribute('aria-expanded',String(abrir));
+  if(abrir){notifFiltro=notifs.some(n=>notifNova(n))?'novas':'todas';renderNotifs();}
+}
+function marcarLidas(ids){const e=estadoNotif();e.lidas=[...new Set([...(e.lidas||[]),...ids])];salvarEstadoNotif(e);renderSino();render();}
+function marcarTodasLidas(){const e=estadoNotif();e.vistoAte=Date.now();e.lidas=[];salvarEstadoNotif(e);renderSino();render();}
+function abrirNotif(id){
+  const n=notifs.find(x=>x.id===id);if(!n)return;
+  alternarNotifs(true);
+  const aba=ABAS.some(([k])=>k===n.aba)?n.aba:'acompanhamento';
+  if(!casos.some(c=>c.id===n.casoId)){marcarLidas([n.id]);alert('Este card não está mais no quadro.');return;}
+  abrir(n.casoId,aba);
+}
+document.addEventListener('click',ev=>{const w=document.querySelector('.sino-wrap');if(ev.target.isConnected&&w&&!w.contains(ev.target)&&!document.getElementById('notifs').hidden)alternarNotifs(true);});
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&!document.getElementById('notifs').hidden)alternarNotifs(true);});
+setInterval(()=>{if(session&&!document.hidden)carregarNotifs();},5*60*1000);
+
 async function carregar(){
   const board=document.getElementById('board');
   if(!casos.length)board.innerHTML='<div class="estado">Carregando…</div>';
   try{
     const d=await api('/api/clickup?action=acompanhamentos');
     casos=d.casos||[];meta=d.meta;
+    carregarNotifs();
     montarFiltros();renderAvisoConfig();render();
     const novo=new URLSearchParams(location.search).get('novo');
     if(novo&&!window._novoAberto){window._novoAberto=true;abrirNovo({carteiraId:novo});}
@@ -751,7 +857,8 @@ function seloTipo(c){return c.tipo?`<span class="bdg">${esc(c.tipo)}</span>`:'';
 function cardHtml(c){
   const b=selosDoCaso(c);
   const obj=String((c.painel||{}).objetivo||'').split('\n')[0].slice(0,90);
-  return `<article class="card" onclick="abrir('${esc(c.id)}')">
+  const nov=casosComNovidade().has(c.id)?'<span class="novidade" title="Novidade desde a sua última visita"></span>':'';
+  return `<article class="card" onclick="abrir('${esc(c.id)}')">${nov}
     <h3>${esc(c.razao||c.nome)}</h3>
     <p>CNPJ: ${esc(cnpjFmt(c.cnpj))}</p>
     ${c.mensalidade!=null?`<p class="value">${reais(c.mensalidade)}/mês</p>`:''}
@@ -811,6 +918,7 @@ function selLista(opcoes,atualV,onchange,vazio){
 function kv(rot,val,full){return `<div class="kv ${full?'full':''}"><small>${esc(rot)}</small><div>${val==null||val===''?'—':val}</div></div>`;}
 
 async function abrir(id,aba){
+  {const ids=notifs.filter(n=>n.casoId===id).map(n=>n.id);if(ids.length)marcarLidas(ids);}
   sujo={};painelSujo={};statusNovo=null;atual=null;situ=null;situErro='';conversaDados=null;conversaErro='';conversaTel='';contatoAberto=-1;histAberto=false;histFiltro='tudo';analisesDados=null;analisesErro='';analisesDoId=null;analisesFiltro='abertas';osSel=0;slackAberto=false;slackEnviado=null;
   abaAtual=aba||'acompanhamento';
   document.body.classList.add('caso-aberto');

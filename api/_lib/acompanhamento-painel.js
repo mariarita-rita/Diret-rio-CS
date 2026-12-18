@@ -49,13 +49,14 @@ import {
 import { usuarioGerente, partesBrasilia } from './cancelamento.js';
 import { _interno as interCancelamento } from './cancelamento-painel.js';
 import { dadosClientePorDocumento } from './londriconnect.js';
+import { eventosDosCasos, JANELA_DIAS } from './notificacoes.js';
 import { postarSlackNoCanal, escaparSlack, ErroSlack, ErroConfigSlack } from './slack.js';
 import { telefoneParaE164, garantirContato, garantirConversa, enviarMensagem, buscarHistoricoConversa } from './umbler.js';
 
 export const ACOES_PAINEL_ACOMPANHAMENTO = new Set([
   'acompanhamentos', 'obter-acompanhamento', 'cliente-acompanhamento', 'criar-acompanhamento',
   'salvar-acompanhamento', 'situacao-acompanhamento', 'conversa-acompanhamento', 'whatsapp-acompanhamento',
-  'analises-acompanhamento', 'slack-acompanhamento',
+  'analises-acompanhamento', 'slack-acompanhamento', 'notificacoes-acompanhamento',
 ]);
 const NIVEIS_PAINEL = new Set(['gestao', 'csm']);
 
@@ -648,11 +649,45 @@ export async function tratarPainelAcompanhamento(req, res, sessao, acao) {
   if (get && acao === 'conversa-acompanhamento') return conversa(req, res, sessao);
   if (post && acao === 'whatsapp-acompanhamento') return whatsapp(req, res, sessao);
   if (get && acao === 'analises-acompanhamento') return analises(req, res, sessao);
+  if (get && acao === 'notificacoes-acompanhamento') return notificacoes(res, sessao);
   if (post && acao === 'slack-acompanhamento') return enviarSlack(req, res, sessao);
   return erro(res, 405, 'metodo_nao_permitido', 'Método não permitido para esta ação.');
 }
 
 // Para os testes.
+// ── Sino de notificações ─────────────────────────────────────────────────
+
+async function notificacoes(res, sessao) {
+  const [tasks, m] = await Promise.all([listarTasksDaLista(LISTA_ACOMPANHAMENTOS), meta()]);
+  const agora = Date.now();
+  const todos = tasks.map((t) => mapCaso(t, m));
+  const visiveis = todos.filter((c) => podeVerGerente(sessao, c.gerente));
+  const ids = new Set(visiveis.map((c) => c.id));
+  const eventos = (await eventosDosCasos('acompanhamentos', todos, {
+    agora,
+    quemSou: sessao.nome,
+    criacao: (c) => ({ tipo: 'novo', titulo: `Novo acompanhamento${c.tipo ? `: ${c.tipo}` : ''}`, texto: String(c.painel?.objetivo || '').split('\n')[0].slice(0, 160) }),
+  })).filter((e) => ids.has(e.casoId));
+  // Retornos combinados que vencem hoje ou já passaram (não vêm de comentário).
+  const hoje = partesBrasilia(agora).iso;
+  for (const c of visiveis) {
+    const ret = c.painel?.proximoRetorno;
+    if (c.encerrado || !ret) continue;
+    const dia = partesBrasilia(ret).iso;
+    if (dia > hoje) continue;
+    eventos.push({
+      id: `r${c.id}-${dia}`, casoId: c.id, razao: c.razao || c.nome, gerente: c.gerente || null,
+      tipo: 'retorno', aba: 'acompanhamento',
+      titulo: dia === hoje ? 'Retorno combinado para hoje' : 'Retorno combinado atrasado',
+      texto: `Combinado para ${dia.split('-').reverse().join('/')}`,
+      data: Date.parse(`${dia}T08:00:00-03:00`),
+    });
+  }
+  eventos.sort((a, b) => b.data - a.data);
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({ eventos, janelaDias: JANELA_DIAS });
+}
+
 // ── Histórico de análises N2 ─────────────────────────────────────────────
 
 async function analises(req, res, sessao) {
