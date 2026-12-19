@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Renovação do contrato — Londrisoft</title>
+<style>
+:root{--primary:#3A86FF;--primary-dark:#0A41B4;--primary-50:#EFF6FF;--night:#000035;--text:#172033;--strong:#303030;--muted:#667085;--border:#E4E7EC;--border-2:#D0D5DD;--green:#166534;--green-bg:#DCFCE7}
+*{box-sizing:border-box}
+body{margin:0;color:var(--text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;background:#F7F8FC}
+button,input,textarea{font:inherit}
+.fundo{min-height:100vh;display:flex;justify-content:center;align-items:flex-start;padding:40px 16px;background:linear-gradient(180deg,#000035 0,#000035 220px,#F7F8FC 220px)}
+.wrap{width:100%;max-width:480px}
+.logo{color:#fff;font-weight:800;font-size:18px;margin-bottom:18px}
+.cartao{background:#fff;border-radius:16px;box-shadow:0 16px 40px rgba(0,0,53,.15);padding:26px 24px}
+h1{margin:0 0 6px;font-size:20px;color:var(--strong);line-height:1.3}
+p{margin:0 0 14px;font-size:14px;color:#475467;line-height:1.55}
+.valores{display:grid;gap:8px;margin:16px 0}
+.valores div{display:flex;justify-content:space-between;align-items:center;padding:11px 14px;border-radius:10px;background:#F9FAFB;font-size:13.5px}
+.valores .nova{background:var(--primary-50);border:1px solid #BFDBFE}
+.valores .nova b{font-size:20px;color:var(--primary-dark)}
+.itens{font-size:12.5px;color:var(--muted);margin:-4px 0 14px;line-height:1.6}
+.btns{display:grid;gap:10px;margin-top:18px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 14px;border:0;border-radius:10px;cursor:pointer;font-size:14.5px;font-weight:700;color:#344054;background:#F2F4F7}
+.btn.prim{color:#fff;background:var(--primary)}.btn.prim:hover{background:var(--primary-dark)}
+.btn.verde{color:#fff;background:#16A34A}.btn.verde:hover{background:#15803D}
+.btn.sec{background:#fff;border:1px solid var(--border-2)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.motivos{display:grid;gap:8px;margin:14px 0}
+.motivos label{display:flex;gap:10px;align-items:center;padding:12px 14px;border:1.5px solid var(--border);border-radius:10px;cursor:pointer;font-size:14px;font-weight:600}
+.motivos label:has(input:checked){border-color:var(--primary);background:var(--primary-50)}
+.motivos input{accent-color:var(--primary);width:16px;height:16px}
+.valor-justo{position:relative;margin:14px 0 6px}
+.valor-justo span{position:absolute;left:14px;top:50%;transform:translateY(-50%);font-weight:800;color:var(--muted);font-size:16px}
+.valor-justo input{width:100%;min-height:54px;padding:10px 14px 10px 46px;border:1.5px solid var(--border-2);border-radius:12px;font-size:20px;font-weight:800}
+.valor-justo input:focus{outline:0;border-color:var(--primary);box-shadow:0 0 0 3px rgba(58,134,255,.15)}
+.valor-justo.erro input{border-color:#DC2626;box-shadow:0 0 0 3px rgba(220,38,38,.12)}
+.erro-msg{color:#DC2626;font-size:13px;font-weight:700;min-height:18px}
+.ref{font-size:12.5px;color:var(--muted)}
+textarea{width:100%;min-height:100px;padding:10px 12px;border:1px solid var(--border-2);border-radius:10px;font-size:14px;resize:vertical}
+.sucesso{text-align:center}
+.ic{width:56px;height:56px;border-radius:50%;margin:0 auto 14px;display:grid;place-items:center;font-size:26px;background:var(--green-bg);color:var(--green)}
+.ic.azul{background:var(--primary-50);color:var(--primary-dark)}
+.rodape{margin-top:16px;text-align:center;font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="fundo"><div class="wrap">
+  <div class="logo">Londrisoft</div>
+  <div class="cartao" id="cli" aria-live="polite"><p>Carregando…</p></div>
+  <div class="rodape">Dúvidas? Responda a mensagem que enviamos e o nosso time ajuda você.</div>
+</div></div>
+<script>
+'use strict';
+const token=new URLSearchParams(location.search).get('t')||'';
+let d=null;
+const esc=(s)=>String(s??'').replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const reais=(v)=>'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const numBr=(s)=>{const t=String(s??'').trim().replace(/[R$\s]/g,'');if(!t)return null;const n=Number(t.includes(',')?t.replace(/\./g,'').replace(',','.'):t);return Number.isFinite(n)?n:null;};
+const cartao=(html)=>{document.getElementById('cli').innerHTML=html;};
+
+async function chamar(metodo,corpo){
+  const r=await fetch('/api/formulario-tributario?form=renovacao'+(metodo==='GET'?'&t='+encodeURIComponent(token):''),{
+    method:metodo,headers:metodo==='POST'?{'Content-Type':'application/json'}:{},body:metodo==='POST'?JSON.stringify({t:token,...corpo}):undefined});
+  let j={};try{j=await r.json();}catch(_){}
+  if(!r.ok){const e=new Error(j.error||j.mensagem||'Não foi possível concluir agora. Tente de novo em instantes.');e.code=j.code;throw e;}
+  return j;
+}
+
+const TELAS={
+  inicio:()=>`<h1>Renovação do seu contrato</h1>
+    <p>Olá, <b>${esc(d.razao)}</b>! O seu contrato com a Londrisoft renova em ${esc(d.mes)}. Confira como fica a sua mensalidade:</p>
+    <div class="valores"><div><span>Mensalidade atual</span><b>${reais(d.atual)}</b></div><div class="nova"><span>Nova mensalidade</span><b>${reais(d.nova)}</b></div></div>
+    <div class="itens">Inclui: ${esc(d.itens.map((i)=>i.nome).join(', '))}.</div>
+    <div class="btns"><button class="btn verde" type="button" onclick="aceitar(this)">Aceitar a renovação</button><button class="btn sec" type="button" onclick="ir('motivo')">Não aceito</button></div>`,
+  motivo:()=>`<h1>Que pena! Pode nos contar o motivo?</h1>
+    <p>Gostaria de compartilhar o que pesou na sua decisão? Isso nos ajuda a encontrar a melhor solução para você.</p>
+    <div class="motivos">${d.motivos.map((m,i)=>`<label><input type="radio" name="mot" value="${esc(m.id)}" ${i===0?'checked':''}> ${esc(m.nome)}</label>`).join('')}</div>
+    <div class="btns"><button class="btn prim" type="button" onclick="continuarMotivo()">Continuar</button><button class="btn" type="button" onclick="ir('inicio')">Voltar</button></div>`,
+  valor:()=>`<h1>Qual valor faria mais sentido para você?</h1>
+    <p>Queremos continuar juntos. Gostaria de nos contar qual valor mensal faria mais sentido para você continuar com a Londrisoft?</p>
+    <div class="valor-justo" id="vj"><span>R$</span><input id="vj-in" inputmode="decimal" placeholder="0,00" aria-label="Valor mensal" oninput="validarValor()"></div>
+    <div class="erro-msg" id="vj-erro" role="alert"></div>
+    <div class="ref">Mensalidade atual: ${reais(d.atual)} · proposta de renovação: ${reais(d.nova)}</div>
+    <div style="margin-top:12px"><textarea id="vj-com" placeholder="Se quiser, conte um pouco mais (opcional)"></textarea></div>
+    <div class="btns"><button class="btn prim" type="button" id="vj-btn" disabled onclick="enviarValor(this)">Enviar minha proposta</button><button class="btn" type="button" onclick="ir('motivo')">Voltar</button></div>`,
+  naoAceitou:()=>`<h1>Obrigado por nos contar</h1>
+    <p>Quer deixar mais algum detalhe? É opcional, mas ajuda muito o nosso time.</p>
+    <textarea id="na-com" placeholder="Escreva aqui, se quiser"></textarea>
+    <div class="btns"><button class="btn prim" type="button" onclick="recusar(this)">Enviar resposta</button><button class="btn" type="button" onclick="ir('motivo')">Voltar</button></div>`,
+  contraproposta:()=>`<h1>Nossa resposta à sua proposta</h1>
+    <p>Olá, <b>${esc(d.razao)}</b>! Obrigado por nos enviar a sua proposta. Analisamos com carinho e conseguimos chegar mais perto do valor que você sugeriu:</p>
+    <div class="valores"><div><span>Você propôs</span><b>${reais(d.proposta)}</b></div><div class="nova"><span>Podemos fazer</span><b>${reais(d.contra)}</b></div></div>
+    <div class="itens">Valor mensal a partir de ${esc(d.mes)}. Os itens do contrato continuam os mesmos.</div>
+    <div class="btns"><button class="btn verde" type="button" onclick="responderContra('aceitar-contra',this)">Aceitar a proposta</button><button class="btn sec" type="button" onclick="responderContra('nao-renovar',this)">Não quero renovar</button></div>`,
+  aceito:(v)=>`<div class="sucesso"><div class="ic">✓</div><h1>Renovação confirmada!</h1><p>Obrigado por continuar com a gente. A sua nova mensalidade de <b>${reais(v)}</b> começa em ${esc(d.mes)}.</p></div>`,
+  propostaEnviada:(v)=>`<div class="sucesso"><div class="ic azul">💬</div><h1>Recebemos a sua proposta</h1><p>Obrigado por compartilhar! Vamos analisar o valor de <b>${reais(v)}</b> com carinho e responder em breve pelo WhatsApp.</p></div>`,
+  naoFim:()=>`<div class="sucesso"><div class="ic azul">💬</div><h1>Recebemos a sua resposta</h1><p>Sentimos muito. O seu gerente de contas vai entrar em contato para entender melhor e ver se há algo que podemos fazer.</p></div>`,
+  gerente:()=>`<div class="sucesso"><div class="ic azul">💬</div><h1>Recebemos a sua resposta</h1><p>O nosso time vai entrar em contato para encontrar a melhor opção para você. Obrigado por compartilhar!</p></div>`,
+};
+function ir(t,arg){cartao(TELAS[t](arg));window.scrollTo(0,0);}
+function erroTela(msg){cartao(`<h1>Não foi possível abrir</h1><p>${esc(msg)}</p>`);}
+function mostrarResultado(r,v){
+  if(r==='aceito')ir('aceito',v);
+  else if(r==='proposta_enviada')ir('propostaEnviada',v);
+  else if(r==='nao_aceitou'||r==='nao_aceitou_contra')ir('naoFim');
+  else ir('gerente');
+}
+
+async function carregar(){
+  if(!token){erroTela('Link incompleto. Use o link que enviamos pelo WhatsApp.');return;}
+  try{
+    d=await chamar('GET');
+    if(d.estado==='respondido')mostrarResultado(d.resultado,d.valor);
+    else if(d.estado==='contraproposta')ir('contraproposta');
+    else ir('inicio');
+  }catch(e){erroTela(e.message);}
+}
+async function enviar(corpo,btn){
+  if(btn)btn.disabled=true;
+  try{const r=await chamar('POST',corpo);mostrarResultado(r.resultado,r.valor);}
+  catch(e){
+    if(btn)btn.disabled=false;
+    if(e.code==='abaixo_atual'){const el=document.getElementById('vj-erro');if(el){el.textContent=e.message;return;}}
+    alert(e.message);
+  }
+}
+const aceitar=(btn)=>enviar({acao:'aceitar'},btn);
+function continuarMotivo(){
+  const m=document.querySelector('[name=mot]:checked')?.value;
+  window._motivo=m;
+  ir(m==='preco'?'valor':'naoAceitou');
+}
+function validarValor(){
+  const v=numBr(document.getElementById('vj-in').value);
+  const box=document.getElementById('vj'),err=document.getElementById('vj-erro'),btn=document.getElementById('vj-btn');
+  if(v==null||v<=0){box.classList.remove('erro');err.textContent='';btn.disabled=true;return;}
+  if(v<d.atual){box.classList.add('erro');err.textContent='Este valor é inferior ao que você já paga hoje.';btn.disabled=true;return;}
+  box.classList.remove('erro');err.textContent='';btn.disabled=false;
+}
+const enviarValor=(btn)=>enviar({acao:'propor',valor:numBr(document.getElementById('vj-in').value),comentario:document.getElementById('vj-com').value},btn);
+const recusar=(btn)=>enviar({acao:'recusar',motivo:window._motivo,comentario:document.getElementById('na-com').value},btn);
+const responderContra=(acao,btn)=>enviar({acao},btn);
+carregar();
+</script>
+</body>
+</html>

@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Esboço v1 · Painel de Renovações</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+:root{
+  --primary:#3A86FF;--primary-dark:#0A41B4;--primary-100:#DBEAFE;--primary-50:#EFF6FF;
+  --night:#000035;--text:#172033;--strong:#303030;--muted:#667085;--muted-2:#98A2B3;
+  --border:#E4E7EC;--border-2:#D0D5DD;--bg:#F7F8FC;--col:#EEF1F7;
+  --green:#166534;--green-bg:#DCFCE7;--yellow:#92400E;--yellow-bg:#FEF3C7;--red:#991B1B;--red-bg:#FEE2E2;
+  --roxo:#7C3AED;--teal:#0F766E;--teal-bg:#CCFBF1;
+}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--text);background:var(--bg);font-family:Inter,system-ui,sans-serif;font-size:13px}
+button,input,select,textarea{font:inherit}
+.oculto{display:none!important}
+.leve{font-weight:500;color:var(--muted)}
+
+/* Faixa do esboço */
+.faixa-esboco{position:fixed;top:0;left:0;right:0;z-index:80;display:flex;align-items:center;gap:10px;padding:7px 18px;background:#FEF3C7;color:#78350F;font-size:12px;border-bottom:1px solid #FCD34D;flex-wrap:wrap}
+.faixa-esboco .dir{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.faixa-esboco button{border:1px solid #F59E0B;background:#fff;color:#78350F;border-radius:6px;padding:3px 10px;font-weight:700;cursor:pointer;font-size:11.5px}
+.faixa-esboco button.on{background:#F59E0B;color:#fff}
+.faixa-esboco label{display:flex;gap:6px;align-items:center;cursor:pointer;font-weight:600}
+.tela{display:none;padding-top:31px}.tela.ativa{display:block}
+
+/* Topo */
+.topbar{position:sticky;top:31px;z-index:40;display:flex;align-items:center;gap:12px;min-height:54px;padding:0 22px;color:#fff;background:var(--night)}
+.brand{font-weight:800;font-size:14px}.brand span{color:#93C5FD;font-weight:700}
+.topbar .dir{margin-left:auto;display:flex;gap:10px;align-items:center}
+.sino{position:relative;width:36px;height:36px;border:0;border-radius:8px;background:rgba(255,255,255,.12);color:#fff;display:grid;place-items:center;cursor:pointer;font-size:16px}
+.sino .num{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#EF4444;color:#fff;font-size:10.5px;font-weight:800;display:grid;place-items:center;border:2px solid var(--night)}
+
+/* Comuns */
+.wrap{padding:18px 22px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 13px;border:0;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700;color:#344054;background:#F2F4F7}
+.btn:hover{background:#E4E7EC}
+.btn.prim{color:#fff;background:var(--primary)}.btn.prim:hover{background:var(--primary-dark)}
+.btn.verde{color:#fff;background:#16A34A}.btn.verde:hover{background:#15803D}
+.btn.sec{background:#fff;border:1px solid var(--border-2)}
+.btn.peq{min-height:30px;padding:0 10px;font-size:11.5px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.bloco{background:#fff;border:1px solid var(--border);border-radius:10px;padding:16px 18px;margin-bottom:16px}
+.bloco h3{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:13px;color:var(--strong)}
+.bloco h3 .dica{font-weight:500;color:var(--muted);font-size:11.5px}
+.bloco h3 .dir{margin-left:auto}
+.selo{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#F2F4F7;color:#344054;white-space:nowrap}
+.selo.azul{background:var(--primary-50);color:#1E3A8A}
+.selo.verde{background:var(--green-bg);color:var(--green)}
+.selo.amarelo{background:var(--yellow-bg);color:var(--yellow)}
+.selo.vermelho{background:var(--red-bg);color:var(--red)}
+.selo.roxo{background:#F3E8FF;color:#6B21A8}
+.selo.etapa{background:#F59E0B;color:#fff}
+.kv small{display:block;margin-bottom:3px;color:var(--muted);font-size:10px}
+.kv div,.kv b{font-size:12px;font-weight:700}
+.campo label{display:block;margin-bottom:5px;color:#344054;font-size:11px;font-weight:700}
+.campo input,.campo select,.campo textarea{width:100%;min-height:36px;padding:7px 10px;border:1px solid var(--border-2);border-radius:7px;background:#fff;color:var(--text);font-size:12px}
+.campo textarea{min-height:90px;resize:vertical}
+.campos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 16px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;color:var(--muted);font-size:10.5px;font-weight:700;padding:8px 10px;border-bottom:1px solid var(--border);text-transform:uppercase;letter-spacing:.03em}
+td{padding:9px 10px;border-bottom:1px solid #F2F4F7;vertical-align:middle}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+td input{width:110px;min-height:30px;padding:4px 8px;border:1px solid var(--border-2);border-radius:6px;text-align:right}
+.nota{display:flex;gap:10px;margin:0 0 16px;padding:10px 12px;border:1px dashed #F59E0B;border-radius:8px;background:#FFFBEB;color:#78350F;font-size:11.5px;line-height:1.5}
+.nota b{white-space:nowrap}
+body.sem-notas .nota{display:none}
+
+/* ===== TELA 1: painel ===== */
+.meses{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+.mes{min-width:210px;padding:12px 14px;border:1.5px solid var(--border);border-radius:10px;background:#fff;cursor:pointer;text-align:left}
+.mes{position:relative}
+.mes .inc{position:absolute;top:10px;right:12px;font-size:12px;font-weight:800;color:var(--green);background:var(--green-bg);padding:2px 8px;border-radius:999px}
+.mes .inc.zero{color:var(--muted-2);background:#F2F4F7}
+.mes.on{border-color:var(--primary);background:var(--primary-50)}
+.mes b{display:block;font-size:14px;color:var(--strong)}
+.mes small{display:block;color:var(--muted);font-size:11px;margin:2px 0 7px}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.tile.perda{border-color:#FCA5A5;background:#FEF2F2}.tile.perda b{color:var(--red)}
+.funil-wrap{display:grid;grid-template-columns:minmax(0,1fr) 190px;gap:16px;align-items:end}
+.saidas{display:grid;gap:6px}
+.saidas small{font-size:10.5px;color:var(--muted);font-weight:700}
+.saida{padding:7px 10px;border-radius:8px;font-size:11.5px;font-weight:600}
+.saida b{font-size:13px;margin-right:4px}.saida span{font-size:10.5px;opacity:.8}
+.saida.vermelho{background:var(--red-bg);color:var(--red)}.saida.amarelo{background:var(--yellow-bg);color:var(--yellow)}.saida.cinza{background:#F2F4F7;color:#475467}
+.motivo-barras{display:grid;gap:8px}
+.motivo-barras div{display:grid;grid-template-columns:190px minmax(0,1fr) 120px;gap:10px;align-items:center;font-size:12px}
+.motivo-barras i{display:block;height:10px;border-radius:5px;background:#F87171}
+.motivo-barras b{text-align:right;font-size:11.5px}
+.coluna.destaque-col{background:#FEF3C7}
+.coluna.perda-col{background:#FEE2E2}
+.op{display:flex;gap:12px;align-items:flex-start;padding:13px 15px;border:1.5px solid var(--border);border-radius:10px;background:#fff;cursor:pointer;text-align:left;width:100%}
+.op.on{border-color:var(--primary);background:var(--primary-50)}
+.op b{display:block;font-size:13px;color:var(--strong);margin-bottom:2px}
+.op .t{font-size:11.5px;color:var(--muted)}
+.op .radio{width:16px;height:16px;border-radius:50%;border:2px solid var(--border-2);margin-top:2px;flex:0 0 auto}
+.op.on .radio{border-color:var(--primary);box-shadow:inset 0 0 0 3px #fff;background:var(--primary)}
+.ops{display:grid;gap:8px}
+.proposta-box{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.proposta-box div{padding:11px 12px;border-radius:9px;background:#F9FAFB;border:1px solid var(--border)}
+.proposta-box small{display:block;font-size:10.5px;color:var(--muted);margin-bottom:3px}
+.proposta-box b{font-size:16px}
+.proposta-box .dele{background:#FFFBEB;border-color:#FCD34D}.proposta-box .dele b{color:var(--yellow)}
+.tile{background:#fff;border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+.tile small{display:block;color:var(--muted);font-size:10.5px;margin-bottom:4px}
+.tile b{font-size:19px;color:var(--strong)}
+.tile span{display:block;font-size:10.5px;color:var(--muted);margin-top:2px}
+.tile.destaque{border-color:#BBF7D0;background:#F0FDF4}.tile.destaque b{color:var(--green)}
+.tile.alerta{border-color:#FCD34D;background:#FFFBEB}.tile.alerta b{color:var(--yellow)}
+.funil{display:flex;gap:4px;align-items:flex-end;height:120px;margin-top:4px}
+.funil div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;height:100%}
+.funil i{display:block;width:100%;border-radius:6px 6px 0 0;background:var(--primary)}
+.funil div:nth-child(n+5) i{background:#16A34A}
+.funil b{font-size:12px}.funil small{font-size:10px;color:var(--muted);text-align:center;line-height:1.2}
+.barra-acao{display:flex;gap:10px;align-items:center;padding:12px 16px;border-radius:10px;background:var(--primary-50);border:1px solid #BFDBFE;color:#1E3A8A;margin-bottom:16px;flex-wrap:wrap}
+.barra-acao b{font-size:13px}
+.barra-acao .dir{margin-left:auto;display:flex;gap:8px}
+.toolbar{display:flex;gap:8px;margin-bottom:12px;align-items:center;flex-wrap:wrap}
+.toolbar input,.toolbar select{min-height:34px;padding:6px 10px;border:1px solid var(--border-2);border-radius:7px;background:#fff;font-size:12px}
+.toolbar input{width:260px}
+.quadro{display:flex;gap:12px;overflow-x:auto;padding-bottom:12px}
+.coluna{flex:0 0 250px;background:var(--col);border-radius:9px;padding:11px;min-height:420px}
+.coluna h4{display:flex;align-items:center;gap:6px;margin:0 0 10px;font-size:12px}
+.coluna h4 .cont{margin-left:auto;font-size:10.5px;color:var(--muted);font-weight:700}
+.coluna h4 .soma{display:block;font-size:10.5px;color:var(--green);font-weight:700}
+.card{position:relative;background:#fff;border:1px solid var(--border);border-radius:8px;padding:11px;margin-bottom:9px;cursor:pointer}
+.card:hover{border-color:var(--primary)}
+.card h5{margin:0 0 3px;font-size:12px;padding-right:14px}
+.card .m{color:var(--muted);font-size:11px;margin-bottom:7px}
+.card .v{font-weight:800;font-size:13px;color:var(--green);margin-bottom:7px}
+.card .v small{font-weight:600;color:var(--muted);font-size:10.5px}
+.card .tags{display:flex;gap:4px;flex-wrap:wrap}
+.card .tags .selo{font-size:10px;padding:2px 7px}
+.card .novidade{position:absolute;top:11px;right:11px;width:9px;height:9px;border-radius:50%;background:#EF4444}
+
+/* ===== TELA 2: validação ===== */
+.passos-topo{display:flex;gap:0;margin-bottom:16px;background:#fff;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.passos-topo div{flex:1;padding:11px 14px;font-size:12px;font-weight:700;color:var(--muted);border-right:1px solid var(--border);display:flex;gap:8px;align-items:center}
+.passos-topo div:last-child{border-right:0}
+.passos-topo .n{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:11px;background:#F2F4F7}
+.passos-topo .feito{color:var(--green)}.passos-topo .feito .n{background:var(--green-bg);color:var(--green)}
+.passos-topo .agora{color:var(--primary-dark);background:var(--primary-50)}.passos-topo .agora .n{background:var(--primary);color:#fff}
+.grade2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:16px;align-items:start}
+.excecao{border:1px solid var(--border);border-radius:10px;margin-bottom:10px;background:#fff;overflow:hidden}
+.excecao.ok{border-color:#BBF7D0}
+.exc-cab{display:flex;gap:12px;align-items:center;padding:12px 14px;cursor:pointer}
+.exc-cab .qtd{min-width:38px;height:30px;border-radius:8px;display:grid;place-items:center;font-weight:800;font-size:13px;background:var(--yellow-bg);color:var(--yellow)}
+.excecao.ok .qtd{background:var(--green-bg);color:var(--green)}
+.excecao.grave .qtd{background:var(--red-bg);color:var(--red)}
+.exc-cab b{display:block;font-size:12.5px;color:var(--strong)}
+.exc-cab span{font-size:11.5px;color:var(--muted)}
+.exc-cab .selo{margin-left:auto}
+.exc-corpo{display:none;padding:12px 14px 14px;border-top:1px solid #F2F4F7;background:#FCFCFD}
+.excecao.aberta .exc-corpo{display:block}
+.exc-acoes{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:10px}
+.exc-acoes .campo{width:180px}
+.rodape-val{position:sticky;bottom:0;display:flex;align-items:center;gap:12px;padding:12px 22px;background:#fff;border-top:1px solid var(--border);margin:0 -22px -18px}
+.progresso{flex:1;max-width:340px;height:8px;border-radius:4px;background:#F2F4F7;overflow:hidden}
+.progresso i{display:block;height:100%;background:#16A34A;border-radius:4px}
+
+/* ===== TELA 3: modal ===== */
+.overlay{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:44px 24px 20px;background:rgba(0,0,53,.45)}
+.modal{width:min(1160px,100%);height:min(880px,100%);display:flex;flex-direction:column;background:#fff;border-radius:14px;box-shadow:0 24px 64px rgba(0,0,53,.35);overflow:hidden}
+.cab{padding:16px 24px 0;border-bottom:1px solid var(--border)}
+.cab-linha{display:flex;align-items:flex-start;gap:14px}
+.avatar{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:var(--primary-50);color:var(--primary-dark);font-weight:800;font-size:14px;flex:0 0 auto}
+.cab h2{margin:0;font-size:17px;color:var(--strong)}
+.cab .sub{margin-top:3px;color:var(--muted);font-size:12px}
+.selos{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+.cab-dados{margin-left:auto;display:flex;gap:20px;align-items:flex-start}
+.cab-dados .kv b{font-size:15px;color:var(--strong)}
+.cab-dados .kv.reaj b{color:var(--green)}
+.fechar{width:34px;height:34px;border:0;border-radius:8px;background:#F2F4F7;display:grid;place-items:center;cursor:pointer;color:#344054;font-size:16px}
+.etapas{display:flex;margin:12px 0 0;padding:0;list-style:none}
+.etapas li{flex:1;padding:0 0 8px;font-size:10.5px;color:var(--muted-2);font-weight:600;text-align:center}
+.etapas li::before{content:"";display:block;height:4px;border-radius:2px;margin:0 2px 6px;background:var(--border)}
+.etapas li.feito::before{background:#93C5FD}
+.etapas li.atual{color:var(--primary-dark)}.etapas li.atual::before{background:var(--primary)}
+.abas{display:flex;gap:4px}
+.aba{display:inline-flex;align-items:center;gap:7px;padding:11px 14px;border:0;background:none;cursor:pointer;color:var(--muted);font-weight:700;font-size:12.5px;border-bottom:2px solid transparent;margin-bottom:-1px}
+.aba[aria-selected=true]{color:var(--primary-dark);border-bottom-color:var(--primary)}
+.corpo{flex:1;overflow:auto;padding:20px 24px;background:#FCFCFD}
+.painel{display:none}.painel.ativo{display:block}
+.grade{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:18px;align-items:start}
+.rodape{display:flex;align-items:center;gap:10px;padding:12px 24px;border-top:1px solid var(--border);background:#fff}
+.rodape .msg{margin-right:auto;color:var(--muted);font-size:11.5px}
+
+/* Reajuste por produto */
+.regras{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.regra{padding:7px 12px;border:1px solid var(--border-2);border-radius:999px;background:#fff;font-size:11.5px;font-weight:700;color:#344054;cursor:pointer}
+.regra.on{border-color:var(--primary);background:var(--primary-50);color:var(--primary-dark)}
+.regra small{font-weight:500;color:var(--muted)}
+.prod-lista{display:grid;gap:6px}
+.prod{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 12px;border:1px solid var(--border);border-radius:8px;background:#fff;font-size:12px}
+.prod input[type=checkbox]{accent-color:#16A34A;width:15px;height:15px;cursor:pointer}
+.prod.on{border-color:#86EFAC;background:#F0FDF4}
+.prod .nome b{font-weight:700}
+.prod .nome small{display:block;color:var(--muted);font-size:10.5px;margin-top:1px}
+.prod .conta{display:flex;align-items:center;gap:8px;justify-content:flex-end;font-variant-numeric:tabular-nums;white-space:nowrap}
+.prod .conta .de{color:var(--muted);font-weight:600}
+.prod .conta .para{font-weight:800}
+.prod .conta .pct{font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:999px;background:var(--green-bg);color:var(--green)}
+.prod .conta .pct.teto{background:var(--yellow-bg);color:var(--yellow)}
+.prod .conta input{width:96px;min-height:30px;padding:4px 8px;border:1px solid var(--primary);border-radius:6px;text-align:right;font-weight:800}
+.prod .aviso-linha{grid-column:2/-1;font-size:10.5px;color:var(--yellow);font-weight:600}
+.resumo-reaj{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.resumo-reaj div{padding:10px 12px;border-radius:8px;background:#F9FAFB;border:1px solid var(--border)}
+.resumo-reaj small{display:block;font-size:10.5px;color:var(--muted);margin-bottom:2px}
+.resumo-reaj b{font-size:15px}
+.resumo-reaj .verde{background:#F0FDF4;border-color:#BBF7D0}.resumo-reaj .verde b{color:var(--green)}
+.obs-fin{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;line-height:1.55;padding:10px 12px;border-radius:8px;background:#F9FAFB;border:1px solid var(--border);color:#344054;white-space:pre-wrap}
+.kvs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px}
+
+/* Contatos */
+.contato{border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:10px;background:#fff}
+.contato-cab{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.contato-cab b{font-size:12.5px}
+.contato .campos{grid-template-columns:repeat(3,minmax(0,1fr))}
+
+/* Linha do tempo */
+.timeline{position:relative;display:grid;gap:14px;margin:0;padding:0;list-style:none}
+.timeline::before{position:absolute;top:5px;bottom:5px;left:5px;width:1px;background:var(--border-2);content:""}
+.ev{position:relative;display:grid;grid-template-columns:12px 1fr;gap:12px}
+.ev .dot{position:relative;z-index:1;width:11px;height:11px;margin-top:3px;border:2px solid #fff;border-radius:50%;background:var(--primary);box-shadow:0 0 0 1px var(--primary)}
+.ev.cliente .dot{background:#16A34A;box-shadow:0 0 0 1px #16A34A}
+.ev.sistema .dot{background:var(--muted-2);box-shadow:0 0 0 1px var(--muted-2)}
+.ev strong{display:block;margin-bottom:3px;font-size:12px;color:var(--strong)}
+.ev p{margin:0 0 4px;color:#475467;font-size:11.5px;line-height:1.45}
+.ev time{color:var(--muted-2);font-size:10px}
+.zap{max-width:360px;padding:10px 12px;border-radius:10px;background:#DCF8C6;border:1px solid #C5E8B0;font-size:12.5px;line-height:1.5;white-space:pre-wrap}
+.zap a{color:#0A41B4;font-weight:700}
+
+/* Forms */
+.forms td:first-child{width:46px;color:var(--muted);font-weight:700}
+.forms td:nth-child(2){color:var(--muted);width:42%}
+.forms td:last-child{font-weight:700}
+
+/* ===== TELA 4: página do cliente ===== */
+.cliente-fundo{min-height:calc(100vh - 31px);display:flex;justify-content:center;align-items:flex-start;padding:40px 16px;background:linear-gradient(180deg,#000035 0,#000035 220px,#F7F8FC 220px)}
+.cliente-wrap{width:100%;max-width:480px}
+.cliente-logo{color:#fff;font-weight:800;font-size:18px;margin-bottom:18px;display:flex;align-items:center;gap:10px}
+.cliente-logo i{width:30px;height:30px;border-radius:8px;background:var(--primary);display:inline-block}
+.cartao{background:#fff;border-radius:16px;box-shadow:0 16px 40px rgba(0,0,53,.15);padding:26px 24px}
+.cartao h1{margin:0 0 6px;font-size:20px;color:var(--strong);line-height:1.3}
+.cartao p{margin:0 0 14px;font-size:13.5px;color:#475467;line-height:1.55}
+.valores{display:grid;gap:8px;margin:16px 0}
+.valores div{display:flex;justify-content:space-between;align-items:center;padding:11px 14px;border-radius:10px;background:#F9FAFB;font-size:13px}
+.valores .nova{background:var(--primary-50);border:1px solid #BFDBFE}
+.valores .nova b{font-size:20px;color:var(--primary-dark)}
+.itens-cli{font-size:12px;color:var(--muted);margin:-4px 0 14px;line-height:1.6}
+.btns-cli{display:grid;gap:10px;margin-top:18px}
+.btns-cli .btn{min-height:46px;font-size:14px;border-radius:10px}
+.motivos{display:grid;gap:8px;margin:14px 0}
+.motivos label{display:flex;gap:10px;align-items:center;padding:12px 14px;border:1.5px solid var(--border);border-radius:10px;cursor:pointer;font-size:13.5px;font-weight:600}
+.motivos label:has(input:checked){border-color:var(--primary);background:var(--primary-50)}
+.motivos input{accent-color:var(--primary);width:16px;height:16px}
+.valor-justo{position:relative;margin:14px 0 6px}
+.valor-justo span{position:absolute;left:14px;top:50%;transform:translateY(-50%);font-weight:800;color:var(--muted);font-size:16px}
+.valor-justo input{width:100%;min-height:54px;padding:10px 14px 10px 46px;border:1.5px solid var(--border-2);border-radius:12px;font-size:20px;font-weight:800}
+.valor-justo input:focus{outline:0;border-color:var(--primary);box-shadow:0 0 0 3px rgba(58,134,255,.15)}
+.valor-justo.erro input{border-color:#DC2626;box-shadow:0 0 0 3px rgba(220,38,38,.12)}
+.erro-msg{color:#DC2626;font-size:12.5px;font-weight:700;min-height:18px}
+.ref{font-size:12px;color:var(--muted)}
+.sucesso{text-align:center}
+.sucesso .ic{width:56px;height:56px;border-radius:50%;margin:0 auto 14px;display:grid;place-items:center;font-size:26px;background:var(--green-bg);color:var(--green)}
+.sucesso .ic.azul{background:var(--primary-50);color:var(--primary-dark)}
+.lado-esboco{position:fixed;right:18px;top:60px;width:270px;background:#fff;border:1px dashed #F59E0B;border-radius:10px;padding:12px 14px;font-size:11.5px;color:#78350F;line-height:1.5;z-index:5}
+.lado-esboco b{display:block;margin-bottom:4px}
+body.sem-notas .lado-esboco{display:none}
+@media (max-width:1100px){.lado-esboco{position:static;width:auto;margin:16px auto 0;max-width:480px}.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+
+<div class="faixa-esboco">
+  <b>ESBOÇO v1 · RENOVAÇÕES</b> · dados de exemplo · nada aqui salva ou envia
+  <div class="dir">
+    <button type="button" data-tela="painel" class="on">1. Painel do mês</button>
+    <button type="button" data-tela="validacao">2. Iniciar validação</button>
+    <button type="button" data-tela="card">3. Card do cliente</button>
+    <button type="button" data-tela="proposta">4. Proposta do cliente</button>
+    <button type="button" data-tela="cliente">5. Página do cliente</button>
+    <label><input type="checkbox" id="ver-notas" checked> Notas do esboço</label>
+  </div>
+</div>
+
+<!-- ================= TELA 1: PAINEL DO MÊS ================= -->
+<section class="tela ativa" id="tela-painel">
+  <div class="topbar">
+    <div class="brand">CS Hub <span>· Renovações</span></div>
+    <div class="dir"><span class="selo" style="background:rgba(255,255,255,.12);color:#fff">Gestão</span><button class="sino" type="button" aria-label="Notificações">🔔<span class="num">3</span></button></div>
+  </div>
+  <div class="wrap">
+    <div class="nota"><b>Nota:</b> o valor verde no canto de cada mês é o incremento: reajuste dos aceitos (link, proposta e pagamento) e dos boletos pagos. As próximas renovações vêm do LondriConnect (contratos que terminam no mês anterior). Cada mês tem o próprio estado: não iniciado, em validação, fluxo automático rodando ou fechado.</div>
+    <div class="meses">
+      <button class="mes" type="button"><span class="inc">+R$ 15.402,30</span><b>DEZ/26</b><small>369 + 13 clientes · contratos até 30/11</small><span class="selo">Fechamento</span></button>
+      <button class="mes on" type="button"><span class="inc">+R$ 7.981,20</span><b>JAN/27</b><small>342 clientes · contratos até 31/12</small><span class="selo azul">Fluxo automático rodando</span></button>
+      <button class="mes" type="button"><span class="inc zero">—</span><b>FEV/27</b><small>118 clientes · contratos até 31/01</small><span class="selo amarelo">Em validação · 4 pendências</span></button>
+      <button class="mes" type="button"><span class="inc zero">—</span><b>MAR/27</b><small>95 clientes · contratos até 28/02</small><span class="selo">Não iniciado</span></button>
+    </div>
+
+    <div class="tiles">
+      <div class="tile"><small>Clientes na base</small><b>342</b><span>+2 incluídos depois</span></div>
+      <div class="tile destaque"><small>Reajuste previsto</small><b>R$ 16.904,10</b><span>por mês, se todos aceitarem</span></div>
+      <div class="tile destaque"><small>Aceitos</small><b>164 · +R$ 7.981,20</b><span>146 pelo link · 12 por proposta · 6 pagando o boleto</span></div>
+      <div class="tile alerta" style="cursor:pointer" onclick="irTela('proposta')"><small>Propostas esperando você</small><b>4</b><span>valor abaixo do mínimo · responder</span></div>
+      <div class="tile perda"><small>Não aceitaram</small><b>12 · R$ 6.540,30/mês</b><span>mensalidade em risco · reajuste perdido R$ 1.120,40</span></div>
+      <div class="tile"><small>Enviados ao Financeiro</small><b>142</b><span>22 aptos na fila do Waipe</span></div>
+      <div class="tile"><small>Sem resposta</small><b>119</b><span>48 já foram para o e-mail</span></div>
+      <div class="tile perda"><small>Inadimplentes na base</small><b>21 · R$ 9.870,55</b><span>em aberto · 6 fora do fluxo (mais de 3 parcelas)</span></div>
+    </div>
+
+    <div class="grade2" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)">
+      <div class="bloco"><h3>Funil do mês <span class="dica">JAN/27</span></h3>
+        <div class="funil-wrap">
+          <div class="funil">
+            <div><b>342</b><i style="height:100%"></i><small>Base</small></div>
+            <div><b>298</b><i style="height:87%"></i><small>WhatsApp enviado</small></div>
+            <div><b>211</b><i style="height:62%"></i><small>Abriu o link</small></div>
+            <div><b>184</b><i style="height:54%"></i><small>Respondeu</small></div>
+            <div><b>164</b><i style="height:48%"></i><small>Aceitou</small></div>
+            <div><b>142</b><i style="height:41%"></i><small>Enviado ao Financeiro</small></div>
+            <div><b>38</b><i style="height:11%"></i><small>Boleto pago</small></div>
+          </div>
+          <div class="saidas">
+            <small>Saídas do funil</small>
+            <div class="saida vermelho"><b>12</b> Não aceitou <span>→ Cancelamentos</span></div>
+            <div class="saida amarelo"><b>4</b> Proposta esperando você</div>
+            <div class="saida amarelo"><b>4</b> Negociação interna</div>
+            <div class="saida cinza"><b>6</b> Inadimplente fora do fluxo</div>
+          </div>
+        </div>
+      </div>
+      <div class="bloco"><h3>Rotinas automáticas</h3>
+        <table>
+          <tr><td><b>WhatsApp (uTalk)</b><br><span class="leve">20 por lote · seg–sex · 9h, 11h, 14h, 16h</span></td><td class="num"><span class="selo verde">Próximo lote 14h</span></td></tr>
+          <tr><td><b>E-mail para quem não respondeu</b><br><span class="leve">depois de 3 dias sem resposta</span></td><td class="num"><span class="selo">48 na lista</span></td></tr>
+          <tr><td><b>Envio ao Forms (Waipe Flow)</b><br><span class="leve">10 por vez · seg–sex · 10h e 17h</span></td><td class="num"><span class="selo verde">Última: hoje 10h · 10 ok</span></td></tr>
+        </table>
+        <div style="display:flex;gap:8px;margin-top:10px"><button class="btn sec peq" type="button">Pausar disparos</button><button class="btn sec peq" type="button">Configurar</button></div>
+      </div>
+    </div>
+
+    <div class="grade2" style="grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)">
+      <div class="bloco"><h3>Não aceitaram · motivos <span class="dica">12 clientes</span><span class="dir"><button class="btn sec peq" type="button">Ver lista</button></span></h3>
+        <div class="motivo-barras">
+          <div><span>Vou trocar de sistema</span><i style="width:42%"></i><b>5 · R$ 2.910,40</b></div>
+          <div><span>Não uso tudo o que contratei</span><i style="width:25%"></i><b>3 · R$ 1.402,10</b></div>
+          <div><span>Estou encerrando a empresa</span><i style="width:17%"></i><b>2 · R$ 1.188,00</b></div>
+          <div><span>Outro motivo</span><i style="width:17%"></i><b>2 · R$ 1.039,80</b></div>
+        </div>
+        <div class="leve" style="margin-top:10px;font-size:11px">O valor é a mensalidade atual (o que pode ser perdido). Cada um vira um card em Cancelamentos com o gerente de contas, e continua contando aqui.</div>
+      </div>
+      <div class="bloco"><h3>Fechamento · boletos <span class="dica">conferido em 18/01/2027 09:12</span><span class="dir"><button class="btn prim peq" type="button" onclick="atualizarLC(this)">Atualizar pelo LondriConnect</button></span></h3>
+        <table>
+          <tr><td><b>Boleto com reajuste pago</b><br><span class="leve">vai para Efetivado e entra no MRR do fechamento</span></td><td class="num"><span class="selo verde">38 · +R$ 1.904,70</span></td></tr>
+          <tr><td><b>Pagou o valor reajustado sem ter aceitado</b><br><span class="leve">conta como aceite; sem Forms vai para Apto, com Forms vai para Efetivado</span></td><td class="num"><span class="selo azul">6</span></td></tr>
+          <tr><td><b>Boleto gerado sem reajuste ou com reajuste menor</b><br><span class="leve">vira pendência para o Financeiro, com o valor certo</span></td><td class="num"><span class="selo vermelho">3</span></td></tr>
+          <tr><td><b>Boleto a vencer</b></td><td class="num"><span class="selo">97</span></td></tr>
+          <tr><td><b>Não verificado</b> <span class="leve">(falha na consulta, não conta como "não encontrado")</span></td><td class="num"><span class="selo">1</span></td></tr>
+        </table>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <input type="search" placeholder="Buscar por razão social, CNPJ ou ID Núcleo">
+      <select><option>Todos os planos</option><option>Gestor</option><option>Unique</option><option>Gestor + Unique</option><option>Só Simplaz</option></select>
+      <select><option>Todas as regras</option><option>Tabela</option><option>15% / 10% / 5%</option><option>Teto 35%</option><option>Personalizado</option></select>
+      <select><option>Qualquer alerta</option><option>Sem celular</option><option>Valor proposto</option><option>Inadimplente</option></select>
+    </div>
+    <div class="quadro" id="quadro"></div>
+  </div>
+</section>
+
+<!-- ================= TELA 2: INICIAR VALIDAÇÃO ================= -->
+<section class="tela" id="tela-validacao">
+  <div class="topbar">
+    <div class="brand">CS Hub <span>· Renovações · FEV/27</span></div>
+    <div class="dir"><span class="selo" style="background:rgba(255,255,255,.12);color:#fff">Gestão</span></div>
+  </div>
+  <div class="wrap">
+    <div class="passos-topo">
+      <div class="feito"><span class="n">✓</span>Base montada · 118 clientes</div>
+      <div class="agora"><span class="n">2</span>Regras e exceções</div>
+      <div><span class="n">3</span>Contatos</div>
+      <div><span class="n">4</span>Iniciar fluxo automático</div>
+    </div>
+    <div class="nota"><b>Nota:</b> o botão "Iniciar validação" monta a base do mês, cria os cards, puxa contatos e produtos do LondriConnect e calcula o reajuste. Esta tela mostra o que fugiu da regra. Quem cai numa regra comum já sai pronto.</div>
+
+    <div class="grade2">
+      <div>
+        <div class="bloco"><h3>Regras gerais <span class="dica">valem para todo o mês</span><span class="dir"><button class="btn sec peq" type="button">Restaurar padrão</button></span></h3>
+          <div class="campos" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+            <div class="campo"><label>Diferença mínima para ir à tabela</label><input value="R$ 20,00"></div>
+            <div class="campo"><label>Percentual abaixo da diferença</label><input value="15%"></div>
+            <div class="campo"><label>Reduz para (acima de R$ 70)</label><input value="10% e depois 5%"></div>
+            <div class="campo"><label>Teto do reajuste</label><input value="35% da mensalidade e do plano"></div>
+            <div class="campo"><label>Corte de inadimplência</label><input value="mais de 3 parcelas"></div>
+            <div class="campo"><label>Retenção Unique (tolerância)</label><input value="1,5% e 6,15%"></div>
+          </div>
+        </div>
+        <div class="bloco"><h3>Valor mínimo por plano <span class="dica">usado na negociação do cliente</span></h3>
+          <div class="nota" style="margin-bottom:12px"><b>A definir:</b> a regra final do mínimo é sua. Aqui o padrão é o mínimo da Tabela de Preços, e quem já paga a tabela pode renovar pelo mesmo valor.</div>
+          <table>
+            <thead><tr><th>Plano</th><th class="num">Tabela</th><th class="num">Mínimo</th></tr></thead>
+            <tbody>
+              <tr><td>Gestor Nuvem · Básico</td><td class="num">R$ 299,00</td><td class="num"><input value="254,15"></td></tr>
+              <tr><td>Gestor Nuvem · Intermediário</td><td class="num">R$ 419,00</td><td class="num"><input value="356,15"></td></tr>
+              <tr><td>Gestor Nuvem · Avançado</td><td class="num">R$ 719,00</td><td class="num"><input value="611,15"></td></tr>
+              <tr><td>Gestor Nuvem · NF-e <span class="selo amarelo">confirmar</span></td><td class="num">R$ 169,00</td><td class="num"><input value="148,00"></td></tr>
+              <tr><td>Unique · Plus</td><td class="num">R$ 447,00</td><td class="num"><input value="379,95"></td></tr>
+              <tr><td>Simplaz · Prata</td><td class="num">R$ 95,90</td><td class="num"><input value="86,31"></td></tr>
+            </tbody>
+          </table>
+          <div class="leve" style="margin-top:8px;font-size:11px">Mostra só os planos que aparecem na base do mês.</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="bloco"><h3>O que precisa da sua validação <span class="dica">clique para abrir</span><span class="dir selo amarelo" id="cont-pend">4 de 7 pendentes</span></h3>
+
+          <div class="excecao grave aberta">
+            <div class="exc-cab"><span class="qtd">23</span><div><b>NF-e Nuvem pago em promoção</b><span>Pagam de R$ 19,90 a R$ 63,70. Com o teto de 35%, ainda ficam muito abaixo da tabela (R$ 169).</span></div><span class="selo vermelho">pendente</span></div>
+            <div class="exc-corpo">
+              <table>
+                <thead><tr><th>Faixa paga hoje</th><th class="num">Clientes</th><th class="num">Com teto 35%</th><th class="num">Mínimo do grupo</th></tr></thead>
+                <tbody>
+                  <tr><td>R$ 19,90</td><td class="num">9</td><td class="num">R$ 26,87</td><td class="num"><input placeholder="R$"></td></tr>
+                  <tr><td>R$ 39,90 a R$ 49,90</td><td class="num">8</td><td class="num">R$ 53,87 a R$ 67,37</td><td class="num"><input placeholder="R$"></td></tr>
+                  <tr><td>R$ 59,90 a R$ 63,70</td><td class="num">6</td><td class="num">R$ 80,87 a R$ 86,00</td><td class="num"><input placeholder="R$"></td></tr>
+                </tbody>
+              </table>
+              <div class="exc-acoes">
+                <div class="campo"><label>Reajuste do grupo</label><select><option>Teto de 35%</option><option>Valor fixo</option><option>Ir para a tabela</option><option>Caso a caso</option></select></div>
+                <button class="btn prim peq" type="button" onclick="resolver(this)">Aplicar ao grupo</button>
+                <button class="btn sec peq" type="button">Ver os 23 clientes</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="excecao">
+            <div class="exc-cab"><span class="qtd">7</span><div><b>Reajuste no teto e abaixo do mínimo</b><span>O teto de 35% não alcança o mínimo do plano.</span></div><span class="selo amarelo">pendente</span></div>
+            <div class="exc-corpo"><div class="exc-acoes"><button class="btn prim peq" type="button" onclick="resolver(this)">Manter teto e usar a mensalidade atual como mínimo</button><button class="btn sec peq" type="button">Revisar caso a caso</button></div></div>
+          </div>
+
+          <div class="excecao">
+            <div class="exc-cab"><span class="qtd">5</span><div><b>Produto fora da Tabela de Preços</b><span>Classificador Tributário, Simplaz Diamante… Fica só com o percentual.</span></div><span class="selo amarelo">pendente</span></div>
+            <div class="exc-corpo"><div class="exc-acoes"><div class="campo"><label>Percentual para esses itens</label><input value="15%"></div><button class="btn prim peq" type="button" onclick="resolver(this)">Aplicar</button></div></div>
+          </div>
+
+          <div class="excecao grave">
+            <div class="exc-cab"><span class="qtd">3</span><div><b>Contrato com data final fora do padrão</b><span>À vista com fim gravado em 2028, ou mais de um contrato ativo. Em DEZ/26 foi o que deixou 12 clientes fora da base.</span></div><span class="selo vermelho">pendente</span></div>
+            <div class="exc-corpo"><div class="exc-acoes"><button class="btn prim peq" type="button" onclick="resolver(this)">Incluir na base</button><button class="btn sec peq" type="button">Deixar de fora</button></div></div>
+          </div>
+
+          <div class="excecao ok">
+            <div class="exc-cab"><span class="qtd">6</span><div><b>Mais de 3 parcelas vencidas</b><span>Ficam fora do fluxo automático. Dá para reincluir com reajuste negociado.</span></div><span class="selo verde">ok · fora do fluxo</span></div>
+          </div>
+          <div class="excecao ok">
+            <div class="exc-cab"><span class="qtd">2</span><div><b>Valor sem opção no Forms</b><span>Parcelado 6x e prazo de 9 meses. Vão para o Financeiro com envio manual.</span></div><span class="selo verde">ok · envio manual</span></div>
+          </div>
+          <div class="excecao ok">
+            <div class="exc-cab"><span class="qtd">4</span><div><b>Mesmo contato em mais de um CNPJ</b><span>O WhatsApp sai uma vez só, com os links das empresas do grupo.</span></div><span class="selo verde">ok</span></div>
+          </div>
+        </div>
+
+        <div class="bloco"><h3>Contatos <span class="dica">passo 3</span></h3>
+          <div class="kvs" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+            <div class="kv"><small>Com celular (WhatsApp)</small><b>71 de 118</b></div>
+            <div class="kv"><small>Celular "a confirmar" (ganhou o 9)</small><b>12</b></div>
+            <div class="kv"><small>Sem celular</small><b style="color:var(--red)">35</b></div>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+            <button class="btn prim peq" type="button">Buscar WhatsApp na Huggy (47 clientes)</button>
+            <button class="btn sec peq" type="button">Ver quem continua sem celular</button>
+          </div>
+          <div class="leve" style="margin-top:8px;font-size:11px">Quem continuar sem celular entra direto na lista do e-mail.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="rodape-val">
+      <div class="progresso"><i id="barra" style="width:43%"></i></div>
+      <span class="leve" id="txt-prog">3 de 7 grupos resolvidos</span>
+      <span style="margin-left:auto" class="leve">Ao iniciar: liberar lotes de WhatsApp · lista de e-mail em 3 dias</span>
+      <button class="btn verde" type="button" id="btn-iniciar" disabled>Iniciar fluxo automático</button>
+    </div>
+  </div>
+</section>
+
+<!-- ================= TELA 3: CARD DO CLIENTE ================= -->
+<section class="tela" id="tela-card">
+  <div class="topbar"><div class="brand">CS Hub <span>· Renovações · JAN/27</span></div></div>
+  <div class="overlay">
+    <div class="modal" role="dialog" aria-labelledby="titulo-card">
+      <div class="cab">
+        <div class="cab-linha">
+          <div class="avatar">ME</div>
+          <div>
+            <h2 id="titulo-card">Mercado Exemplo Ltda</h2>
+            <div class="sub">CNPJ 12.345.678/0001-90 · ID Núcleo 48213 · contrato até 31/12/2026 · Anual, Mensal</div>
+            <div class="selos"><span class="selo etapa">Pronto para disparo</span><span class="selo azul">Gestor + Simplaz + Waipe</span><span class="selo">Gerente: Gian Luca</span><span class="selo verde">Sem parcelas em atraso</span></div>
+          </div>
+          <div class="cab-dados">
+            <div class="kv"><small>Mensalidade atual</small><b id="h-atual">R$ 0,00</b></div>
+            <div class="kv reaj"><small>Reajuste</small><b id="h-reaj">+R$ 0,00</b></div>
+            <div class="kv"><small>Nova mensalidade</small><b id="h-nova">R$ 0,00</b></div>
+            <button class="fechar" type="button" aria-label="Fechar">✕</button>
+          </div>
+        </div>
+        <ol class="etapas">
+          <li class="feito">Base</li><li class="feito">Em validação</li><li class="atual">Pronto para disparo</li><li>WhatsApp enviado</li><li>Aceitou (Apto)</li><li>Enviado ao Financeiro</li><li>Efetivado</li>
+        </ol>
+        <nav class="abas" role="tablist">
+          <button class="aba" role="tab" data-aba="reajuste" aria-selected="true">Reajuste</button>
+          <button class="aba" role="tab" data-aba="contatos" aria-selected="false">Contatos</button>
+          <button class="aba" role="tab" data-aba="comunicacao" aria-selected="false">Comunicação</button>
+          <button class="aba" role="tab" data-aba="financeiro" aria-selected="false">Financeiro (Forms)</button>
+        </nav>
+      </div>
+
+      <div class="corpo">
+        <!-- Reajuste -->
+        <section class="painel ativo" id="p-reajuste">
+          <div class="nota"><b>Nota:</b> os produtos vêm da descrição do último boleto no LondriConnect. Os usuários sempre aparecem, para mostrar o que compõe a mensalidade, mas vêm desmarcados. Teste: troque a regra, desmarque um produto ou escolha "Personalizado".</div>
+          <div class="grade">
+            <div>
+              <div class="bloco"><h3>Produtos e reajuste <span class="dica">boleto de 15/12/2026</span></h3>
+                <div class="regras" id="regras"></div>
+                <div class="prod-lista" id="prods"></div>
+                <div class="resumo-reaj">
+                  <div><small>Mensalidade atual</small><b id="r-atual"></b></div>
+                  <div class="verde"><small>Reajuste</small><b id="r-reaj"></b></div>
+                  <div><small>Nova mensalidade total</small><b id="r-nova"></b></div>
+                </div>
+              </div>
+            </div>
+            <div>
+              <div class="bloco"><h3>Negociação do cliente</h3>
+                <div class="kvs">
+                  <div class="kv"><small>Mínimo aceito (página do cliente)</small><div id="r-min"></div></div>
+                  <div class="kv"><small>De onde vem</small><div class="leve">mínimo de tabela de cada produto reajustado + itens sem reajuste</div></div>
+                </div>
+                <div class="campo" style="margin-top:12px"><label>Mínimo manual para este cliente (opcional)</label><input placeholder="R$ — deixa em branco para usar a regra"></div>
+              </div>
+              <div class="bloco"><h3>Observação para o Financeiro <span class="dica">gerada sozinha</span></h3>
+                <div class="obs-fin" id="obs"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Contatos -->
+        <section class="painel" id="p-contatos">
+          <div class="nota"><b>Nota:</b> o card já nasce com os contatos do LondriConnect, na mesma estrutura de Cancelamentos e Acompanhamento. O WhatsApp só sai para um contato marcado como "recebe a renovação".</div>
+          <div class="contato">
+            <div class="contato-cab"><b>Contato 1</b><span class="selo verde">celular · LondriConnect</span><span class="selo azul">recebe a renovação</span></div>
+            <div class="campos"><div class="campo"><label>Nome</label><input value="Carlos (financeiro)"></div><div class="campo"><label>WhatsApp</label><input value="(43) 99812-3456"></div><div class="campo"><label>E-mail</label><input value="financeiro@mercadoexemplo.com.br"></div></div>
+          </div>
+          <div class="contato">
+            <div class="contato-cab"><b>Contato 2</b><span class="selo amarelo">a confirmar · ganhou o 9</span><button class="btn sec peq" type="button" style="margin-left:auto">Buscar na Huggy</button></div>
+            <div class="campos"><div class="campo"><label>Nome</label><input value="Loja"></div><div class="campo"><label>WhatsApp</label><input value="(43) 93324-1100"></div><div class="campo"><label>E-mail</label><input value=""></div></div>
+          </div>
+          <button class="btn sec peq" type="button">+ Adicionar contato</button>
+        </section>
+
+        <!-- Comunicação -->
+        <section class="painel" id="p-comunicacao">
+          <div class="grade">
+            <div class="bloco"><h3>Histórico da renovação</h3>
+              <ul class="timeline">
+                <li class="ev sistema"><span class="dot"></span><div><strong>Base montada e reajuste calculado</strong><p>Regra automática · +R$ 154,74/mês</p><time>05/01/2027 08:12</time></div></li>
+                <li class="ev"><span class="dot"></span><div><strong>WhatsApp enviado pelo uTalk</strong><p>Lote 3 · para Carlos (financeiro)</p><time>06/01/2027 09:04</time></div></li>
+                <li class="ev cliente"><span class="dot"></span><div><strong>Cliente abriu o link</strong><p>Página de renovação</p><time>06/01/2027 10:31</time></div></li>
+                <li class="ev cliente"><span class="dot"></span><div><strong>Não aceitou · motivo: preço · propôs R$ 880,00</strong><p>Acima do mínimo aceito → proposta aceita automaticamente, foi para Apto</p><time>06/01/2027 10:33</time></div></li>
+              </ul>
+            </div>
+            <div class="bloco"><h3>Mensagem de WhatsApp <span class="dica">modelo do mês</span></h3>
+              <div class="zap">Olá, Carlos! Tudo bem? 😊
+O contrato do <b>Mercado Exemplo</b> com a Londrisoft renova em janeiro. Preparamos os detalhes da renovação para você conferir:
+<a>londrisoft.com.br/renovacao/•••</a>
+Qualquer dúvida, é só responder por aqui.</div>
+              <div class="leve" style="margin-top:10px;font-size:11px">Sai em lotes pela rotina. Dá para enviar agora só para este cliente.</div>
+              <button class="btn sec peq" type="button" style="margin-top:8px">Enviar agora por WhatsApp</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Financeiro -->
+        <section class="painel" id="p-financeiro">
+          <div class="nota"><b>Nota:</b> é o que a rotina do Waipe Flow envia ao Forms "Comercial - Financeiro - CS" quando o card está Apto. Campo faltando aparece aqui antes do envio, e não só depois do erro.</div>
+          <div class="bloco"><h3>Prévia do Forms <span class="dir"><span class="selo amarelo">Aguardando aceite</span></span></h3>
+            <table class="forms" id="forms"></table>
+          </div>
+        </section>
+      </div>
+
+      <div class="rodape"><span class="msg">Alterações no reajuste recalculam a observação e a prévia do Forms.</span><button class="btn sec" type="button">Mover para negociação interna</button><button class="btn prim" type="button">Salvar</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= TELA: PROPOSTA DO CLIENTE ================= -->
+<section class="tela" id="tela-proposta">
+  <div class="topbar"><div class="brand">CS Hub <span>· Renovações · JAN/27</span></div></div>
+  <div class="overlay">
+    <div class="modal" role="dialog" aria-labelledby="titulo-prop">
+      <div class="cab">
+        <div class="cab-linha">
+          <div class="avatar">RS</div>
+          <div>
+            <h2 id="titulo-prop">Restaurante Sabor</h2>
+            <div class="sub">CNPJ 98.765.432/0001-10 · ID Núcleo 51077 · contrato até 31/12/2026 · Anual, Mensal</div>
+            <div class="selos"><span class="selo etapa">Proposta do cliente</span><span class="selo amarelo">Propôs R$ 530,00 · abaixo do mínimo</span><span class="selo">Gerente: Patricia Carvalho</span></div>
+          </div>
+          <div class="cab-dados">
+            <div class="kv"><small>Mensalidade atual</small><b>R$ 512,40</b></div>
+            <div class="kv reaj"><small>Reajuste</small><b id="p-reaj">+R$ 84,85</b></div>
+            <div class="kv"><small>Nova mensalidade</small><b id="p-nova">R$ 597,25</b></div>
+            <button class="fechar" type="button" aria-label="Fechar" onclick="irTela('painel')">✕</button>
+          </div>
+        </div>
+        <ol class="etapas">
+          <li class="feito">Base</li><li class="feito">WhatsApp enviado</li><li class="atual">Proposta do cliente</li><li>Aceitou (Apto)</li><li>Enviado ao Financeiro</li><li>Efetivado</li>
+        </ol>
+        <nav class="abas" role="tablist">
+          <button class="aba" type="button" aria-selected="true">Proposta</button>
+          <button class="aba" type="button" aria-selected="false">Reajuste</button>
+          <button class="aba" type="button" aria-selected="false">Contatos</button>
+          <button class="aba" type="button" aria-selected="false">Comunicação</button>
+          <button class="aba" type="button" aria-selected="false">Financeiro (Forms)</button>
+        </nav>
+      </div>
+      <div class="corpo">
+        <div class="nota"><b>Nota:</b> quando o cliente envia um valor abaixo do mínimo, o card vai para a coluna amarela "Proposta do cliente", o sino avisa e o card abre nesta aba. Valor igual ou acima do mínimo não para aqui: vai direto para Apto e o cliente recebe a confirmação sozinho.</div>
+        <div class="grade">
+          <div>
+            <div class="bloco"><h3>O que o cliente respondeu <span class="dica">06/01/2027 10:33 · pelo link do WhatsApp</span></h3>
+              <div class="proposta-box">
+                <div><small>Paga hoje</small><b>R$ 512,40</b></div>
+                <div><small>Nossa proposta</small><b>R$ 597,25</b></div>
+                <div><small>Mínimo aceito</small><b>R$ 560,00</b></div>
+                <div class="dele"><small>Valor que ele propôs</small><b>R$ 530,00</b></div>
+              </div>
+              <div class="kvs"><div class="kv"><small>Motivo</small><div>O valor ficou alto</div></div><div class="kv"><small>Comentário</small><div class="leve">"Estamos num mês difícil, o movimento caiu bastante."</div></div></div>
+            </div>
+            <div class="bloco"><h3>Sua resposta</h3>
+              <div class="ops">
+                <button type="button" class="op" data-op="aceitar" onclick="opResp('aceitar')"><span class="radio"></span><span><b>Aceitar o valor proposto (R$ 530,00)</b><span class="t">O card vai para Apto com esse valor, e o cliente recebe a confirmação.</span></span></button>
+                <button type="button" class="op on" data-op="contra" onclick="opResp('contra')"><span class="radio"></span><span><b>Fazer uma contraproposta</b><span class="t">O cliente recebe um link para aceitar o novo valor ou dizer que não quer renovar (aí vai para Não aceitou e o gerente entra em contato).</span>
+                  <span class="campo" style="display:block;margin-top:8px;max-width:200px"><input id="contra-val" type="number" step="0.01" value="545.00" oninput="opResp('contra')" onclick="event.stopPropagation()"></span></span></button>
+                <button type="button" class="op" data-op="gerente" onclick="opResp('gerente')"><span class="radio"></span><span><b>Passar para o gerente de contas</b><span class="t">O card vai para Negociação interna, e a Patricia Carvalho é avisada.</span></span></button>
+              </div>
+            </div>
+          </div>
+          <div>
+            <div class="bloco"><h3>Mensagem de resposta <span class="dica">WhatsApp pelo uTalk</span></h3>
+              <div class="zap" id="zap-resp"></div>
+              <div class="campo" style="margin-top:12px"><label>Ajustar o texto (opcional)</label><textarea placeholder="Deixe em branco para usar o modelo acima"></textarea></div>
+              <div class="leve" style="margin-top:8px;font-size:11px">É uma resposta à proposta dele, não a mensagem de renovação. Sai na hora, fora dos lotes.</div>
+            </div>
+            <div class="bloco"><h3>Histórico</h3>
+              <ul class="timeline">
+                <li class="ev"><span class="dot"></span><div><strong>WhatsApp de renovação enviado</strong><p>Lote 2 · para Fernanda (sócia)</p><time>05/01/2027 11:02</time></div></li>
+                <li class="ev cliente"><span class="dot"></span><div><strong>Não aceitou · preço · propôs R$ 530,00</strong><p>Abaixo do mínimo (R$ 560,00) → Proposta do cliente</p><time>06/01/2027 10:33</time></div></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="rodape"><span class="msg" id="resp-msg"></span><button class="btn sec" type="button" onclick="irTela('painel')">Responder depois</button><button class="btn prim" type="button" id="btn-resp" onclick="alert('No painel real: envia a resposta pelo uTalk e move o card. (esboço)')">Enviar resposta</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= TELA 4: PÁGINA DO CLIENTE ================= -->
+<section class="tela" id="tela-cliente">
+  <div class="cliente-fundo">
+    <div class="cliente-wrap">
+      <div class="cliente-logo"><i></i>Londrisoft</div>
+      <div class="cartao" id="cli"></div>
+    </div>
+  </div>
+  <div class="lado-esboco"><b>Nota do esboço</b>Valores do exemplo: mensalidade atual <b style="display:inline">R$ 771,82</b>, nova <b style="display:inline">R$ 926,56</b>, mínimo aceito <b style="display:inline">R$ 854,12</b>.<br><br>Teste o valor justo: abaixo de 771,82 aparece o aviso vermelho e o envio é bloqueado; entre 771,82 e 854,11 vai para negociação interna; de 854,12 para cima é aceito na hora.<br><br>Os outros motivos levam à tela de "não aceitou".<br><br><button class="btn sec peq" type="button" onclick="cliTela('inicio')">Recomeçar</button> <button class="btn sec peq" type="button" onclick="cliTela('resposta')">Ver a resposta a uma proposta</button></div>
+</section>
+
+<script>
+const reais=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const r2=v=>Math.round(v*100)/100;
+
+// ---------- Tela: troca ----------
+document.querySelectorAll('[data-tela]').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('[data-tela]').forEach(x=>x.classList.toggle('on',x===b));
+  document.querySelectorAll('.tela').forEach(t=>t.classList.toggle('ativa',t.id==='tela-'+b.dataset.tela));
+  window.scrollTo(0,0);
+});
+document.getElementById('ver-notas').onchange=e=>document.body.classList.toggle('sem-notas',!e.target.checked);
+function irTela(t){document.querySelector(`[data-tela="${t}"]`).click();}
+
+// ---------- Quadro ----------
+const COLS=[
+  // [nome, cards, soma do reajuste, quantidade, tipo]
+  ['Pronto para disparo',[['Mercado Exemplo Ltda','Gestor Nuvem Intermediário + Simplaz',154.74,['Waipe']],['Auto Peças Norte','Gestor Local Básico',39.00,[]],['Clínica Vida','Unique Plus',67.05,['teto 35%']]],'2.418,30',30],
+  ['WhatsApp enviado',[['Padaria São José','Gestor Nuvem NF-e',22.30,['NF-e promo']],['Ótica Visão','Gestor Nuvem Básico',44.85,[]],['Distribuidora Paraná','Gestor + Unique',212.40,['personalizado']]],'4.680,37',93],
+  ['E-mail enviado',[['Ferragens Silva','Gestor Local Intermediário',54.00,['sem celular']]],'1.090,12',48],
+  ['Proposta do cliente',[['Restaurante Sabor','Gestor Nuvem Básico',84.85,['propôs R$ 530,00'],'nova'],['Pet Shop Amigo','Gestor Nuvem NF-e',25.40,['propôs R$ 70,00'],'nova']],'198,30',4,'proposta'],
+  ['Aceitou (Apto)',[['Construtora Alfa','Gestor Nuvem Avançado',107.85,[]],['Mercado Bom Preço','Gestor Nuvem Intermediário',62.85,['valor proposto']],['Gráfica Rápida','Gestor Nuvem Básico',44.85,['pagou o boleto']]],'1.822,64',22],
+  ['Negociação interna',[['Loja Moda Fina','Unique Plus',67.05,['com o gerente']]],'412,40',4],
+  ['Não aceitou',[['Comercial Ponto Certo','Gestor Nuvem Intermediário',612.30,['trocar de sistema'],'perda'],['Bar do Zé','Gestor Local NF-e',140.00,['encerrando a empresa'],'perda']],'6.540,30',12,'perda'],
+  ['Enviado ao Financeiro',[['Transportes Rota','Gestor Nuvem Intermediário',70.00,[]],['Farmácia Central','Gestor Local Avançado',95.40,[]]],'5.102,10',104],
+  ['Efetivado',[['Supermercado União','Gestor Nuvem Avançado',107.85,['boleto pago']]],'1.904,70',38],
+];
+const corTag=t=>/sem celular|abaixo|trocar|encerrando/.test(t)?'vermelho':/teto|promo|proposto|propôs/.test(t)?'amarelo':/personalizado|gerente/.test(t)?'roxo':/pago|pagou/.test(t)?'verde':'azul';
+document.getElementById('quadro').innerHTML=COLS.map(([nome,cards,soma,qtd,tipo])=>`<div class="coluna ${tipo==='proposta'?'destaque-col':tipo==='perda'?'perda-col':''}"><h4><span>${nome}<span class="soma" ${tipo==='perda'?'style="color:var(--red)"':''}>${tipo==='perda'?'R$ '+soma+'/mês em risco':'+R$ '+soma+'/mês'}</span></span><span class="cont">${qtd}</span></h4>${cards.map(([n,p,v,t,k])=>`<div class="card" onclick="irTela('${tipo==='proposta'?'proposta':'card'}')">${k==='nova'?'<span class="novidade"></span>':''}<h5>${n}</h5><div class="m">${p}</div>${k==='perda'?`<div class="v" style="color:var(--red)">${reais(v)} <small>/mês de mensalidade · → Cancelamentos</small></div>`:`<div class="v">+${reais(v)} <small>/mês de reajuste</small></div>`}<div class="tags">${t.map(x=>`<span class="selo ${corTag(x)}">${x}</span>`).join('')}</div></div>`).join('')}</div>`).join('');
+function atualizarLC(btn){btn.disabled=true;btn.textContent='Consultando o LondriConnect…';setTimeout(()=>{btn.disabled=false;btn.textContent='Atualizar pelo LondriConnect';btn.closest('.bloco').querySelector('.dica').textContent='conferido agora';},1200);}
+
+// ---------- Validação ----------
+document.querySelectorAll('.exc-cab').forEach(c=>c.onclick=e=>{if(e.target.closest('button,input,select'))return;c.parentElement.classList.toggle('aberta');});
+function resolver(btn){
+  const ex=btn.closest('.excecao');ex.classList.remove('grave','aberta');ex.classList.add('ok');
+  const s=ex.querySelector('.exc-cab .selo');s.className='selo verde';s.textContent='ok · resolvido';
+  const tot=document.querySelectorAll('.excecao').length, ok=document.querySelectorAll('.excecao.ok').length;
+  document.getElementById('barra').style.width=Math.round(ok/tot*100)+'%';
+  document.getElementById('txt-prog').textContent=`${ok} de ${tot} grupos resolvidos`;
+  const pend=tot-ok;const cp=document.getElementById('cont-pend');
+  cp.textContent=pend?`${pend} de ${tot} pendentes`:'tudo validado';cp.className='dir selo '+(pend?'amarelo':'verde');
+  document.getElementById('btn-iniciar').disabled=pend>0;
+}
+document.getElementById('btn-iniciar').onclick=()=>alert('No painel real: libera os lotes de WhatsApp do mês e agenda a lista de e-mail. (esboço)');
+
+// ---------- Card: reajuste por produto ----------
+const PRODS=[
+  {nome:'Gestor Nuvem · Plano Intermediário',det:'Tabela R$ 419,00 · mínimo R$ 356,15',valor:349.00,tabela:419.00,min:356.15,usuario:false},
+  {nome:'Simplaz Prata',det:'Tabela R$ 95,90 · mínimo R$ 86,31',valor:47.95,tabela:95.90,min:86.31,usuario:false},
+  {nome:'Waipe · Time',det:'Tabela R$ 249,00 · sem mínimo',valor:245.27,tabela:249.00,min:null,usuario:false},
+  {nome:'Usuário adicional (Gestor)',det:'2 usuários × R$ 29,85',valor:59.70,tabela:null,min:null,usuario:true},
+  {nome:'Bime App · Usuário',det:'1 usuário × R$ 69,90',valor:69.90,tabela:null,min:null,usuario:true},
+];
+PRODS.forEach(p=>{p.on=!p.usuario;p.manual=null;});
+const REGRAS=[['auto','Automático','critério'],['tabela','Valor de tabela',''],['15','15%',''],['10','10%',''],['5','5%',''],['pers','Personalizado','por produto']];
+let regra='auto';
+const TETO=.35;
+
+function regraAuto(p){
+  if(p.tabela!=null && p.tabela-p.valor>=20) return {novo:p.tabela,rot:'tabela'};
+  let pct=.15; if(p.valor*pct>70)pct=.10; if(p.valor*pct>70)pct=.05;
+  return {novo:r2(p.valor*(1+pct)),rot:Math.round(pct*100)+'%'};
+}
+function calcula(p){
+  if(!p.on) return {novo:p.valor,rot:''};
+  if(regra==='auto') return regraAuto(p);
+  if(regra==='tabela') return p.tabela!=null?{novo:Math.max(p.tabela,p.valor),rot:'tabela'}:{novo:p.valor,rot:'',aviso:'Sem valor de tabela: fica sem reajuste nesta regra.'};
+  if(regra==='pers') return {novo:p.manual??regraAuto(p).novo,rot:'manual'};
+  const pct=Number(regra)/100; return {novo:r2(p.valor*(1+pct)),rot:regra+'%'};
+}
+function render(){
+  document.getElementById('regras').innerHTML=REGRAS.map(([k,n,s])=>`<button type="button" class="regra ${k===regra?'on':''}" onclick="setRegra('${k}')">${n}${s?` <small>${s}</small>`:''}</button>`).join('');
+  const atual=r2(PRODS.reduce((s,p)=>s+p.valor,0));
+  let calc=PRODS.map(calcula);
+  // teto de 35% sobre a mensalidade atual (regra automática)
+  let reaj=r2(calc.reduce((s,c,i)=>s+(c.novo-PRODS[i].valor),0));
+  let noTeto=false;
+  if(regra==='auto'&&reaj>atual*TETO){noTeto=true;const f=atual*TETO/reaj;calc=calc.map((c,i)=>({...c,novo:r2(PRODS[i].valor+(c.novo-PRODS[i].valor)*f),rot:'teto 35%'}));reaj=r2(atual*TETO);}
+  const nova=r2(atual+reaj);
+  document.getElementById('prods').innerHTML=PRODS.map((p,i)=>{
+    const c=calc[i];const dif=r2(c.novo-p.valor);const pct=p.valor?Math.round(dif/p.valor*1000)/10:0;
+    const acima=p.on&&pct>35;
+    const conta=!p.on?`<span class="para">${reais(p.valor)}</span><span class="leve" style="font-size:10.5px">sem reajuste</span>`
+      :regra==='pers'?`<span class="de">${reais(p.valor)} →</span><input type="number" step="0.01" value="${c.novo.toFixed(2)}" onchange="setManual(${i},this.value)"><span class="pct ${acima?'teto':''}">+${pct.toLocaleString('pt-BR')}%</span>`
+      :`<span class="de">${reais(p.valor)} →</span><span class="para">${reais(c.novo)}</span><span class="pct ${c.rot==='teto 35%'||acima?'teto':''}">+${pct.toLocaleString('pt-BR')}% · ${c.rot}</span>`;
+    const aviso=c.aviso?`<div class="aviso-linha">${c.aviso}</div>`:acima&&regra!=='auto'?`<div class="aviso-linha">Acima do teto de 35% do plano.</div>`:'';
+    return `<label class="prod ${p.on?'on':''}"><input type="checkbox" ${p.on?'checked':''} onchange="toggle(${i})"><span class="nome"><b>${p.nome}</b><small>${p.det}${p.usuario?' · usuário (desmarcado por padrão)':''}</small></span><span class="conta">${conta}</span>${aviso}</label>`;
+  }).join('');
+  const min=r2(PRODS.reduce((s,p,i)=>s+(p.on&&p.min!=null?Math.max(p.min,p.valor):p.on?calc[i].novo:p.valor),0));
+  const minFinal=Math.max(min,atual);
+  for(const [id,v] of [['h-atual',reais(atual)],['h-reaj','+'+reais(reaj)],['h-nova',reais(nova)],['r-atual',reais(atual)],['r-reaj','+'+reais(reaj)+'/mês'],['r-nova',reais(nova)],['r-min',reais(minFinal)+(minFinal===atual?' <span class="leve">(= mensalidade atual)</span>':'')]])document.getElementById(id).innerHTML=v;
+  const partes=PRODS.map((p,i)=>{const c=calc[i];if(!p.on||c.novo===p.valor)return null;return `${p.nome.replace(' · ',' ')}: ${c.rot==='tabela'?'ajuste ao valor de tabela':c.rot==='manual'?'reajuste definido manualmente':'reajuste de '+c.rot} (${reais(p.valor)} → ${reais(c.novo)}; +${reais(r2(c.novo-p.valor))})`;}).filter(Boolean);
+  document.getElementById('obs').textContent=`${partes.join('. ')}. Reajuste total: +${reais(reaj)}/mês.${noTeto?' Limitado ao teto de 35%.':''} Mensalidade atual ${reais(atual)} → nova mensalidade ${reais(nova)}. | Retorno: aguardando aceite.`;
+  const F=[['A','MD Cliente','48213'],['B','Nome do Consultor','CS/Marketing'],['C','Valor do reajuste',reais(reaj)],['D','CPF/CNPJ','12345678000190'],['E','Razão Social','Mercado Exemplo Ltda'],['F','Nome contato e Telefone/Whats','Carlos · 5543998123456'],['G','E-mail','financeiro@mercadoexemplo.com.br'],['H','Produto Contratado','Gestor'],['J','Planos Gestor','Intermediário Nuvem'],['K','Qtd de usuários (Gestor MOB)','1'],['L','Qtd usuários (Sistema)','2'],['M','Data 1º vencimento','15/01/2027'],['N','MRR (valor da mensalidade)',reais(nova)],['O','ARR (valor anual do contrato)',reais(r2(nova*12))],['P','Data que o contrato foi assinado','<span class="selo amarelo">preenche no aceite</span>'],['S','Prazo / periodicidade','Anual'],['T','Forma de pagamento','Mensal'],['U','Observação','(observação para o Financeiro acima)']];
+  document.getElementById('forms').innerHTML=F.map(([c,p,v])=>`<tr><td>${c}</td><td>${p}</td><td>${v}</td></tr>`).join('');
+}
+function setRegra(k){regra=k;render();}
+function toggle(i){PRODS[i].on=!PRODS[i].on;render();}
+function setManual(i,v){PRODS[i].manual=v===''?null:r2(Number(v));render();}
+document.querySelectorAll('#tela-card .aba').forEach(a=>a.onclick=()=>{
+  document.querySelectorAll('#tela-card .aba').forEach(x=>x.setAttribute('aria-selected',x===a));
+  document.querySelectorAll('.painel').forEach(p=>p.classList.toggle('ativo',p.id==='p-'+a.dataset.aba));
+});
+render();
+
+// ---------- Página do cliente ----------
+const ATUAL=771.82, NOVA=926.56, MINIMO=854.12;
+const TELAS_CLI={
+  inicio:()=>`<h1>Renovação do seu contrato</h1>
+    <p>Olá, <b>Mercado Exemplo</b>! Seu contrato com a Londrisoft renova em janeiro de 2027. Confira como fica a sua mensalidade:</p>
+    <div class="valores"><div><span>Mensalidade atual</span><b>${reais(ATUAL)}</b></div><div class="nova"><span>Nova mensalidade</span><b>${reais(NOVA)}</b></div></div>
+    <div class="itens-cli">Inclui: Gestor Nuvem Intermediário, Simplaz Prata, Waipe Time, 2 usuários adicionais e 1 usuário Bime App. Primeiro vencimento em 15/01/2027.</div>
+    <div class="btns-cli"><button class="btn verde" onclick="cliTela('aceito')">Aceitar a renovação</button><button class="btn sec" onclick="cliTela('motivo')">Não aceito</button></div>`,
+  motivo:()=>`<h1>Que pena! Pode nos contar o motivo?</h1>
+    <p>Gostaria de compartilhar o que pesou na sua decisão? Isso nos ajuda a encontrar a melhor solução para você.</p>
+    <div class="motivos">${['O valor ficou alto','Não uso tudo o que contratei','Vou trocar de sistema','Estou encerrando a empresa','Outro motivo'].map((m,i)=>`<label><input type="radio" name="mot" value="${i}" ${i===0?'checked':''}> ${m}</label>`).join('')}</div>
+    <div class="btns-cli"><button class="btn prim" onclick="document.querySelector('[name=mot]:checked').value==='0'?cliTela('valor'):cliTela('naoAceitou')">Continuar</button><button class="btn" onclick="cliTela('inicio')">Voltar</button></div>`,
+  valor:()=>`<h1>Qual valor faria mais sentido para você?</h1>
+    <p>Queremos continuar juntos. Conte para a gente qual valor mensal faria mais sentido para você continuar com a Londrisoft.</p>
+    <div class="valor-justo" id="vj"><span>R$</span><input id="vj-in" inputmode="decimal" placeholder="0,00" oninput="validaValor()"></div>
+    <div class="erro-msg" id="vj-erro"></div>
+    <div class="ref">Mensalidade atual: ${reais(ATUAL)} · proposta de renovação: ${reais(NOVA)}</div>
+    <div class="btns-cli"><button class="btn prim" id="vj-btn" disabled onclick="enviaValor()">Enviar minha proposta</button><button class="btn" onclick="cliTela('motivo')">Voltar</button></div>`,
+  aceito:()=>`<div class="sucesso"><div class="ic">✓</div><h1>Renovação confirmada!</h1><p>Obrigado por continuar com a gente. Sua nova mensalidade de <b>${reais(NOVA)}</b> começa no vencimento de 15/01/2027.</p></div>`,
+  aceitoValor:v=>`<div class="sucesso"><div class="ic">✓</div><h1>Proposta aceita!</h1><p>Combinado: sua renovação fica com a mensalidade de <b>${reais(v)}</b>, a partir do vencimento de 15/01/2027. Obrigado por continuar com a gente!</p></div>`,
+  naoAceitou:()=>`<h1>Obrigado por nos contar</h1>
+    <p>Quer deixar mais algum detalhe? É opcional, mas ajuda muito o nosso time.</p>
+    <div class="campo"><textarea placeholder="Escreva aqui, se quiser"></textarea></div>
+    <div class="btns-cli"><button class="btn prim" onclick="cliTela('naoFim')">Enviar resposta</button><button class="btn" onclick="cliTela('motivo')">Voltar</button></div>`,
+  naoFim:()=>`<div class="sucesso"><div class="ic azul">💬</div><h1>Recebemos sua resposta</h1><p>Sentimos muito por isso. Seu gerente de contas vai entrar em contato para entender melhor e ver se há algo que podemos fazer.</p></div>`,
+  resposta:()=>`<h1>Nossa resposta à sua proposta</h1>
+    <p>Olá, <b>Restaurante Sabor</b>! Obrigado por nos enviar a sua proposta. Analisamos com carinho e conseguimos chegar mais perto do valor que você sugeriu:</p>
+    <div class="valores"><div><span>Você propôs</span><b>R$ 530,00</b></div><div class="nova"><span>Podemos fazer</span><b>R$ 545,00</b></div></div>
+    <div class="itens-cli">Valor mensal a partir do vencimento de 15/01/2027. Os outros itens do contrato continuam iguais.</div>
+    <div class="btns-cli"><button class="btn verde" onclick="cliTela('aceitoValor',545)">Aceitar R$ 545,00</button><button class="btn sec" onclick="cliTela('naoFim')">Não quero renovar</button></div>`,
+  interno:()=>`<div class="sucesso"><div class="ic azul">💬</div><h1>Recebemos sua resposta</h1><p>Nosso time vai entrar em contato para encontrar a melhor opção para você. Obrigado por compartilhar!</p></div>`,
+};
+function cliTela(t,arg){document.getElementById('cli').innerHTML=TELAS_CLI[t](arg);}
+function lerValor(){const s=document.getElementById('vj-in').value.replace(/\./g,'').replace(',','.');const v=Number(s);return s&&isFinite(v)?v:null;}
+function validaValor(){
+  const v=lerValor(),box=document.getElementById('vj'),err=document.getElementById('vj-erro'),btn=document.getElementById('vj-btn');
+  const baixo=v!=null&&v<ATUAL;
+  box.classList.toggle('erro',baixo);err.textContent=baixo?'Este valor é inferior ao que você já paga hoje.':'';
+  btn.disabled=v==null||baixo;
+}
+function enviaValor(){const v=lerValor();if(v>=MINIMO)cliTela('aceitoValor',v);else cliTela('interno');}
+cliTela('inicio');
+
+// ---------- Resposta à proposta ----------
+function opResp(op){
+  document.querySelectorAll('#tela-proposta .op').forEach(o=>o.classList.toggle('on',o.dataset.op===op));
+  const v=Number(document.getElementById('contra-val').value)||0;
+  const T={
+    aceitar:`Olá, Fernanda! Tudo bem?
+Recebemos a sua proposta para a renovação do <b>Restaurante Sabor</b> e temos uma boa notícia: aceitamos o valor de <b>R$ 530,00</b> por mês. 🎉
+O novo valor começa no vencimento de 15/01/2027. Obrigado por continuar com a gente!`,
+    contra:`Olá, Fernanda! Tudo bem?
+Obrigado por nos enviar a sua proposta para a renovação do <b>Restaurante Sabor</b>. Analisamos com carinho e conseguimos chegar a <b>${reais(v)}</b> por mês, mais perto do valor que você sugeriu.
+Para aceitar, é só tocar no link:
+<a>londrisoft.com.br/renovacao/•••</a>`,
+    gerente:`Olá, Fernanda! Tudo bem?
+Recebemos a sua proposta para a renovação do <b>Restaurante Sabor</b>. A Patricia Carvalho, sua gerente de contas, vai falar com você para encontrarmos juntos a melhor opção.`,
+  };
+  document.getElementById('zap-resp').innerHTML=T[op];
+  const nova=op==='aceitar'?530:op==='contra'?v:597.25;
+  document.getElementById('p-nova').textContent=reais(nova);
+  document.getElementById('p-reaj').textContent='+'+reais(r2(nova-512.40));
+  const abaixoAtual=op==='contra'&&v<512.40;
+  document.getElementById('resp-msg').innerHTML=abaixoAtual?'<span style="color:var(--red);font-weight:700">A contraproposta está abaixo do que ele já paga hoje.</span>':op==='aceitar'?'Ao enviar: card vai para Apto com R$ 530,00, data de assinatura = hoje.':op==='contra'?'Ao enviar: card fica em "Proposta do cliente · aguardando resposta".':'Ao enviar: card vai para Negociação interna.';
+  document.getElementById('btn-resp').textContent=op==='gerente'?'Enviar e passar para a gerente':'Enviar resposta';
+}
+opResp('contra');
+</script>
+</body>
+</html>

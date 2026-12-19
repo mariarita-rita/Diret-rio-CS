@@ -1,0 +1,820 @@
+// Painel de Renovações (renovacoes.html) — ações chamadas por api/clickup.js
+// (mesma sessão do CS Hub, sem função nova na Vercel). Só a gestão acessa.
+//
+//   GET  ?action=renovacoes&mes=AAAA-MM            -> { casos, grupos, config, meses, meta }
+//   POST ?action=iniciar-validacao-renovacao       { mes }            -> cria até 12 cards por chamada
+//   POST ?action=config-renovacao                  { mes, parametros?, minimos?, grupos?, iniciarFluxo?, lote? }
+//   POST ?action=incluir-suspeito-renovacao        { mes, clienteId } -> cria o card de um contrato para conferir
+//   GET  ?action=obter-renovacao&id=               -> { caso, descricao, comentarios, modelos, link }
+//   POST ?action=salvar-renovacao                  { id, status?, registro?, painel?: { escolha, contatos }, negociado? }
+//   POST ?action=atualizar-itens-renovacao         { id }             -> relê os produtos no LondriConnect
+//   POST ?action=link-renovacao                    { id }             -> link da página do cliente
+//   POST ?action=whatsapp-renovacao                { id, telefone, mensagem, tipo }
+//   POST ?action=disparar-lote-renovacao           { mes, quantidade }
+//   POST ?action=responder-proposta-renovacao      { id, acao: aceitar|contra|gerente, valor?, mensagem, telefone? }
+//   POST ?action=huggy-renovacao                   { id }
+//   POST ?action=atualizar-boletos-renovacao       { mes }
+//   GET  ?action=email-renovacao&mes=              -> lista para o e-mail (quem não respondeu)
+//   GET  ?action=notificacoes-renovacao            -> sino
+
+import { erro, lerCorpo, texto, ErroCorpo } from './http.js';
+import {
+  atribuirSePossivel,
+  carteiraPorIdOuDocumento,
+  criarComentario,
+  criarTaskNaLista,
+  gravarCampo,
+  listarComentarios,
+} from './clickup.js';
+import { formatarDoc, usuarioGerente } from './cancelamento.js';
+import { eventosDosCasos, JANELA_DIAS } from './notificacoes.js';
+import { celularesNaHuggy, ErroConfigHuggy, ErroHuggy } from './huggy.js';
+import { PARAMETROS_PADRAO, parametros, formatar } from './renovacao-calculo.js';
+import { linhasDaTabela } from './renovacao-precos.js';
+import {
+  boletosDaRenovacao,
+  boletosDoCliente,
+  contagemProximos,
+  itensDoCliente,
+  lerBaseDoMes,
+  mesValido,
+  rotuloMes,
+  somarMeses,
+} from './renovacao-base.js';
+import {
+  ETAPA,
+  ETAPAS_ACEITE,
+  ETAPAS_SEM_RESPOSTA,
+  LISTA_RENOVACOES,
+  NOMES_CAMPOS,
+  PREFIXO_CONFIG,
+  TITULO_GRUPO,
+  calculoDoCaso,
+  carregarCaso,
+  colunasForms,
+  carregarLista,
+  comComunicacao,
+  configDoMes,
+  contatosComWhats,
+  gravarCaso,
+  mandarWhats,
+  marcarCompartilhados,
+  meta,
+  modelosMensagem,
+  opcaoPorNome,
+  urlDoLink,
+} from './renovacao-nucleo.js';
+import { telefoneParaE164 } from './umbler.js';
+
+export const ACOES_PAINEL_RENOVACAO = new Set([
+  'renovacoes', 'iniciar-validacao-renovacao', 'config-renovacao', 'incluir-suspeito-renovacao',
+  'obter-renovacao', 'salvar-renovacao', 'atualizar-itens-renovacao', 'link-renovacao', 'whatsapp-renovacao',
+  'disparar-lote-renovacao', 'responder-proposta-renovacao', 'huggy-renovacao', 'atualizar-boletos-renovacao',
+  'email-renovacao', 'notificacoes-renovacao', 'previa-renovacao',
+]);
+
+const { brl, r2 } = formatar;
+const CRIAR_POR_CHAMADA = 12;
+const LOTE_MAX = 5;
+
+const hojeIso = () => new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
+const mesAtual = () => hojeIso().slice(0, 7);
+function assinatura(sessao) {
+  return texto(sessao.nome, 60) || 'Gestão';
+}
+async function corpoOuErro(req, res) {
+  try {
+    return await lerCorpo(req);
+  } catch (e) {
+    if (e instanceof ErroCorpo) {
+      erro(res, 400, 'corpo_invalido', e.message);
+      return null;
+    }
+    throw e;
+  }
+}
+function exigirLista(res, m) {
+  if (m.faltando.length) {
+    erro(res, 409, 'lista_incompleta', `Falta criar na lista Renovações do ClickUp: ${m.faltando.join(', ')}.`);
+    return false;
+  }
+  return true;
+}
+
+/** Card com o cálculo e os grupos de exceção, pronto para a tela. */
+function projetar(caso, config, compartilhado) {
+  const calc = calculoDoCaso(caso, config);
+  const excecoes = [...calc.excecoes];
+  if (compartilhado && compartilhado(caso)) excecoes.push('contato_compartilhado');
+  return {
+    ...caso,
+    excecoes,
+    calc: {
+      atual: calc.atual, reajuste: calc.reajuste, nova: calc.nova, minimo: calc.minimo, noTeto: calc.noTeto, teto: calc.teto, acimaTetoTotal: calc.acimaTetoTotal,
+      regra: calc.regra, regraCampo: calc.regraCampo, negociado: calc.negociado, final: calc.final, observacao: calc.observacao,
+      linhas: calc.linhas.map((l) => ({
+        nome: l.nome, produto: l.produto, chave: l.chave, valor: l.valor, valorBoleto: l.valorBoleto, tabela: l.tabela, minimo: l.minimo,
+        usuario: l.usuario, retencao: l.retencao, marcado: l.marcado, novo: l.novo, pct: l.pct, rotulo: l.rotulo, aviso: l.aviso || null,
+      })),
+    },
+  };
+}
+
+function gruposDoMes(casos, config) {
+  const grupos = new Map();
+  for (const c of casos) {
+    if (c.status === ETAPA.naoAceitou) continue;
+    for (const cod of c.excecoes) {
+      if (!grupos.has(cod)) {
+        const prod = cod.startsWith('teto:') ? c.calc.linhas.find((l) => l.chave === cod.slice(5))?.produto || cod.slice(5) : null;
+        grupos.set(cod, { codigo: cod, titulo: prod ? TITULO_GRUPO.teto(prod) : TITULO_GRUPO[cod] || cod, casos: [], ok: !!config.grupos?.[cod]?.ok, minimo: config.grupos?.[cod]?.minimo ?? null, valor: config.grupos?.[cod]?.valor ?? null });
+      }
+      grupos.get(cod).casos.push({ id: c.id, razao: c.razao, atual: c.calc.atual, nova: c.calc.final.nova, reajuste: c.calc.final.reajuste });
+    }
+  }
+  return [...grupos.values()].map((g) => ({ ...g, qtd: g.casos.length }));
+}
+
+function estadoDoMes(casos, config) {
+  if (!casos.length) return 'não iniciado';
+  if (casos.some((c) => c.status === ETAPA.efetivado) || config.ultimaConferencia) return 'fechamento';
+  if (config.fluxoIniciado) return 'fluxo rodando';
+  return 'em validação';
+}
+
+// ── Listagem ─────────────────────────────────────────────────────────────
+
+async function listar(req, res) {
+  const pedido = String(req.query?.mes || '');
+  const { casos: todos, configs, m } = await carregarLista();
+  const atual = mesAtual();
+  const proximos = [somarMeses(atual, 1), somarMeses(atual, 2), somarMeses(atual, 3)];
+  const comCards = [...new Set(todos.map((c) => c.mes).filter(mesValido))];
+  const lista = [...new Set([...comCards, ...proximos])].sort();
+  const mes = mesValido(pedido) ? pedido : lista.find((x) => (configs[x] && !configs[x].fluxoIniciado) || false) || proximos[0];
+  const contagem = await contagemProximos(lista.filter((x) => !comCards.includes(x))).catch(() => ({}));
+  const meses = lista.map((x) => {
+    const doMes = todos.filter((c) => c.mes === x);
+    const incremento = r2(doMes.filter((c) => ETAPAS_ACEITE.has(c.status)).reduce((t, c) => t + (c.reajuste || 0), 0));
+    return { mes: x, rotulo: rotuloMes(x), base: doMes.length || contagem[x] || 0, cards: doMes.length, incremento, estado: estadoDoMes(doMes, configs[x] || {}) };
+  });
+
+  const config = configs[mes] || {};
+  const doMes = todos.filter((c) => c.mes === mes);
+  const compartilhado = marcarCompartilhados(doMes);
+  const casos = doMes.map((c) => projetar(c, config, compartilhado));
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({
+    mes,
+    rotulo: rotuloMes(mes),
+    casos,
+    grupos: gruposDoMes(casos, config),
+    config: { ...config, parametros: parametros(config.parametros), padrao: PARAMETROS_PADRAO },
+    tabela: linhasDaTabela(),
+    meses,
+    meta: m,
+  });
+}
+
+// ── Iniciar validação: cria os cards a partir do LondriConnect ───────────
+
+async function garantirConfig(mes, m, config) {
+  if (config.id) return config;
+  const painel = { tipo: 'config', validacaoIniciada: Date.now() };
+  const campos = [{ id: m.ids.mes, value: mes }, { id: m.ids.painel, value: JSON.stringify(painel) }];
+  const t = await criarTaskNaLista(LISTA_RENOVACOES, {
+    name: `${PREFIXO_CONFIG} ${mes}`,
+    markdown_description: `Configuração do mês de renovação ${rotuloMes(mes)} (parâmetros, mínimos e grupos de exceção). Usada pelo Painel de Renovações do CS Hub: não apague.`,
+    status: ETAPA.validacao,
+    custom_fields: campos,
+  });
+  return { id: t.id, ...painel };
+}
+
+function painelInicial(mes, b) {
+  return {
+    mes,
+    clienteId: b.clienteId,
+    contratoId: b.contratoId,
+    contrato: b.contrato,
+    itens: b.itens,
+    itensFonte: b.itensFonte,
+    itensVencimento: b.itensVencimento,
+    escolha: { regra: 'auto' },
+    contatos: b.contatos,
+    inadimplencia: b.inadimplencia,
+    primeiroVencimento: b.primeiroVencimento,
+    aplicativos: b.aplicativos,
+    statusCliente: b.statusCliente,
+  };
+}
+
+async function criarCard(mes, b, m, config, gerentes) {
+  const painel = painelInicial(mes, b);
+  const calc = calculoDoCaso({ painel, cnpj: b.doc }, config);
+  const param = calc.param;
+  const inad = b.inadimplencia.parcelas > param.corteParcelas;
+  const campos = [
+    { id: m.ids.mes, value: mes },
+    { id: m.ids.cnpj, value: b.doc },
+    { id: m.ids.painel, value: JSON.stringify(painel) },
+    { id: m.ids.mensalidade, value: calc.atual },
+    { id: m.ids.reajuste, value: calc.final.reajuste },
+    { id: m.ids.nova, value: calc.final.nova },
+  ];
+  if (m.ids.idNucleo && b.idNucleo) campos.push({ id: m.ids.idNucleo, value: b.idNucleo });
+  if (m.ids.atraso && b.inadimplencia.valor) campos.push({ id: m.ids.atraso, value: b.inadimplencia.valor });
+  if (m.ids.parcelasAtraso && b.inadimplencia.parcelas) campos.push({ id: m.ids.parcelasAtraso, value: b.inadimplencia.parcelas });
+  const regraOp = opcaoPorNome(m.opcoes.regra, calc.regraCampo);
+  if (regraOp) campos.push({ id: m.ids.regra, value: regraOp.id });
+  if (m.ids.etapaDesde) campos.push({ id: m.ids.etapaDesde, value: Date.now(), value_options: { time: true } });
+  let gerente = null;
+  const cart = await carteiraPorIdOuDocumento({ idNucleo: b.idNucleo, documento: b.doc }).catch(() => null);
+  if (cart?.gerente) {
+    gerente = cart.gerente;
+    const op = opcaoPorNome(m.opcoes.gerente, gerente);
+    if (op) campos.push({ id: m.ids.gerente, value: op.id });
+    else gerentes.add(gerente);
+  }
+  const descricao = [
+    `**Renovação ${rotuloMes(mes)}** — base montada pelo CS Hub a partir do LondriConnect.`,
+    '',
+    `- **Contrato:** ${b.contrato.inicio?.split('-').reverse().join('/') || '?'} a ${b.contrato.fim?.split('-').reverse().join('/') || '?'} · ${b.contrato.forma} · ${b.contrato.vigencia}`,
+    `- **Mensalidade atual:** ${brl(calc.atual)} → **nova:** ${brl(calc.final.nova)} (+${brl(calc.final.reajuste)})`,
+    `- **1º vencimento previsto:** ${b.primeiroVencimento.split('-').reverse().join('/')}`,
+    b.inadimplencia.parcelas ? `- **Em aberto:** ${b.inadimplencia.parcelas} parcela(s), ${brl(b.inadimplencia.valor)}` : '',
+    cart?.url ? `- **Carteira CSM:** ${cart.url}` : '',
+  ].filter(Boolean).join('\n');
+  const t = await criarTaskNaLista(LISTA_RENOVACOES, {
+    name: `${b.razao || 'Empresa sem razão social'} — ${b.doc ? formatarDoc(b.doc) : b.clienteId}`,
+    markdown_description: descricao,
+    status: inad ? ETAPA.inadimplente : ETAPA.validacao,
+    custom_fields: campos,
+  });
+  const user = gerente ? usuarioGerente(gerente) : null;
+  if (user) await atribuirSePossivel(t.id, [user]).catch(() => false);
+  return t.id;
+}
+
+async function iniciarValidacao(req, res) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const mes = String(corpo.mes || '');
+  if (!mesValido(mes)) return erro(res, 400, 'mes', 'Mês inválido.');
+  const m = await meta();
+  if (!exigirLista(res, m)) return undefined;
+  let config = await configDoMes(mes, m);
+  if (config.fluxoIniciado) return erro(res, 409, 'fluxo_iniciado', 'O fluxo automático deste mês já foi iniciado.');
+  const [{ base, suspeitos }, { casos }] = await Promise.all([lerBaseDoMes(mes), carregarLista()]);
+  config = await garantirConfig(mes, m, config);
+  const existentes = new Set(casos.filter((c) => c.mes === mes).map((c) => c.painel?.clienteId || c.cnpj));
+  const faltam = base.filter((b) => !existentes.has(b.clienteId) && !existentes.has(b.doc));
+  const gerentes = new Set();
+  let criados = 0;
+  for (const b of faltam.slice(0, CRIAR_POR_CHAMADA)) {
+    await criarCard(mes, b, m, config, gerentes);
+    criados++;
+  }
+  // Contratos para conferir ficam guardados na configuração (não viram card sozinhos).
+  const lista = suspeitos.filter((s) => !existentes.has(s.clienteId)).map((s) => ({
+    clienteId: s.clienteId, razao: s.razao, doc: s.doc, inicio: s.contrato.inicio, fim: s.contrato.fim, forma: s.contrato.forma, meses: s.contrato.meses,
+    mensalidade: r2(s.itens.reduce((t, i) => t + i.valor, 0)),
+  }));
+  if (JSON.stringify(lista) !== JSON.stringify(config.suspeitos || [])) {
+    const { id, ...resto } = config;
+    await gravarCampo(id, m.ids.painel, JSON.stringify({ ...resto, suspeitos: lista }));
+  }
+  return res.status(200).json({ ok: true, total: base.length, criados, restantes: Math.max(0, faltam.length - criados), suspeitos: lista.length, gerentesSemOpcao: [...gerentes] });
+}
+
+async function incluirSuspeito(req, res) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const mes = String(corpo.mes || '');
+  if (!mesValido(mes)) return erro(res, 400, 'mes', 'Mês inválido.');
+  const m = await meta();
+  const config = await configDoMes(mes, m);
+  const { suspeitos } = await lerBaseDoMes(mes);
+  const b = suspeitos.find((s) => s.clienteId === String(corpo.clienteId || ''));
+  if (!b) return erro(res, 404, 'nao_encontrado', 'Contrato não encontrado na lista para conferir.');
+  const id = await criarCard(mes, b, m, config, new Set());
+  if (config.id) {
+    const { id: cid, ...resto } = config;
+    await gravarCampo(cid, m.ids.painel, JSON.stringify({ ...resto, suspeitos: (resto.suspeitos || []).filter((s) => s.clienteId !== b.clienteId) }));
+  }
+  return res.status(200).json({ ok: true, id });
+}
+
+// ── Configuração do mês ──────────────────────────────────────────────────
+
+async function salvarConfig(req, res, sessao) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const mes = String(corpo.mes || '');
+  if (!mesValido(mes)) return erro(res, 400, 'mes', 'Mês inválido.');
+  const m = await meta();
+  if (!exigirLista(res, m)) return undefined;
+  const config = await garantirConfig(mes, m, await configDoMes(mes, m));
+  const { id, ...atual } = config;
+  const novo = { ...atual };
+  if (corpo.parametros && typeof corpo.parametros === 'object') novo.parametros = parametros(corpo.parametros);
+  if (corpo.minimos && typeof corpo.minimos === 'object') {
+    const mins = {};
+    for (const [k, v] of Object.entries(corpo.minimos)) {
+      if (/^[a-z-]{3,40}$/.test(k) && Number(v) > 0 && Number(v) < 100000) mins[k] = r2(v);
+    }
+    novo.minimos = mins;
+  }
+  if (corpo.grupos && typeof corpo.grupos === 'object') {
+    const grupos = { ...(atual.grupos || {}) };
+    for (const [k, v] of Object.entries(corpo.grupos)) {
+      if (!/^[a-z_:-]{3,60}$/.test(k) || !v || typeof v !== 'object') continue;
+      grupos[k] = { ok: v.ok === true, ...(Number(v.minimo) > 0 ? { minimo: r2(v.minimo) } : {}), ...(Number(v.valor) > 0 ? { valor: r2(v.valor) } : {}) };
+    }
+    novo.grupos = grupos;
+  }
+  if (corpo.lote && typeof corpo.lote === 'object') {
+    const q = Math.min(50, Math.max(1, Number(corpo.lote.quantidade) || 10));
+    novo.lote = { quantidade: q, dias: texto(corpo.lote.dias, 60), horarios: texto(corpo.lote.horarios, 60), diasEmail: Math.min(30, Math.max(1, Number(corpo.lote.diasEmail) || 5)) };
+  }
+  let movidos = 0;
+  if (corpo.iniciarFluxo === true && !atual.fluxoIniciado) {
+    const { casos } = await carregarLista();
+    const doMes = casos.filter((c) => c.mes === mes);
+    const compartilhado = marcarCompartilhados(doMes);
+    const proj = doMes.map((c) => projetar(c, novo, compartilhado));
+    const pendentes = gruposDoMes(proj, novo).filter((g) => !g.ok);
+    if (pendentes.length) return erro(res, 409, 'grupos_pendentes', `Resolva antes os grupos: ${pendentes.map((g) => g.titulo).join('; ')}.`);
+    novo.fluxoIniciado = Date.now();
+    novo.fluxoIniciadoPor = assinatura(sessao);
+    for (const c of doMes.filter((x) => x.status === ETAPA.validacao)) {
+      await gravarCaso(c, m, { status: ETAPA.pronto, config: novo, autor: `${assinatura(sessao)} (início do fluxo)` });
+      movidos++;
+    }
+  }
+  await gravarCampo(id, m.ids.painel, JSON.stringify(novo));
+  return res.status(200).json({ ok: true, config: { id, ...novo }, movidos });
+}
+
+// ── Um card ──────────────────────────────────────────────────────────────
+
+async function carregarOuErro(res, id) {
+  const r = await carregarCaso(String(id || ''));
+  if (!r) {
+    erro(res, 404, 'nao_encontrado', 'Card de renovação não encontrado.');
+    return null;
+  }
+  return r;
+}
+
+async function obter(req, res) {
+  const r = await carregarOuErro(res, req.query?.id);
+  if (!r) return undefined;
+  const config = await configDoMes(r.caso.mes, r.m);
+  const caso = projetar(r.caso, config);
+  const comentarios = (await listarComentarios(r.task.id).catch(() => []))
+    .map((c) => ({ id: c.id, texto: String(c.comment_text || ''), autor: c.user?.username || '', data: Number(c.date) || null }))
+    .sort((a, b) => (b.data || 0) - (a.data || 0));
+  const contatos = contatosComWhats(r.caso);
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({
+    caso,
+    descricao: String(r.task.markdown_description || r.task.description || ''),
+    comentarios,
+    modelos: modelosMensagem(r.caso, caso.calc, contatos[0]?.nome),
+    contatosWhats: contatos,
+    link: r.caso.painel?.linkEmitidoEm ? urlDoLink(r.caso.id, r.caso.painel.linkEmitidoEm) : null,
+    forms: colunasForms(r.caso, calculoDoCaso(r.caso, config)),
+  });
+}
+
+function limparContatos(lista) {
+  if (!Array.isArray(lista) || lista.length > 10) return undefined;
+  const t = (v, n) => texto(typeof v === 'string' ? v : '', n);
+  return lista.map((c) => ({
+    nome: t(c?.nome, 80), cargo: t(c?.cargo, 60), responsavel: c?.responsavel === true, whats: t(c?.whats, 30),
+    fixo: t(c?.fixo, 30), email: t(c?.email, 120), horario: t(c?.horario, 120), confirmar: c?.confirmar === true, origem: t(c?.origem, 30),
+  })).filter((c) => c.nome || c.whats || c.email || c.fixo);
+}
+function limparEscolha(e) {
+  if (!e || typeof e !== 'object') return undefined;
+  const regra = ['auto', 'tabela', '15', '10', '5', 'pers'].includes(String(e.regra)) ? String(e.regra) : 'auto';
+  const marcados = {};
+  const manual = {};
+  for (const [k, v] of Object.entries(e.marcados || {}).slice(0, 30)) marcados[String(k).slice(0, 120)] = v === true;
+  for (const [k, v] of Object.entries(e.manual || {}).slice(0, 30)) if (Number(v) > 0 && Number(v) < 100000) manual[String(k).slice(0, 120)] = r2(v);
+  const out = { regra, marcados, manual };
+  if (Number(e.minimoManual) > 0) out.minimoManual = r2(e.minimoManual);
+  return out;
+}
+
+async function salvar(req, res, sessao) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const r = await carregarOuErro(res, corpo.id);
+  if (!r) return undefined;
+  const { caso, m } = r;
+  const config = await configDoMes(caso.mes, m);
+  let painel = { ...(caso.painel || {}) };
+  if (corpo.painel?.contatos !== undefined) {
+    const c = limparContatos(corpo.painel.contatos);
+    if (!c) return erro(res, 400, 'contatos', 'Contatos inválidos.');
+    painel.contatos = c;
+  }
+  if (corpo.painel?.escolha !== undefined) {
+    const e = limparEscolha(corpo.painel.escolha);
+    if (!e) return erro(res, 400, 'escolha', 'Reajuste inválido.');
+    painel.escolha = e;
+    delete painel.negociado;
+  }
+  if (corpo.painel?.observacao !== undefined) painel.observacao = texto(corpo.painel.observacao, 2000);
+  if (corpo.negociado === null) delete painel.negociado;
+  else if (Number(corpo.negociado?.valor) > 0) painel.negociado = { valor: r2(corpo.negociado.valor), origem: 'manual', em: Date.now() };
+
+  let status = corpo.status ? String(corpo.status).toLowerCase() : null;
+  if (status && !m.etapas.some((e) => e.nome === status)) return erro(res, 400, 'etapa_invalida', 'Etapa inválida.');
+  const extra = {};
+  if (status === ETAPA.apto && !ETAPAS_ACEITE.has(caso.status)) {
+    painel.aceitePor = painel.aceitePor || 'manual';
+    painel.retorno = painel.retorno || { tipo: 'aceite', canal: 'manual', em: Date.now() };
+    if (!caso.assinatura) extra.assinatura = Date.now();
+  }
+  const registro = texto(corpo.registro, 4000);
+  const atualizado = await gravarCaso(caso, m, {
+    painel, status, config, extra,
+    comentario: registro ? `${assinatura(sessao)} (painel): ${registro}` : '',
+    autor: `${assinatura(sessao)} (painel)`,
+  });
+  return res.status(200).json({ ok: true, caso: projetar(atualizado, config) });
+}
+
+async function atualizarItens(req, res) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const r = await carregarOuErro(res, corpo.id);
+  if (!r) return undefined;
+  const { caso, m } = r;
+  const p = caso.painel || {};
+  if (!p.clienteId) return erro(res, 409, 'sem_cliente', 'Card sem o cliente do LondriConnect.');
+  let boletos;
+  try {
+    boletos = await boletosDoCliente(p.clienteId);
+  } catch (e) {
+    console.error(`[renovacao] LondriConnect itens ${caso.id}: ${e?.message}`);
+    return erro(res, 502, 'londriconnect', 'Não foi possível consultar o LondriConnect agora.');
+  }
+  const it = itensDoCliente({ boletos, parcelas: p.contrato?.parcelas, meses: p.contrato?.meses });
+  if (!it.itens.length) return erro(res, 409, 'sem_itens', 'Nenhum boleto recente fecha com a soma dos itens. Os produtos atuais foram mantidos.');
+  const config = await configDoMes(caso.mes, m);
+  const atualizado = await gravarCaso(caso, m, { painel: { ...p, itens: it.itens, itensFonte: it.fonte, itensVencimento: it.vencimento }, config, comentario: 'Produtos relidos do último boleto no LondriConnect.' });
+  return res.status(200).json({ ok: true, caso: projetar(atualizado, config) });
+}
+
+/** Prévia do cálculo sem gravar (a tela recalcula enquanto a gestão mexe). */
+async function previa(req, res) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const mes = String(corpo.mes || '');
+  if (!mesValido(mes)) return erro(res, 400, 'mes', 'Mês inválido.');
+  const e = limparEscolha(corpo.escolha);
+  if (!e) return erro(res, 400, 'escolha', 'Reajuste inválido.');
+  const itens = Array.isArray(corpo.itens) ? corpo.itens.slice(0, 30).map((i) => ({ nome: texto(i?.nome, 120), valor: r2(i?.valor) })).filter((i) => i.nome) : [];
+  const contrato = { meses: Math.min(60, Math.max(1, Number(corpo.meses) || 12)) };
+  const config = await configCurta(mes);
+  const caso = { painel: { itens, contrato, escolha: e, contatos: [] } };
+  return res.status(200).json({ calc: projetar({ ...caso, cnpj: '' }, config).calc });
+}
+
+const configsCurtas = new Map();
+async function configCurta(mes) {
+  const c = configsCurtas.get(mes);
+  if (c && Date.now() - c.em < 60000) return c.valor;
+  const valor = await configDoMes(mes);
+  configsCurtas.set(mes, { em: Date.now(), valor });
+  return valor;
+}
+
+// ── Link e WhatsApp ──────────────────────────────────────────────────────
+
+/** Emite um link novo (invalida os anteriores) e devolve { url, painel }. */
+function emitirLink(caso, painel = caso.painel || {}) {
+  const em = Date.now();
+  return { url: urlDoLink(caso.id, em), painel: { ...painel, linkEmitidoEm: em } };
+}
+
+async function gerarLink(req, res) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const r = await carregarOuErro(res, corpo.id);
+  if (!r) return undefined;
+  const { url, painel } = emitirLink(r.caso);
+  await gravarCampo(r.caso.id, r.m.ids.painel, JSON.stringify(painel));
+  return res.status(200).json({ ok: true, url });
+}
+
+function destinoDoCaso(caso, telefone) {
+  const contatos = contatosComWhats(caso);
+  if (!telefone) return contatos[0] || null;
+  const e164 = telefoneParaE164(telefone);
+  return contatos.find((c) => c.e164 === e164) || null;
+}
+
+async function whatsapp(req, res, sessao) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const r = await carregarOuErro(res, corpo.id);
+  if (!r) return undefined;
+  const { caso, m } = r;
+  let mensagem = texto(corpo.mensagem, 4096);
+  if (!mensagem) return erro(res, 400, 'texto_vazio', 'Escreva a mensagem.');
+  const destino = destinoDoCaso(caso, corpo.telefone);
+  if (!destino) return erro(res, 400, 'telefone', 'Escolha um contato do card com WhatsApp válido.');
+  let painel = caso.painel || {};
+  if (mensagem.includes('{link}')) {
+    const l = emitirLink(caso, painel);
+    painel = l.painel;
+    mensagem = mensagem.replaceAll('{link}', l.url);
+  }
+  await mandarWhats(caso, destino, mensagem);
+  const tipo = ['renovacao', 'lembrete', 'livre'].includes(corpo.tipo) ? corpo.tipo : 'livre';
+  painel = comComunicacao(painel, { canal: 'whatsapp', tipo, para: destino.e164.slice(-4), por: assinatura(sessao) });
+  const status = tipo !== 'livre' && (caso.status === ETAPA.validacao || caso.status === ETAPA.pronto) ? ETAPA.whatsapp : null;
+  const config = await configDoMes(caso.mes, m);
+  const atualizado = await gravarCaso(caso, m, {
+    painel, status, config,
+    comentario: `${assinatura(sessao)} (painel) mandou WhatsApp (uTalk) para ${destino.nome || destino.e164}: ${mensagem.slice(0, 500)}`,
+    autor: `${assinatura(sessao)} (painel)`,
+  });
+  return res.status(200).json({ ok: true, caso: projetar(atualizado, config) });
+}
+
+/** Próximo lote de WhatsApp do mês (botão do painel ou rotina do Waipe). */
+export async function dispararLote(mes, quantidade, autor) {
+  const m = await meta();
+  const config = await configDoMes(mes, m);
+  if (!config.fluxoIniciado) return { erro: [409, 'fluxo_nao_iniciado', 'Inicie o fluxo automático do mês antes do disparo.'] };
+  const { casos } = await carregarLista();
+  const fila = casos.filter((c) => c.mes === mes && c.status === ETAPA.pronto && contatosComWhats(c).length);
+  const semWhats = casos.filter((c) => c.mes === mes && c.status === ETAPA.pronto && !contatosComWhats(c).length).length;
+  const enviados = [];
+  const falhas = [];
+  for (const c of fila.slice(0, Math.min(LOTE_MAX, Math.max(1, quantidade || 1)))) {
+    try {
+      const destino = contatosComWhats(c)[0];
+      const calc = calculoDoCaso(c, config);
+      const { url, painel } = emitirLink(c);
+      const msg = modelosMensagem(c, calc, destino.nome).renovacao.replaceAll('{link}', url);
+      await mandarWhats(c, destino, msg);
+      await gravarCaso(c, m, {
+        painel: comComunicacao(painel, { canal: 'whatsapp', tipo: 'renovacao', para: destino.e164.slice(-4), por: autor }),
+        status: ETAPA.whatsapp, config, autor,
+        comentario: `${autor} mandou a mensagem de renovação pelo WhatsApp (uTalk) para ${destino.nome || destino.e164}.`,
+      });
+      enviados.push(c.razao);
+    } catch (e) {
+      console.error(`[renovacao] lote ${c.id}: ${e?.name} ${e?.message}`);
+      falhas.push(c.razao);
+    }
+  }
+  return { ok: true, enviados, falhas, restantes: Math.max(0, fila.length - enviados.length - falhas.length), semWhats };
+}
+
+async function lote(req, res, sessao) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const mes = String(corpo.mes || '');
+  if (!mesValido(mes)) return erro(res, 400, 'mes', 'Mês inválido.');
+  const r = await dispararLote(mes, Number(corpo.quantidade) || 1, `${assinatura(sessao)} (lote do painel)`);
+  if (r.erro) return erro(res, ...r.erro);
+  return res.status(200).json(r);
+}
+
+// ── Resposta à proposta do cliente ───────────────────────────────────────
+
+async function responderProposta(req, res, sessao) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const r = await carregarOuErro(res, corpo.id);
+  if (!r) return undefined;
+  const { caso, m } = r;
+  const p = caso.painel || {};
+  if (!p.proposta?.valor) return erro(res, 409, 'sem_proposta', 'Este card não tem proposta do cliente.');
+  const config = await configDoMes(caso.mes, m);
+  const calc = calculoDoCaso(caso, config);
+  const acao = String(corpo.acao || '');
+  const autor = `${assinatura(sessao)} (painel)`;
+  let mensagem = texto(corpo.mensagem, 4096);
+  const destino = destinoDoCaso(caso, corpo.telefone);
+  let painel = { ...p };
+  let status = null;
+  const extra = {};
+  let registro = '';
+
+  if (acao === 'aceitar') {
+    painel.negociado = { valor: r2(p.proposta.valor), origem: 'proposta', em: Date.now() };
+    painel.aceitePor = 'proposta';
+    painel.retorno = { tipo: 'proposta', canal: 'link', valor: r2(p.proposta.valor), em: p.proposta.em || Date.now() };
+    status = ETAPA.apto;
+    extra.assinatura = p.proposta.em || Date.now();
+    registro = `${autor} aceitou a proposta do cliente de ${brl(p.proposta.valor)}.`;
+  } else if (acao === 'contra') {
+    const valor = r2(corpo.valor);
+    if (!(valor > 0)) return erro(res, 400, 'valor', 'Informe o valor da contraproposta.');
+    if (valor < calc.atual) return erro(res, 400, 'abaixo_atual', `A contraproposta fica abaixo do que o cliente já paga (${brl(calc.atual)}).`);
+    const l = emitirLink(caso, painel);
+    painel = { ...l.painel, contra: { valor, em: Date.now(), por: assinatura(sessao) } };
+    if (mensagem) mensagem = mensagem.replaceAll('{link}', l.url).replaceAll('{valor}', brl(valor));
+    registro = `${autor} fez contraproposta de ${brl(valor)} (cliente propôs ${brl(p.proposta.valor)}).`;
+  } else if (acao === 'gerente') {
+    status = ETAPA.negociacao;
+    painel.negociacao = { em: Date.now(), por: assinatura(sessao) };
+    registro = `${autor} passou a negociação para o gerente de contas${caso.gerente ? ` (${caso.gerente})` : ''}.`;
+  } else {
+    return erro(res, 400, 'acao', 'Resposta inválida.');
+  }
+  if (mensagem) {
+    if (!destino) return erro(res, 400, 'telefone', 'O card não tem contato com WhatsApp. Desmarque o envio ou cadastre o contato.');
+    await mandarWhats(caso, destino, mensagem);
+    painel = comComunicacao(painel, { canal: 'whatsapp', tipo: `resposta-${acao}`, para: destino.e164.slice(-4), por: assinatura(sessao) });
+  }
+  const atualizado = await gravarCaso(caso, m, { painel, status, config, extra, autor, comentario: registro + (mensagem ? `\nMensagem enviada: ${mensagem.slice(0, 500)}` : '') });
+  return res.status(200).json({ ok: true, caso: projetar(atualizado, config) });
+}
+
+// ── Huggy ────────────────────────────────────────────────────────────────
+
+async function huggy(req, res) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const r = await carregarOuErro(res, corpo.id);
+  if (!r) return undefined;
+  const { caso, m } = r;
+  const contatos = caso.painel?.contatos || [];
+  let achados;
+  try {
+    achados = await celularesNaHuggy({
+      emails: contatos.map((c) => c.email).filter(Boolean),
+      telefones: contatos.flatMap((c) => [c.whats, c.fixo]).filter(Boolean),
+    });
+  } catch (e) {
+    if (e instanceof ErroConfigHuggy) return erro(res, 503, 'huggy_config', 'A busca na Huggy não está configurada no servidor.');
+    if (e instanceof ErroHuggy) return erro(res, 502, 'huggy', e.status === 401 ? 'O token da Huggy venceu. Peça para gerar outro.' : 'A Huggy não respondeu agora.');
+    throw e;
+  }
+  const atuais = new Set(contatos.map((c) => String(c.whats || '').replace(/\D/g, '')));
+  const novos = achados.filter((a) => !atuais.has(a.celular));
+  if (!novos.length) return res.status(200).json({ ok: true, novos: 0, caso: null });
+  const painel = {
+    ...caso.painel,
+    contatos: [...contatos, ...novos.map((a) => ({ nome: a.nome, cargo: '', responsavel: !contatos.some((c) => c.whats), whats: a.celular, email: '', horario: '', confirmar: false, origem: `Huggy (${a.por})` }))].slice(0, 10),
+  };
+  const config = await configDoMes(caso.mes, m);
+  const atualizado = await gravarCaso(caso, m, { painel, config, comentario: `Celular encontrado na Huggy (${novos.length}).` });
+  return res.status(200).json({ ok: true, novos: novos.length, caso: projetar(atualizado, config) });
+}
+
+// ── Conferência dos boletos (fechamento) ─────────────────────────────────
+
+/** Situação do boleto da renovação frente à nova mensalidade. */
+export function situacaoBoleto(boletos, nova, primeiroVenc) {
+  if (!boletos?.length) return { situacao: 'nao_gerado' };
+  const alvo = primeiroVenc ? boletos.slice().sort((a, b) => Math.abs(Date.parse(a.vencimento) - Date.parse(primeiroVenc)) - Math.abs(Date.parse(b.vencimento) - Date.parse(primeiroVenc)))[0] : boletos[0];
+  const reajustado = alvo.valor >= nova - 0.05;
+  const pago = !!alvo.pagamento || alvo.valorPago > 0;
+  return { situacao: reajustado ? (pago ? 'pago_reajustado' : 'gerado_reajustado') : (pago ? 'pago_sem_reajuste' : 'gerado_sem_reajuste'), vencimento: alvo.vencimento, valor: alvo.valor, pago, pagamento: alvo.pagamento, esperado: nova };
+}
+
+async function atualizarBoletos(req, res, sessao) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const mes = String(corpo.mes || '');
+  if (!mesValido(mes)) return erro(res, 400, 'mes', 'Mês inválido.');
+  const { casos, configs, m } = await carregarLista();
+  const config = configs[mes] || {};
+  const alvo = casos.filter((c) => c.mes === mes && c.status !== ETAPA.naoAceitou && c.painel?.clienteId);
+  let porCliente;
+  try {
+    porCliente = await boletosDaRenovacao(mes, alvo.map((c) => c.painel.clienteId));
+  } catch (e) {
+    console.error(`[renovacao] boletos ${mes}: ${e?.message}`);
+    porCliente = null;
+  }
+  const agora = Date.now();
+  const resumo = { verificados: 0, naoVerificados: 0, efetivados: 0, aceitesPorPagamento: 0, pendencias: [], semBoleto: 0 };
+  let escritas = 0;
+  for (const c of alvo) {
+    if (!porCliente) {
+      resumo.naoVerificados++;
+      continue;
+    }
+    const calc = calculoDoCaso(c, config);
+    const s = situacaoBoleto(porCliente.get(c.painel.clienteId) || [], calc.final.nova, c.painel.primeiroVencimento);
+    resumo.verificados++;
+    if (s.situacao === 'nao_gerado') resumo.semBoleto++;
+    if (s.situacao === 'gerado_sem_reajuste' || s.situacao === 'pago_sem_reajuste') {
+      resumo.pendencias.push({ id: c.id, razao: c.razao, gerado: s.valor, esperado: s.esperado, vencimento: s.vencimento });
+    }
+    const antes = JSON.stringify(c.painel.boleto || {});
+    let painel = { ...c.painel, boleto: { ...s, verificadoEm: agora } };
+    let status = null;
+    const extra = {};
+    if (s.situacao === 'pago_reajustado') {
+      const foiAoForms = c.status === ETAPA.enviado || c.status === ETAPA.efetivado || /^enviado/i.test(String(c.forms || ''));
+      if (!ETAPAS_ACEITE.has(c.status) && c.status !== ETAPA.efetivado) {
+        painel.aceitePor = painel.aceitePor || 'pagamento';
+        painel.retorno = painel.retorno || { tipo: 'aceite', canal: 'pagamento', em: Date.parse(`${s.pagamento || s.vencimento}T12:00:00-03:00`) };
+        if (!c.assinatura) extra.assinatura = painel.retorno.em;
+        resumo.aceitesPorPagamento++;
+      }
+      status = foiAoForms ? ETAPA.efetivado : (c.status === ETAPA.efetivado ? null : ETAPA.apto);
+      if (status === ETAPA.efetivado && c.status !== ETAPA.efetivado) resumo.efetivados++;
+    }
+    const mudouStatus = status && status !== c.status;
+    if (JSON.stringify({ ...painel.boleto, verificadoEm: 0 }) === JSON.stringify({ ...(c.painel.boleto || {}), verificadoEm: 0 }) && !mudouStatus && antes !== '{}') continue;
+    if (escritas >= 40) continue;
+    await gravarCaso(c, m, { painel, status: mudouStatus ? status : null, config, extra, autor: `${assinatura(sessao)} (conferência de boletos)` });
+    escritas++;
+  }
+  if (config.id && porCliente) {
+    const { id, ...resto } = config;
+    await gravarCampo(id, m.ids.painel, JSON.stringify({ ...resto, ultimaConferencia: { em: agora, resumo: { ...resumo, pendencias: resumo.pendencias.length } } })).catch(() => {});
+  }
+  return res.status(200).json({ ok: true, ...resumo, falhou: !porCliente, maisEscritas: escritas >= 40 });
+}
+
+// ── Lista para o e-mail (quem não respondeu) ─────────────────────────────
+
+async function listaEmail(req, res) {
+  const mes = String(req.query?.mes || '');
+  if (!mesValido(mes)) return erro(res, 400, 'mes', 'Mês inválido.');
+  const { casos, configs, m } = await carregarLista();
+  const config = configs[mes] || {};
+  const dias = config.lote?.diasEmail || 5;
+  const limite = Date.now() - dias * 86400000;
+  const alvo = casos.filter((c) => c.mes === mes && (c.status === ETAPA.whatsapp || c.status === ETAPA.pronto || c.status === ETAPA.email)
+    && (c.status !== ETAPA.whatsapp || (c.etapaDesde || 0) < limite) && (c.status !== ETAPA.pronto || !contatosComWhats(c).length));
+  const linhas = [];
+  let novosLinks = 0;
+  for (const c of alvo) {
+    let em = c.painel?.linkEmitidoEm;
+    if (!em && novosLinks < 60) {
+      em = Date.now();
+      await gravarCampo(c.id, m.ids.painel, JSON.stringify({ ...c.painel, linkEmitidoEm: em }));
+      novosLinks++;
+    }
+    const calc = calculoDoCaso(c, config);
+    const ct = c.painel?.contatos || [];
+    linhas.push({
+      id: c.id, razao: c.razao, cnpj: c.cnpj,
+      plano: calc.linhas.filter((l) => !l.usuario).map((l) => l.produto || l.nome).join(' + '),
+      atual: calc.atual, nova: calc.final.nova,
+      telefone: ct.find((x) => x.whats)?.whats || ct.find((x) => x.fixo)?.fixo || '',
+      email: ct.find((x) => x.email)?.email || '',
+      link: em ? urlDoLink(c.id, em) : '',
+      etapa: c.status,
+    });
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({ linhas, dias });
+}
+
+// ── Sino ─────────────────────────────────────────────────────────────────
+
+async function notificacoes(res, sessao) {
+  const { casos } = await carregarLista();
+  const eventos = await eventosDosCasos('renovacoes', casos, { quemSou: sessao.nome });
+  for (const c of casos) {
+    if (c.status === ETAPA.proposta && c.painel?.proposta?.valor && !c.painel?.contra) {
+      eventos.push({ id: `p${c.id}-${c.painel.proposta.em}`, casoId: c.id, razao: c.razao, gerente: c.gerente, tipo: 'proposta', aba: 'proposta', titulo: 'Proposta do cliente esperando você', texto: `Propôs ${brl(c.painel.proposta.valor)}`, data: c.painel.proposta.em || c.atualizadoEm });
+    }
+  }
+  eventos.sort((a, b) => b.data - a.data);
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({ eventos: eventos.slice(0, 80), janelaDias: JANELA_DIAS });
+}
+
+/** Ponto de entrada, chamado por api/clickup.js depois de exigirSessao. */
+export async function tratarPainelRenovacao(req, res, sessao, acao) {
+  if (sessao.nivel !== 'gestao') return erro(res, 403, 'nivel_nao_permitido', 'O Painel de Renovações é da gestão.');
+  const get = req.method === 'GET';
+  const post = req.method === 'POST';
+  if (get && acao === 'renovacoes') return listar(req, res);
+  if (post && acao === 'iniciar-validacao-renovacao') return iniciarValidacao(req, res);
+  if (post && acao === 'config-renovacao') return salvarConfig(req, res, sessao);
+  if (post && acao === 'incluir-suspeito-renovacao') return incluirSuspeito(req, res);
+  if (get && acao === 'obter-renovacao') return obter(req, res);
+  if (post && acao === 'salvar-renovacao') return salvar(req, res, sessao);
+  if (post && acao === 'atualizar-itens-renovacao') return atualizarItens(req, res);
+  if (post && acao === 'link-renovacao') return gerarLink(req, res);
+  if (post && acao === 'whatsapp-renovacao') return whatsapp(req, res, sessao);
+  if (post && acao === 'disparar-lote-renovacao') return lote(req, res, sessao);
+  if (post && acao === 'responder-proposta-renovacao') return responderProposta(req, res, sessao);
+  if (post && acao === 'huggy-renovacao') return huggy(req, res);
+  if (post && acao === 'atualizar-boletos-renovacao') return atualizarBoletos(req, res, sessao);
+  if (get && acao === 'email-renovacao') return listaEmail(req, res);
+  if (get && acao === 'notificacoes-renovacao') return notificacoes(res, sessao);
+  if (post && acao === 'previa-renovacao') return previa(req, res);
+  return erro(res, 405, 'metodo_nao_permitido', 'Método não permitido para esta ação.');
+}
+
+export const _interno = { projetar, gruposDoMes, estadoDoMes, limparEscolha, limparContatos, situacaoBoleto, ETAPAS_SEM_RESPOSTA, NOMES_CAMPOS };

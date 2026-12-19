@@ -1,0 +1,252 @@
+# Painel de Renovações: especificação
+
+Estado em 18/12/2026: **plano e esboço (`docs/esboco-renovacoes.html`) em aprovação, painel ainda não construído.** Este documento junta o
+processo de DEZ/26 (PDF "Processo de renovação automática – resumo para o painel") e as
+decisões da Maria tomadas na conversa de 18/12.
+
+## 1. Visão geral
+
+- **Onde fica:** aba "🔄 Renovações" em Gestão de clientes (`dashboard_carteiras.html`), página
+  `renovacoes.html`, ações em `api/_lib/renovacao-painel.js` chamadas por `api/clickup.js`.
+  Mesmo modelo dos painéis de Cancelamentos e Acompanhamento.
+- **Acesso:** só gestão. Quem conduz a renovação é a Maria.
+- **Dados:** lista nova "Renovações" no ClickUp, com um card por cliente por mês de renovação.
+  Os campos são achados pelo nome, e os detalhes ficam no campo de texto JSON "Painel - dados".
+- **Canal principal:** WhatsApp pelo uTalk, em lotes. O e-mail fica só para quem não responde.
+- **Sem atendente até a recusa:** o cliente aceita ou negocia numa página própria. Uma pessoa só
+  entra quando a negociação sai das regras.
+
+## 2. Fluxo do mês
+
+1. **Próximas renovações:** o painel lê no LondriConnect os contratos que terminam nos próximos
+   meses e mostra quantos clientes renovam em cada mês.
+2. **Iniciar validação do mês** (botão, gestão):
+   - monta a base: uma linha por cliente, com todos os contratos ativos lidos e as regras de
+     consolidação do PDF (itens somados, duplicados contam uma vez, retenção do Unique, à vista e
+     parcelado divididos pelos meses);
+   - cria os cards;
+   - puxa os contatos do LondriConnect;
+   - separa os produtos pelo último boleto;
+   - calcula o reajuste;
+   - aponta as exceções (seção 5).
+3. **Configuração inicial:** parâmetros gerais, mínimos por plano e regras para os grupos de
+   exceção (seção 4).
+4. **Validação:** a Maria resolve as pendências em lote ou caso a caso (mínimo à mão, reajuste
+   diferenciado, contato, inadimplência).
+5. **Iniciar fluxo automático** (botão, só com as pendências resolvidas ou aceitas):
+   - libera o disparo de WhatsApp em lotes;
+   - quem não responder em X dias entra na lista de e-mail.
+6. **Retorno do cliente** pela página de renovação (seção 6): aceite, valor proposto ou recusa.
+7. **Envio ao Financeiro:** a rotina agendada do Waipe Flow envia os Aptos ao Forms (seção 8).
+8. **Fechamento:** conferência do boleto do 1º vencimento e MRR efetivado (como no PDF).
+
+## 3. Produtos e reajuste no card
+
+- **Produtos vindos do boleto:** são separados pela descrição do último boleto no LondriConnect,
+  reaproveitando `itensDoBoleto` do painel de cancelamento.
+- **Usuários aparecem sempre** (Usuário adicional, Usuário Unique, Bime App), com quantidade e
+  valor, para mostrar o que compõe a mensalidade. Eles **vêm desmarcados**. Os outros produtos
+  vêm marcados para reajuste.
+- **Seletor de reajuste:** Automático (o critério do PDF), Valor de tabela, 15%, 10%, 5% ou
+  Personalizado. Ele vem preenchido com o resultado do critério e pode ser trocado.
+- **Personalizado:** o valor novo de cada produto marcado fica editável. É o caso de um cliente
+  com Gestor e Unique que precisa de reajustes diferentes em cada um.
+- **Cada linha marcada mostra a conta:** "R$ 336,44 → R$ 454,19 (+35%)".
+- **Avisos:**
+  - reajuste acima do teto;
+  - valor novo abaixo do mínimo;
+  - produto que não está na Tabela de Preços (Waipe e Classificador, por exemplo, ficam só com
+    o percentual).
+- **Card na lista:** mostra o **valor do reajuste** (R$/mês), como o "valor em risco" dos
+  cancelamentos. No detalhe ficam também a mensalidade atual e a nova mensalidade total.
+
+### Regras do critério automático (PDF)
+
+1. Diferença = tabela − plano. Se for de R$ 20 ou mais, o plano vai para a tabela.
+2. Se a diferença for menor que R$ 20 ou negativa, aplica 15%. Se o aumento passar de R$ 70, cai
+   para 10%, e depois para 5%.
+3. O Simplaz vai para a tabela do Simplaz.
+4. Teto de 35% da mensalidade atual e do plano.
+5. Nova mensalidade = mensalidade atual completa + reajuste.
+6. Exceções: Gestor + Unique (Unique acima da tabela não tem reajuste), reajuste manual e cliente
+   só Simplaz.
+
+## 4. Configuração (gestão)
+
+| Parâmetro | Padrão |
+|---|---|
+| Diferença mínima para ir à tabela | R$ 20,00 |
+| Percentual abaixo do mínimo | 15% |
+| Faixas de redução | 10% e 5% acima de R$ 70 |
+| Teto do reajuste | 35% da mensalidade e do plano |
+| Tolerância de retenção Unique | 1,5% e 6,15% |
+| Corte de inadimplência | mais de 3 parcelas vencidas |
+| Mínimo por plano | mínimo da Tabela de Preços (−15%; Simplaz −10%; NF-e mínimo fixo) |
+| Lote de WhatsApp | quantidade, dias, horários e intervalo entre mensagens |
+| Dias sem resposta para ir ao e-mail | a definir |
+
+- **Mínimos por grupo de exceção:** por exemplo, o NF-e Nuvem pago em promoção de R$ 19,90 a
+  R$ 63,70. A tela mostra quantos clientes estão no grupo, e a Maria define o mínimo do grupo.
+- **Regra do valor mínimo:** a Maria ainda vai definir.
+  - Ideia atual: quem já paga a tabela pode renovar pelo mesmo valor;
+  - quem está muito abaixo da tabela precisa de um reajuste mínimo.
+  - A estrutura fica pronta para receber a regra.
+- **A confirmar:** a Tabela de Preços tem mínimo fixo para o NF-e (R$ 148 Nuvem, R$ 130 Local),
+  mas a Maria disse que o NF-e não tem mínimo. Definir o que vale na renovação.
+- **Tabela de Preços em um só lugar:** os valores passam do `tabela-precos-cs.html` para um
+  arquivo usado pelas duas páginas.
+
+## 5. Exceções apontadas ao iniciar a validação
+
+- Reajuste preso no teto de 35% e ainda muito abaixo da tabela (com agrupamento por padrão de
+  valor, como o NF-e em promoção).
+- Produto fora da Tabela de Preços.
+- Cliente sem celular, ou com número de 10 dígitos que ganhou o 9 (precisa de confirmação).
+- Contrato com datafim acima de 12 meses, ou com início em 01/12 do ano anterior e 1 parcela:
+  foi o caso dos 12 clientes que ficaram fora da base em DEZ/26.
+- Cliente com mais de um contrato ativo.
+- Mais de 3 parcelas vencidas. Atraso de 1 parcela acima de 300 dias fica para conferir.
+- Mesmo e-mail ou telefone em mais de um CNPJ.
+- Valor que não existe como opção no Forms (Parcelado 6x, Gestor + Unique, prazo de 3 ou 9 meses).
+
+## 6. Página de renovação do cliente (low touch)
+
+O cliente recebe um link individual e assinado, no mesmo modelo de `confirmar-cancelamento.html`.
+
+1. **O cliente vê** o plano, a mensalidade atual e a nova mensalidade total, com os botões
+   **Aceitar** e **Não aceitar**.
+2. **Se aceitar**, o card vai para Apto, e a data de assinatura é a data do aceite.
+3. **Se não aceitar**, a página pergunta o motivo de forma convidativa.
+4. **Se o motivo for preço**, antes de qualquer outra coisa vem a pergunta aberta:
+   "Qual valor mensal faria mais sentido para você continuar com a gente?" (o texto final ainda
+   será ajustado).
+   - **Valor menor que a mensalidade atual:** aparece em vermelho "Este valor é inferior ao que
+     você já paga hoje", e a página não deixa enviar.
+   - **Valor igual ou acima do mínimo aceito:** a proposta é aceita automaticamente, e o card vai
+     para Apto com esse valor.
+   - **Valor entre a mensalidade atual e o mínimo:** o card vai para **Proposta do cliente**
+     (coluna amarela), e a Maria recebe o aviso no sino (seção 6.1).
+   - **Mínimo aceito** = itens sem reajuste + soma dos mínimos dos itens com reajuste. Ele nunca
+     fica abaixo da mensalidade atual.
+5. **Outros motivos** (trocar de sistema, não usa tudo, encerrando a empresa, outro): o cliente
+   pode deixar um comentário opcional, e o card vai para **Não aceitou**.
+   - Um card é criado no fluxo de Cancelamentos com o gerente de contas, para a tentativa de
+     retenção, com o link entre os dois cards.
+   - **Continua contando na renovação:** quantidade, mensalidade em risco, reajuste perdido e
+     motivo (seção 10).
+
+### 6.1 Resposta à proposta do cliente
+
+- **Onde aparece:** coluna "Proposta do cliente" no quadro, aviso no sino e indicador "Propostas
+  esperando você". O card abre na aba **Proposta**, com o que ele paga hoje, a nossa proposta, o
+  mínimo, o valor que ele propôs, o motivo e o comentário.
+- **Três respostas possíveis:**
+  - **Aceitar o valor proposto:** o card vai para Apto com esse valor, e a data de assinatura é a
+    data da proposta. O cliente recebe a confirmação.
+  - **Fazer uma contraproposta:** a Maria digita o valor. A tela avisa se ficar abaixo do que ele
+    já paga. O cliente recebe um link para a página em modo "resposta", com "Você propôs" e
+    "Podemos fazer", e só dois botões: **Aceitar a proposta** e **Não quero renovar**. Não há opção de "falar com alguém", para não incentivar novas rodadas de negociação. "Não quero renovar" mostra que o gerente de contas vai entrar em contato e leva o card para Não aceitou. O card fica em
+    "Proposta do cliente · aguardando resposta".
+  - **Passar para o gerente de contas:** o card vai para Negociação interna, e o gerente é avisado.
+- **Tom da mensagem:** sempre de resposta à proposta ("Obrigado por nos enviar a sua proposta…
+  analisamos e conseguimos chegar a…"), nunca como a primeira comunicação da renovação. Há três
+  modelos, um para cada resposta, e o texto pode ser ajustado antes de enviar.
+- **Envio:** sai na hora pelo uTalk, fora dos lotes, só para o contato do card.
+- **Proposta acima do mínimo:** não passa pela Maria. Vai direto para Apto, e a confirmação sai
+  sozinha.
+
+## 7. Contatos e comunicação
+
+- **Contatos já cadastrados:** o card nasce com os contatos preenchidos, na mesma estrutura de
+  contatos de Cancelamentos e Acompanhamento.
+  - Origem: celular e e-mail do LondriConnect (`financeiro_clientes` e `clientes`).
+  - O celular tem 11 dígitos com 9 depois do DDD. Um número de 10 dígitos ganha o 9 e fica
+    "a confirmar".
+- **Botão "Buscar WhatsApp na Huggy":**
+  - em lote, para os clientes sem celular;
+  - também dentro do card.
+  - Busca por e-mail, telefone ou nome da empresa. Precisa ampliar o `api/_lib/huggy.js`, que hoje
+    só lê pelo chat.
+- **WhatsApp pelo uTalk** (integração UMBLER_* que já existe):
+  - disparo em lotes pequenos, nos dias e horários configurados, para não bloquear o número;
+  - a mensagem leva o link da página de renovação;
+  - só são usados os telefones dos contatos do card.
+- **E-mail para quem não responde:** a lista de quem não respondeu sai pronta para o Marketing,
+  com razão social, plano, nova mensalidade total, telefone, e-mail e link da página.
+- **Opção para simplificar o e-mail:** o CS Hub já envia e-mail pelo Gmail (`enviarEmailGmail`).
+  Ele pode disparar o e-mail com o link direto, sem passar pelo Marketing e sem coletar retorno à
+  mão, porque a resposta volta pela página. A Maria decide.
+
+## 8. Envio ao Financeiro (Waipe Flow)
+
+- **Rotina agendada no Waipe Flow**, nos dias e horários escolhidos:
+  1. busca os Aptos no CS Hub;
+  2. envia cada um ao Forms "Comercial - Financeiro - CS", de 10 em 10;
+  3. avisa o CS Hub, que marca o card como Enviado ou grava o erro.
+- **No CS Hub:** endpoints próprios para a rotina, com chave de máquina. Eles só listam os Aptos já
+  no formato das colunas A a W e gravam o resultado. A chave fica nas credenciais do Waipe.
+- **A confirmar:** se o Forms exige login Google. Se exigir, a rotina do Waipe chama um script do
+  Google (web app) que faz o envio pelo FormApp.
+- **O disparo de WhatsApp em lotes** pode usar o mesmo modelo: uma rotina do Waipe chama
+  "disparar próximo lote" no CS Hub.
+
+## 8.1 Conferência dos boletos e contabilização
+
+- **Botão "Atualizar pelo LondriConnect"** no painel do mês. Não há rotina automática, para não
+  fazer consultas desnecessárias à API. A tela mostra a data da última conferência.
+- **O que a conferência faz** (mesma lógica do script "Verificar renovações"):
+  - **Boleto com reajuste pago:** o card vai para **Efetivado** e entra no MRR do fechamento.
+  - **Pagou o valor reajustado sem ter aceitado:** conta como aceite ("aceite pelo pagamento").
+    - Se ainda não foi ao Forms, vai para **Apto**, e a rotina do Waipe envia.
+    - Se já foi ao Forms, vai direto para **Efetivado**.
+  - **Boleto gerado sem reajuste ou com reajuste menor:** vira pendência para o Financeiro, com o
+    valor correto.
+  - **A vencer ou em atraso:** só atualiza a situação.
+  - **Falha na consulta:** fica como "não verificado" e nunca conta como "não encontrado".
+- **Como cada número é contado:**
+  - **Aceitos** = aceitou pelo link + proposta aceita (automática ou pela Maria) + aceite pelo
+    pagamento. O indicador mostra os três separados.
+  - **Efetivado** = boleto com reajuste pago. É o MRR incrementado do fechamento.
+  - **Não aceitou** continua na base do mês mesmo depois de ir para Cancelamentos.
+
+## 9. Etapas da lista (proposta)
+
+Base → Em validação → Pronto para disparo → WhatsApp enviado → E-mail enviado → Proposta do
+cliente → Aceitou (Apto) → Negociação interna → Enviado ao Financeiro → Efetivado.
+
+Saídas: Não aceitou (com card em Cancelamentos), Inadimplente fora do fluxo.
+
+## 10. Indicadores
+
+- **Cartão de cada mês:** o incremento do mês fica em verde no canto (reajuste dos aceitos e dos boletos pagos), para comparar os meses sem precisar abrir cada um.
+
+- **Clientes na base** e **reajuste previsto** (se todos aceitarem).
+- **Aceitos:** quantidade e reajuste, separados entre link, proposta e pagamento.
+- **Propostas esperando você.**
+- **Não aceitaram:** quantidade, **mensalidade em risco** (a mensalidade atual inteira) e
+  **reajuste perdido**, com a divisão por motivo.
+- **Enviados ao Financeiro** e aptos na fila do Waipe.
+- **Sem resposta**, e quantos já foram para o e-mail.
+- **Inadimplentes na base:** quantidade, **valor somado em aberto** e quantos ficaram fora do
+  fluxo, para decidir se esses clientes serão trabalhados ou tratados como desistentes.
+- **Funil do mês:** base → WhatsApp enviado → abriu o link → respondeu → aceitou → enviado ao
+  Financeiro → boleto pago, com as saídas ao lado (não aceitou, proposta esperando, negociação
+  interna, inadimplente fora do fluxo).
+- **Fechamento:** resultado da última conferência dos boletos (seção 8.1).
+- **MRR** previsto, aceito, negociado, enviado e efetivado, por plano e por regra.
+
+## 11. Ordem de construção
+
+1. Lista e campos no ClickUp (a Maria cria à mão, seguindo o passo a passo) e esboço visual do
+   card e da página do cliente.
+2. Base, cálculo, configuração, exceções e card com produtos (sem disparo).
+3. Contatos e Huggy, página de renovação do cliente, disparo de WhatsApp pelo uTalk em lotes.
+4. Endpoints da rotina e rotina do Waipe para o Forms.
+5. Fechamento e indicadores.
+
+## 12. Pendências da Maria
+
+- Regra do valor mínimo (por plano e por grupo de exceção).
+- Mínimo do NF-e na renovação.
+- Se o Forms do Financeiro exige login.
+- Dias sem resposta para ir ao e-mail, e se o e-mail sai pelo CS Hub ou pelo Marketing.

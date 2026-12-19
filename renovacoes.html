@@ -1,0 +1,1015 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Renovações · CS Hub</title>
+<style>
+:root{
+  --primary:#3A86FF;--primary-dark:#0A41B4;--primary-100:#DBEAFE;--primary-50:#EFF6FF;
+  --night:#000035;--text:#172033;--strong:#303030;--muted:#667085;--muted-2:#98A2B3;
+  --border:#E4E7EC;--border-2:#D0D5DD;--bg:#F7F8FC;--col:#EEF1F7;
+  --green:#166534;--green-bg:#DCFCE7;--yellow:#92400E;--yellow-bg:#FEF3C7;--red:#991B1B;--red-bg:#FEE2E2;
+  --roxo:#7C3AED;--teal:#0F766E;--teal-bg:#CCFBF1;
+}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--text);background:var(--bg);font-family:Inter,system-ui,sans-serif;font-size:13px}
+button,input,select,textarea{font:inherit}
+.oculto{display:none!important}
+.leve{font-weight:500;color:var(--muted)}
+
+/* Faixa do esboço */
+
+/* Topo */
+.topbar{position:sticky;top:31px;z-index:40;display:flex;align-items:center;gap:12px;min-height:54px;padding:0 22px;color:#fff;background:var(--night)}
+.brand{font-weight:800;font-size:14px}.brand span{color:#93C5FD;font-weight:700}
+.topbar .dir{margin-left:auto;display:flex;gap:10px;align-items:center}
+.sino{position:relative;width:36px;height:36px;border:0;border-radius:8px;background:rgba(255,255,255,.12);color:#fff;display:grid;place-items:center;cursor:pointer;font-size:16px}
+.sino .num{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#EF4444;color:#fff;font-size:10.5px;font-weight:800;display:grid;place-items:center;border:2px solid var(--night)}
+
+/* Comuns */
+.wrap{padding:18px 22px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 13px;border:0;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700;color:#344054;background:#F2F4F7}
+.btn:hover{background:#E4E7EC}
+.btn.prim{color:#fff;background:var(--primary)}.btn.prim:hover{background:var(--primary-dark)}
+.btn.verde{color:#fff;background:#16A34A}.btn.verde:hover{background:#15803D}
+.btn.sec{background:#fff;border:1px solid var(--border-2)}
+.btn.peq{min-height:30px;padding:0 10px;font-size:11.5px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.bloco{background:#fff;border:1px solid var(--border);border-radius:10px;padding:16px 18px;margin-bottom:16px}
+.bloco h3{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:13px;color:var(--strong)}
+.bloco h3 .dica{font-weight:500;color:var(--muted);font-size:11.5px}
+.bloco h3 .dir{margin-left:auto}
+.selo{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#F2F4F7;color:#344054;white-space:nowrap}
+.selo.azul{background:var(--primary-50);color:#1E3A8A}
+.selo.verde{background:var(--green-bg);color:var(--green)}
+.selo.amarelo{background:var(--yellow-bg);color:var(--yellow)}
+.selo.vermelho{background:var(--red-bg);color:var(--red)}
+.selo.roxo{background:#F3E8FF;color:#6B21A8}
+.selo.etapa{background:#F59E0B;color:#fff}
+.kv small{display:block;margin-bottom:3px;color:var(--muted);font-size:10px}
+.kv div,.kv b{font-size:12px;font-weight:700}
+.campo label{display:block;margin-bottom:5px;color:#344054;font-size:11px;font-weight:700}
+.campo input,.campo select,.campo textarea{width:100%;min-height:36px;padding:7px 10px;border:1px solid var(--border-2);border-radius:7px;background:#fff;color:var(--text);font-size:12px}
+.campo textarea{min-height:90px;resize:vertical}
+.campos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 16px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;color:var(--muted);font-size:10.5px;font-weight:700;padding:8px 10px;border-bottom:1px solid var(--border);text-transform:uppercase;letter-spacing:.03em}
+td{padding:9px 10px;border-bottom:1px solid #F2F4F7;vertical-align:middle}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+td input{width:110px;min-height:30px;padding:4px 8px;border:1px solid var(--border-2);border-radius:6px;text-align:right}
+.nota{display:flex;gap:10px;margin:0 0 16px;padding:10px 12px;border:1px dashed #F59E0B;border-radius:8px;background:#FFFBEB;color:#78350F;font-size:11.5px;line-height:1.5}
+.nota b{white-space:nowrap}
+
+/* ===== TELA 1: painel ===== */
+.meses{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+.mes{min-width:210px;padding:12px 14px;border:1.5px solid var(--border);border-radius:10px;background:#fff;cursor:pointer;text-align:left}
+.mes{position:relative}
+.mes .inc{position:absolute;top:10px;right:12px;font-size:12px;font-weight:800;color:var(--green);background:var(--green-bg);padding:2px 8px;border-radius:999px}
+.mes .inc.zero{color:var(--muted-2);background:#F2F4F7}
+.mes.on{border-color:var(--primary);background:var(--primary-50)}
+.mes b{display:block;font-size:14px;color:var(--strong)}
+.mes small{display:block;color:var(--muted);font-size:11px;margin:2px 0 7px}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.tile.perda{border-color:#FCA5A5;background:#FEF2F2}.tile.perda b{color:var(--red)}
+.funil-wrap{display:grid;grid-template-columns:minmax(0,1fr) 190px;gap:16px;align-items:end}
+.saidas{display:grid;gap:6px}
+.saidas small{font-size:10.5px;color:var(--muted);font-weight:700}
+.saida{padding:7px 10px;border-radius:8px;font-size:11.5px;font-weight:600}
+.saida b{font-size:13px;margin-right:4px}.saida span{font-size:10.5px;opacity:.8}
+.saida.vermelho{background:var(--red-bg);color:var(--red)}.saida.amarelo{background:var(--yellow-bg);color:var(--yellow)}.saida.cinza{background:#F2F4F7;color:#475467}
+.motivo-barras{display:grid;gap:8px}
+.motivo-barras div{display:grid;grid-template-columns:190px minmax(0,1fr) 120px;gap:10px;align-items:center;font-size:12px}
+.motivo-barras i{display:block;height:10px;border-radius:5px;background:#F87171}
+.motivo-barras b{text-align:right;font-size:11.5px}
+.coluna.destaque-col{background:#FEF3C7}
+.coluna.perda-col{background:#FEE2E2}
+.op{display:flex;gap:12px;align-items:flex-start;padding:13px 15px;border:1.5px solid var(--border);border-radius:10px;background:#fff;cursor:pointer;text-align:left;width:100%}
+.op.on{border-color:var(--primary);background:var(--primary-50)}
+.op b{display:block;font-size:13px;color:var(--strong);margin-bottom:2px}
+.op .t{font-size:11.5px;color:var(--muted)}
+.op .radio{width:16px;height:16px;border-radius:50%;border:2px solid var(--border-2);margin-top:2px;flex:0 0 auto}
+.op.on .radio{border-color:var(--primary);box-shadow:inset 0 0 0 3px #fff;background:var(--primary)}
+.ops{display:grid;gap:8px}
+.proposta-box{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.proposta-box div{padding:11px 12px;border-radius:9px;background:#F9FAFB;border:1px solid var(--border)}
+.proposta-box small{display:block;font-size:10.5px;color:var(--muted);margin-bottom:3px}
+.proposta-box b{font-size:16px}
+.proposta-box .dele{background:#FFFBEB;border-color:#FCD34D}.proposta-box .dele b{color:var(--yellow)}
+.tile{background:#fff;border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+.tile small{display:block;color:var(--muted);font-size:10.5px;margin-bottom:4px}
+.tile b{font-size:19px;color:var(--strong)}
+.tile span{display:block;font-size:10.5px;color:var(--muted);margin-top:2px}
+.tile.destaque{border-color:#BBF7D0;background:#F0FDF4}.tile.destaque b{color:var(--green)}
+.tile.alerta{border-color:#FCD34D;background:#FFFBEB}.tile.alerta b{color:var(--yellow)}
+.funil{display:flex;gap:4px;align-items:flex-end;height:120px;margin-top:4px}
+.funil div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;height:100%}
+.funil i{display:block;width:100%;border-radius:6px 6px 0 0;background:var(--primary)}
+.funil div:nth-child(n+5) i{background:#16A34A}
+.funil b{font-size:12px}.funil small{font-size:10px;color:var(--muted);text-align:center;line-height:1.2}
+.barra-acao{display:flex;gap:10px;align-items:center;padding:12px 16px;border-radius:10px;background:var(--primary-50);border:1px solid #BFDBFE;color:#1E3A8A;margin-bottom:16px;flex-wrap:wrap}
+.barra-acao b{font-size:13px}
+.barra-acao .dir{margin-left:auto;display:flex;gap:8px}
+.toolbar{display:flex;gap:8px;margin-bottom:12px;align-items:center;flex-wrap:wrap}
+.toolbar input,.toolbar select{min-height:34px;padding:6px 10px;border:1px solid var(--border-2);border-radius:7px;background:#fff;font-size:12px}
+.toolbar input{width:260px}
+.quadro{display:flex;gap:12px;overflow-x:auto;padding-bottom:12px}
+.coluna{flex:0 0 250px;background:var(--col);border-radius:9px;padding:11px;min-height:420px}
+.coluna h4{display:flex;align-items:center;gap:6px;margin:0 0 10px;font-size:12px}
+.coluna h4 .cont{margin-left:auto;font-size:10.5px;color:var(--muted);font-weight:700}
+.coluna h4 .soma{display:block;font-size:10.5px;color:var(--green);font-weight:700}
+.card{position:relative;background:#fff;border:1px solid var(--border);border-radius:8px;padding:11px;margin-bottom:9px;cursor:pointer}
+.card:hover{border-color:var(--primary)}
+.card h5{margin:0 0 3px;font-size:12px;padding-right:14px}
+.card .m{color:var(--muted);font-size:11px;margin-bottom:7px}
+.card .v{font-weight:800;font-size:13px;color:var(--green);margin-bottom:7px}
+.card .v small{font-weight:600;color:var(--muted);font-size:10.5px}
+.card .tags{display:flex;gap:4px;flex-wrap:wrap}
+.card .tags .selo{font-size:10px;padding:2px 7px}
+.card .novidade{position:absolute;top:11px;right:11px;width:9px;height:9px;border-radius:50%;background:#EF4444}
+
+/* ===== TELA 2: validação ===== */
+.passos-topo{display:flex;gap:0;margin-bottom:16px;background:#fff;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.passos-topo div{flex:1;padding:11px 14px;font-size:12px;font-weight:700;color:var(--muted);border-right:1px solid var(--border);display:flex;gap:8px;align-items:center}
+.passos-topo div:last-child{border-right:0}
+.passos-topo .n{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:11px;background:#F2F4F7}
+.passos-topo .feito{color:var(--green)}.passos-topo .feito .n{background:var(--green-bg);color:var(--green)}
+.passos-topo .agora{color:var(--primary-dark);background:var(--primary-50)}.passos-topo .agora .n{background:var(--primary);color:#fff}
+.grade2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:16px;align-items:start}
+.excecao{border:1px solid var(--border);border-radius:10px;margin-bottom:10px;background:#fff;overflow:hidden}
+.excecao.ok{border-color:#BBF7D0}
+.exc-cab{display:flex;gap:12px;align-items:center;padding:12px 14px;cursor:pointer}
+.exc-cab .qtd{min-width:38px;height:30px;border-radius:8px;display:grid;place-items:center;font-weight:800;font-size:13px;background:var(--yellow-bg);color:var(--yellow)}
+.excecao.ok .qtd{background:var(--green-bg);color:var(--green)}
+.excecao.grave .qtd{background:var(--red-bg);color:var(--red)}
+.exc-cab b{display:block;font-size:12.5px;color:var(--strong)}
+.exc-cab span{font-size:11.5px;color:var(--muted)}
+.exc-cab .selo{margin-left:auto}
+.exc-corpo{display:none;padding:12px 14px 14px;border-top:1px solid #F2F4F7;background:#FCFCFD}
+.excecao.aberta .exc-corpo{display:block}
+.exc-acoes{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:10px}
+.exc-acoes .campo{width:180px}
+.rodape-val{position:sticky;bottom:0;display:flex;align-items:center;gap:12px;padding:12px 22px;background:#fff;border-top:1px solid var(--border);margin:0 -22px -18px}
+.progresso{flex:1;max-width:340px;height:8px;border-radius:4px;background:#F2F4F7;overflow:hidden}
+.progresso i{display:block;height:100%;background:#16A34A;border-radius:4px}
+
+/* ===== TELA 3: modal ===== */
+.overlay{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:44px 24px 20px;background:rgba(0,0,53,.45)}
+.modal{width:min(1160px,100%);height:min(880px,100%);display:flex;flex-direction:column;background:#fff;border-radius:14px;box-shadow:0 24px 64px rgba(0,0,53,.35);overflow:hidden}
+.cab{padding:16px 24px 0;border-bottom:1px solid var(--border)}
+.cab-linha{display:flex;align-items:flex-start;gap:14px}
+.avatar{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:var(--primary-50);color:var(--primary-dark);font-weight:800;font-size:14px;flex:0 0 auto}
+.cab h2{margin:0;font-size:17px;color:var(--strong)}
+.cab .sub{margin-top:3px;color:var(--muted);font-size:12px}
+.selos{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+.cab-dados{margin-left:auto;display:flex;gap:20px;align-items:flex-start}
+.cab-dados .kv b{font-size:15px;color:var(--strong)}
+.cab-dados .kv.reaj b{color:var(--green)}
+.fechar{width:34px;height:34px;border:0;border-radius:8px;background:#F2F4F7;display:grid;place-items:center;cursor:pointer;color:#344054;font-size:16px}
+.etapas{display:flex;margin:12px 0 0;padding:0;list-style:none}
+.etapas li{flex:1;padding:0 0 8px;font-size:10.5px;color:var(--muted-2);font-weight:600;text-align:center}
+.etapas li::before{content:"";display:block;height:4px;border-radius:2px;margin:0 2px 6px;background:var(--border)}
+.etapas li.feito::before{background:#93C5FD}
+.etapas li.atual{color:var(--primary-dark)}.etapas li.atual::before{background:var(--primary)}
+.abas{display:flex;gap:4px}
+.aba{display:inline-flex;align-items:center;gap:7px;padding:11px 14px;border:0;background:none;cursor:pointer;color:var(--muted);font-weight:700;font-size:12.5px;border-bottom:2px solid transparent;margin-bottom:-1px}
+.aba[aria-selected=true]{color:var(--primary-dark);border-bottom-color:var(--primary)}
+.corpo{flex:1;overflow:auto;padding:20px 24px;background:#FCFCFD}
+.painel{display:none}.painel.ativo{display:block}
+.grade{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:18px;align-items:start}
+.rodape{display:flex;align-items:center;gap:10px;padding:12px 24px;border-top:1px solid var(--border);background:#fff}
+.rodape .msg{margin-right:auto;color:var(--muted);font-size:11.5px}
+
+/* Reajuste por produto */
+.regras{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.regra{padding:7px 12px;border:1px solid var(--border-2);border-radius:999px;background:#fff;font-size:11.5px;font-weight:700;color:#344054;cursor:pointer}
+.regra.on{border-color:var(--primary);background:var(--primary-50);color:var(--primary-dark)}
+.regra small{font-weight:500;color:var(--muted)}
+.prod-lista{display:grid;gap:6px}
+.prod{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 12px;border:1px solid var(--border);border-radius:8px;background:#fff;font-size:12px}
+.prod input[type=checkbox]{accent-color:#16A34A;width:15px;height:15px;cursor:pointer}
+.prod.on{border-color:#86EFAC;background:#F0FDF4}
+.prod .nome b{font-weight:700}
+.prod .nome small{display:block;color:var(--muted);font-size:10.5px;margin-top:1px}
+.prod .conta{display:flex;align-items:center;gap:8px;justify-content:flex-end;font-variant-numeric:tabular-nums;white-space:nowrap}
+.prod .conta .de{color:var(--muted);font-weight:600}
+.prod .conta .para{font-weight:800}
+.prod .conta .pct{font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:999px;background:var(--green-bg);color:var(--green)}
+.prod .conta .pct.teto{background:var(--yellow-bg);color:var(--yellow)}
+.prod .conta input{width:96px;min-height:30px;padding:4px 8px;border:1px solid var(--primary);border-radius:6px;text-align:right;font-weight:800}
+.prod .aviso-linha{grid-column:2/-1;font-size:10.5px;color:var(--yellow);font-weight:600}
+.resumo-reaj{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.resumo-reaj div{padding:10px 12px;border-radius:8px;background:#F9FAFB;border:1px solid var(--border)}
+.resumo-reaj small{display:block;font-size:10.5px;color:var(--muted);margin-bottom:2px}
+.resumo-reaj b{font-size:15px}
+.resumo-reaj .verde{background:#F0FDF4;border-color:#BBF7D0}.resumo-reaj .verde b{color:var(--green)}
+.obs-fin{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;line-height:1.55;padding:10px 12px;border-radius:8px;background:#F9FAFB;border:1px solid var(--border);color:#344054;white-space:pre-wrap}
+.kvs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px}
+
+/* Contatos */
+.contato{border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:10px;background:#fff}
+.contato-cab{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.contato-cab b{font-size:12.5px}
+.contato .campos{grid-template-columns:repeat(3,minmax(0,1fr))}
+
+/* Linha do tempo */
+.timeline{position:relative;display:grid;gap:14px;margin:0;padding:0;list-style:none}
+.timeline::before{position:absolute;top:5px;bottom:5px;left:5px;width:1px;background:var(--border-2);content:""}
+.ev{position:relative;display:grid;grid-template-columns:12px 1fr;gap:12px}
+.ev .dot{position:relative;z-index:1;width:11px;height:11px;margin-top:3px;border:2px solid #fff;border-radius:50%;background:var(--primary);box-shadow:0 0 0 1px var(--primary)}
+.ev.cliente .dot{background:#16A34A;box-shadow:0 0 0 1px #16A34A}
+.ev.sistema .dot{background:var(--muted-2);box-shadow:0 0 0 1px var(--muted-2)}
+.ev strong{display:block;margin-bottom:3px;font-size:12px;color:var(--strong)}
+.ev p{margin:0 0 4px;color:#475467;font-size:11.5px;line-height:1.45}
+.ev time{color:var(--muted-2);font-size:10px}
+.zap{max-width:360px;padding:10px 12px;border-radius:10px;background:#DCF8C6;border:1px solid #C5E8B0;font-size:12.5px;line-height:1.5;white-space:pre-wrap}
+.zap a{color:#0A41B4;font-weight:700}
+
+/* Forms */
+.forms td:first-child{width:46px;color:var(--muted);font-weight:700}
+.forms td:nth-child(2){color:var(--muted);width:42%}
+.forms td:last-child{font-weight:700}
+
+/* ===== TELA 4: página do cliente ===== */
+.cliente-fundo{min-height:calc(100vh - 31px);display:flex;justify-content:center;align-items:flex-start;padding:40px 16px;background:linear-gradient(180deg,#000035 0,#000035 220px,#F7F8FC 220px)}
+.cliente-wrap{width:100%;max-width:480px}
+.cliente-logo{color:#fff;font-weight:800;font-size:18px;margin-bottom:18px;display:flex;align-items:center;gap:10px}
+.cliente-logo i{width:30px;height:30px;border-radius:8px;background:var(--primary);display:inline-block}
+.cartao{background:#fff;border-radius:16px;box-shadow:0 16px 40px rgba(0,0,53,.15);padding:26px 24px}
+.cartao h1{margin:0 0 6px;font-size:20px;color:var(--strong);line-height:1.3}
+.cartao p{margin:0 0 14px;font-size:13.5px;color:#475467;line-height:1.55}
+.valores{display:grid;gap:8px;margin:16px 0}
+.valores div{display:flex;justify-content:space-between;align-items:center;padding:11px 14px;border-radius:10px;background:#F9FAFB;font-size:13px}
+.valores .nova{background:var(--primary-50);border:1px solid #BFDBFE}
+.valores .nova b{font-size:20px;color:var(--primary-dark)}
+.itens-cli{font-size:12px;color:var(--muted);margin:-4px 0 14px;line-height:1.6}
+.btns-cli{display:grid;gap:10px;margin-top:18px}
+.btns-cli .btn{min-height:46px;font-size:14px;border-radius:10px}
+.motivos{display:grid;gap:8px;margin:14px 0}
+.motivos label{display:flex;gap:10px;align-items:center;padding:12px 14px;border:1.5px solid var(--border);border-radius:10px;cursor:pointer;font-size:13.5px;font-weight:600}
+.motivos label:has(input:checked){border-color:var(--primary);background:var(--primary-50)}
+.motivos input{accent-color:var(--primary);width:16px;height:16px}
+.valor-justo{position:relative;margin:14px 0 6px}
+.valor-justo span{position:absolute;left:14px;top:50%;transform:translateY(-50%);font-weight:800;color:var(--muted);font-size:16px}
+.valor-justo input{width:100%;min-height:54px;padding:10px 14px 10px 46px;border:1.5px solid var(--border-2);border-radius:12px;font-size:20px;font-weight:800}
+.valor-justo input:focus{outline:0;border-color:var(--primary);box-shadow:0 0 0 3px rgba(58,134,255,.15)}
+.valor-justo.erro input{border-color:#DC2626;box-shadow:0 0 0 3px rgba(220,38,38,.12)}
+.erro-msg{color:#DC2626;font-size:12.5px;font-weight:700;min-height:18px}
+.ref{font-size:12px;color:var(--muted)}
+.sucesso{text-align:center}
+.sucesso .ic{width:56px;height:56px;border-radius:50%;margin:0 auto 14px;display:grid;place-items:center;font-size:26px;background:var(--green-bg);color:var(--green)}
+.sucesso .ic.azul{background:var(--primary-50);color:var(--primary-dark)}
+
+/* Página real */
+.login-overlay{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,var(--night) 0%,#001050 60%,#000028 100%)}
+.login-card{background:rgba(255,255,255,.06);border:1px solid rgba(168,197,255,.25);border-radius:16px;padding:2.5rem;width:100%;max-width:380px}
+.login-logo{text-align:center;font-size:22px;font-weight:800;color:#fff;margin-bottom:1.2rem}.login-logo span{color:var(--primary)}
+.login-sub{font-size:13px;color:rgba(255,255,255,.55);text-align:center;margin-bottom:1.2rem}
+.login-input{width:100%;padding:11px 14px;border-radius:8px;border:1px solid rgba(168,197,255,.2);background:rgba(255,255,255,.08);color:#fff;font-size:14px;outline:none;margin-bottom:12px}
+.login-btn{width:100%;min-height:44px;border-radius:8px;border:none;background:var(--primary);color:#fff;font-size:14px;font-weight:700;cursor:pointer}
+.login-error{font-size:12px;color:#FDA4AF;text-align:center;margin-top:8px;min-height:18px}
+.topbar{top:0}
+.topbar .dir button.topo{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border:0;border-radius:7px;font-size:12px;font-weight:700;color:#fff;background:rgba(255,255,255,.12);cursor:pointer}
+body.embutido .topbar{position:static}
+.vistas{display:flex;gap:4px;margin-bottom:16px;border-bottom:1px solid var(--border)}
+.vista{padding:10px 14px;border:0;background:none;cursor:pointer;color:var(--muted);font-weight:700;font-size:12.5px;border-bottom:2px solid transparent;margin-bottom:-1px}
+.vista.on{color:var(--primary-dark);border-bottom-color:var(--primary)}
+.estado{padding:40px;text-align:center;color:var(--muted);background:#fff;border:1px dashed var(--border-2);border-radius:10px}
+.aviso{padding:10px 12px;border-radius:8px;background:var(--yellow-bg);color:var(--yellow);font-size:12px;margin-bottom:14px}
+.aviso.erro{background:var(--red-bg);color:var(--red)}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:200;padding:10px 16px;border-radius:8px;background:#101828;color:#fff;font-size:12.5px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:90vw}
+.toast.erro{background:#B42318}
+.overlay{padding:24px}
+.notif-pop{position:absolute;right:22px;top:58px;width:380px;max-height:70vh;overflow:auto;background:#fff;border:1px solid var(--border);border-radius:10px;box-shadow:0 18px 40px rgba(0,0,53,.2);z-index:60;color:var(--text)}
+.notif-pop .it{padding:10px 14px;border-bottom:1px solid #F2F4F7;cursor:pointer}
+.notif-pop .it:hover{background:var(--primary-50)}
+.notif-pop .it b{display:block;font-size:12px}.notif-pop .it span{font-size:11.5px;color:var(--muted)}
+.notif-pop .it time{font-size:10px;color:var(--muted-2)}
+.mini{font-size:11px;color:var(--muted)}
+.linha-acoes{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.excecao .exc-corpo table td{padding:6px 8px}
+.contato .campos{grid-template-columns:repeat(4,minmax(0,1fr))}
+.contato .acoes{display:flex;gap:8px;align-items:center;margin-left:auto}
+.contato label.chk{display:flex;gap:6px;align-items:center;font-size:11.5px;font-weight:600;color:#344054}
+textarea.msg{width:100%;min-height:160px;padding:10px 12px;border:1px solid var(--border-2);border-radius:8px;font-size:12.5px;line-height:1.5;resize:vertical}
+.erro-inline{color:#DC2626;font-size:12px;font-weight:700;min-height:16px;margin-top:4px}
+.tabela-email td{font-size:11.5px}
+@media (max-width:1000px){.grade,.grade2,.funil-wrap{grid-template-columns:1fr!important}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.cab-linha{flex-wrap:wrap}.cab-dados{margin-left:0}}
+</style>
+</head>
+<body>
+<script>if(window.self!==window.top)document.body.classList.add('embutido')</script>
+
+<div class="login-overlay" id="login-overlay">
+  <div class="login-card">
+    <div class="login-logo">CS <span>Hub</span></div>
+    <div class="login-sub">Renovações</div>
+    <input class="login-input" type="password" id="login-input" placeholder="Senha de acesso" onkeydown="if(event.key==='Enter')doLogin()">
+    <button class="login-btn" type="button" onclick="doLogin()">Entrar</button>
+    <div class="login-error" id="login-error"></div>
+  </div>
+</div>
+
+<div class="topbar">
+  <div class="brand">CS Hub <span id="brand-mes">· Renovações</span></div>
+  <div class="dir">
+    <button class="topo" type="button" onclick="carregar()">Atualizar</button>
+    <span class="selo" id="user-badge" style="background:rgba(255,255,255,.12);color:#fff"></span>
+    <button class="sino" type="button" aria-label="Notificações" onclick="abrirNotifs()">🔔<span class="num oculto" id="notif-num">0</span></button>
+  </div>
+</div>
+<div class="notif-pop oculto" id="notif-pop"></div>
+
+<div class="wrap" id="app">
+  <div class="estado">Carregando…</div>
+</div>
+
+<div class="overlay oculto" id="overlay" onclick="if(event.target===this)fecharCard()">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-card" id="modal"></div>
+</div>
+
+<script>
+'use strict';
+let session=null,dados=null,mesSel=null,vista='painel',filtro={busca:'',plano:'',regra:'',alerta:''};
+let aberto=null,abaCard='reajuste',escolha=null,previaCalc=null,contatosEd=null,respProp='aceitar';
+const ETAPAS_QUADRO=['em validação','pronto para disparo','whatsapp enviado','e-mail enviado','proposta do cliente','apto','negociação interna','enviado ao financeiro','efetivado','não aceitou','inadimplente'];
+const NOME_ETAPA={'em validação':'Em validação','pronto para disparo':'Pronto para disparo','whatsapp enviado':'WhatsApp enviado','e-mail enviado':'E-mail enviado','proposta do cliente':'Proposta do cliente','apto':'Aceitou (Apto)','negociação interna':'Negociação interna','enviado ao financeiro':'Enviado ao Financeiro','efetivado':'Efetivado','não aceitou':'Não aceitou','inadimplente':'Inadimplente (fora do fluxo)'};
+const ACEITE=new Set(['apto','enviado ao financeiro','efetivado']);
+const SEM_RESPOSTA=new Set(['em validação','pronto para disparo','whatsapp enviado','e-mail enviado']);
+const REGRAS=[['auto','Automático'],['tabela','Valor de tabela'],['15','15%'],['10','10%'],['5','5%'],['pers','Personalizado']];
+const MOTIVO_NOME={preco:'O valor ficou alto',nao_usa:'Não uso tudo o que contratei',trocar:'Vou trocar de sistema',encerrando:'Estou encerrando a empresa',outro:'Outro motivo'};
+
+const esc=(s)=>String(s??'').replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const reais=(v)=>'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const dataBr=(ms)=>ms?new Date(ms).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'}):'';
+const dataHora=(ms)=>ms?new Date(ms).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+const isoBr=(iso)=>iso?String(iso).slice(0,10).split('-').reverse().join('/'):'';
+const numBr=(s)=>{const t=String(s??'').trim().replace(/[R$\s]/g,'');if(!t)return null;const n=Number(t.includes(',')?t.replace(/\./g,'').replace(',','.'):t);return Number.isFinite(n)?n:null;};
+const fmtNum=(v)=>v==null?'':Number(v).toFixed(2).replace('.',',');
+function toast(msg,erro){const t=document.createElement('div');t.className='toast'+(erro?' erro':'');t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),erro?6000:3500);}
+
+async function api(url,opts){
+  const r=await fetch(url,{credentials:'same-origin',...opts});
+  let data={};try{data=await r.json();}catch(_){}
+  if(r.status===401&&data.code==='sessao_invalida'){encerrarSessao('Sua sessão expirou. Entre novamente.');throw new Error('sessao');}
+  if(!r.ok){const e=new Error(data.error||data.mensagem||('Erro '+r.status));e.status=r.status;e.code=data.code;throw e;}
+  return data;
+}
+const apiPost=(acao,body)=>api('/api/clickup?action='+acao,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+const apiGet=(acao,params)=>api('/api/clickup?action='+acao+(params?'&'+new URLSearchParams(params):''));
+
+// ── Sessão ───────────────────────────────────────────────
+function aplicarSessao(s){
+  session={nivel:s.nivel,nome:s.nome};
+  document.getElementById('login-overlay').style.display='none';
+  document.getElementById('user-badge').textContent=s.nome||'';
+  if(s.nivel!=='gestao'){document.getElementById('app').innerHTML='<div class="estado">O Painel de Renovações é da gestão.</div>';return;}
+  carregar();carregarNotifs();
+}
+async function doLogin(){
+  const inp=document.getElementById('login-input'),err=document.getElementById('login-error');
+  err.textContent='';if(!inp.value){err.textContent='Digite a senha.';return;}
+  try{const s=await api('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({senha:inp.value})});inp.value='';aplicarSessao(s);}
+  catch(e){err.textContent=e.message||'Senha incorreta.';}
+}
+function encerrarSessao(msg){session=null;document.getElementById('login-error').textContent=msg;document.getElementById('login-overlay').style.display='flex';}
+async function restaurarSessao(){
+  try{const r=await fetch('/api/login',{credentials:'same-origin'});if(r.status===401){let d={};try{d=await r.json();}catch(_){}if(d.expirada)encerrarSessao('Sua sessão expirou. Entre novamente.');return;}
+    if(!r.ok)return;const s=await r.json();if(s&&s.autenticado)aplicarSessao(s);}catch(_){}
+}
+
+// ── Dados ────────────────────────────────────────────────
+async function carregar(mes){
+  if(mes)mesSel=mes;
+  try{
+    dados=await apiGet('renovacoes',mesSel?{mes:mesSel}:null);
+    mesSel=dados.mes;
+    document.getElementById('brand-mes').textContent='· Renovações · '+dados.rotulo;
+    render();
+  }catch(e){if(e.message!=='sessao')document.getElementById('app').innerHTML='<div class="estado">Não foi possível carregar: '+esc(e.message)+'</div>';}
+}
+function casoPorId(id){return (dados?.casos||[]).find((c)=>c.id===id);}
+
+// ── Indicadores ──────────────────────────────────────────
+function indicadores(casos){
+  const soma=(l,f)=>l.reduce((t,c)=>t+(f(c)||0),0);
+  const fora=casos.filter((c)=>c.status==='não aceitou');
+  const ativos=casos.filter((c)=>c.status!=='não aceitou');
+  const aceitos=casos.filter((c)=>ACEITE.has(c.status));
+  const por=(k)=>aceitos.filter((c)=>(c.painel?.aceitePor||'manual')===k).length;
+  const inad=casos.filter((c)=>(c.painel?.inadimplencia?.parcelas||0)>0);
+  const comunicou=casos.filter((c)=>(c.painel?.comunicacao||[]).some((x)=>x.canal==='whatsapp'||x.canal==='email')||['whatsapp enviado','e-mail enviado'].includes(c.status));
+  const abriu=casos.filter((c)=>c.painel?.abriuEm);
+  const respondeu=casos.filter((c)=>c.painel?.retorno||c.painel?.proposta||c.painel?.recusa);
+  const enviados=casos.filter((c)=>['enviado ao financeiro','efetivado'].includes(c.status));
+  const pagos=casos.filter((c)=>c.painel?.boleto?.situacao==='pago_reajustado');
+  const motivos={};for(const c of fora){const m=MOTIVO_NOME[c.painel?.recusa?.motivo]||c.motivo||'Sem motivo';motivos[m]=motivos[m]||{qtd:0,valor:0};motivos[m].qtd++;motivos[m].valor+=c.calc.atual;}
+  return {
+    base:casos.length,previsto:soma(ativos,(c)=>c.calc.final.reajuste),
+    aceitos:aceitos.length,incremento:soma(aceitos,(c)=>c.calc.final.reajuste),porLink:por('link'),porProposta:por('proposta'),porPagamento:por('pagamento'),porManual:por('manual'),
+    propostas:casos.filter((c)=>c.status==='proposta do cliente'&&!c.painel?.contra).length,
+    aguardandoContra:casos.filter((c)=>c.status==='proposta do cliente'&&c.painel?.contra).length,
+    naoAceitou:fora.length,emRisco:soma(fora,(c)=>c.calc.atual),reajustePerdido:soma(fora,(c)=>c.calc.final.reajuste),motivos,
+    enviados:enviados.length,aptos:casos.filter((c)=>c.status==='apto').length,
+    semResposta:casos.filter((c)=>SEM_RESPOSTA.has(c.status)).length,email:casos.filter((c)=>c.status==='e-mail enviado').length,
+    inad:inad.length,inadValor:soma(inad,(c)=>c.painel.inadimplencia.valor),inadFora:casos.filter((c)=>c.status==='inadimplente').length,
+    negociacao:casos.filter((c)=>c.status==='negociação interna').length,
+    funil:[['Base',casos.length],['Comunicado',comunicou.length],['Abriu o link',abriu.length],['Respondeu',respondeu.length],['Aceitou',aceitos.length+casos.filter((c)=>c.painel?.aceitePor&&!ACEITE.has(c.status)&&c.status!=='não aceitou').length],['Enviado ao Financeiro',enviados.length],['Boleto pago',pagos.length]],
+  };
+}
+
+// ── Render principal ─────────────────────────────────────
+function render(){
+  const app=document.getElementById('app');
+  const m=dados.meta;
+  let avisos='';
+  if(m.faltando?.length)avisos+=`<div class="aviso erro">Falta criar na lista Renovações do ClickUp: ${esc(m.faltando.join(', '))}.</div>`;
+  if(m.faltandoEtapas?.length)avisos+=`<div class="aviso">Etapas que não existem na lista: ${esc(m.faltandoEtapas.join(', '))}.</div>`;
+  const meses=dados.meses.map((x)=>`<button class="mes ${x.mes===mesSel?'on':''}" type="button" onclick="carregar('${x.mes}')"><span class="inc ${x.incremento?'':'zero'}">${x.incremento?'+'+reais(x.incremento):'—'}</span><b>${esc(x.rotulo)}</b><small>${x.base} cliente${x.base===1?'':'s'}${x.cards?'':' no LondriConnect'}</small><span class="selo ${x.estado==='fluxo rodando'?'azul':x.estado==='em validação'?'amarelo':''}">${esc(x.estado.charAt(0).toUpperCase()+x.estado.slice(1))}</span></button>`).join('');
+  const pend=dados.grupos.filter((g)=>!g.ok).length;
+  app.innerHTML=`${avisos}<div class="meses">${meses}</div>
+  <div class="vistas"><button class="vista ${vista==='painel'?'on':''}" type="button" onclick="trocarVista('painel')">Painel do mês</button><button class="vista ${vista==='validacao'?'on':''}" type="button" onclick="trocarVista('validacao')">Validação e configuração${pend&&!dados.config.fluxoIniciado?` <span class="selo amarelo">${pend}</span>`:''}</button></div>
+  <div id="corpo-vista"></div>`;
+  if(vista==='validacao')renderValidacao();else renderPainel();
+}
+function trocarVista(v){vista=v;render();}
+
+function renderPainel(){
+  const el=document.getElementById('corpo-vista');
+  const casos=dados.casos;
+  const cfg=dados.config;
+  if(!casos.length){
+    el.innerHTML=`<div class="barra-acao"><b>${esc(dados.rotulo)} ainda não foi iniciado.</b><span>A base vem do LondriConnect: contratos ativos que terminam no mês anterior.</span><div class="dir"><button class="btn prim" type="button" onclick="trocarVista('validacao')">Ir para a validação</button></div></div>`;
+    return;
+  }
+  const k=indicadores(casos);
+  const maxF=Math.max(1,...k.funil.map((f)=>f[1]));
+  const motivos=Object.entries(k.motivos).sort((a,b)=>b[1].qtd-a[1].qtd);
+  const maxM=Math.max(1,...motivos.map((x)=>x[1].qtd));
+  const conf=cfg.ultimaConferencia;
+  const lote=cfg.lote||{};
+  const filaWaipe=k.aptos;
+  const barraFluxo=cfg.fluxoIniciado?'':`<div class="barra-acao"><b>Fluxo automático ainda não iniciado.</b><span>${dados.grupos.filter((g)=>!g.ok).length} grupo(s) de exceção para validar.</span><div class="dir"><button class="btn prim" type="button" onclick="trocarVista('validacao')">Validar e iniciar</button></div></div>`;
+  el.innerHTML=`${barraFluxo}
+  <div class="tiles">
+    <div class="tile"><small>Clientes na base</small><b>${k.base}</b><span>${k.inadFora} fora do fluxo por inadimplência</span></div>
+    <div class="tile destaque"><small>Reajuste previsto</small><b>${reais(k.previsto)}</b><span>por mês, se todos aceitarem</span></div>
+    <div class="tile destaque"><small>Aceitos</small><b>${k.aceitos} · +${reais(k.incremento)}</b><span>${k.porLink} pelo link · ${k.porProposta} por proposta · ${k.porPagamento} pagando o boleto${k.porManual?` · ${k.porManual} pelo CS`:''}</span></div>
+    <div class="tile alerta" style="cursor:pointer" onclick="filtrarEtapa('proposta do cliente')"><small>Propostas esperando você</small><b>${k.propostas}</b><span>${k.aguardandoContra} aguardando resposta à contraproposta</span></div>
+    <div class="tile perda"><small>Não aceitaram</small><b>${k.naoAceitou} · ${reais(k.emRisco)}/mês</b><span>mensalidade em risco · reajuste perdido ${reais(k.reajustePerdido)}</span></div>
+    <div class="tile"><small>Enviados ao Financeiro</small><b>${k.enviados}</b><span>${filaWaipe} aptos na fila do Waipe</span></div>
+    <div class="tile"><small>Sem resposta</small><b>${k.semResposta}</b><span>${k.email} já foram para o e-mail</span></div>
+    <div class="tile perda"><small>Inadimplentes na base</small><b>${k.inad} · ${reais(k.inadValor)}</b><span>em aberto · ${k.inadFora} fora do fluxo (mais de ${dados.config.parametros.corteParcelas} parcelas)</span></div>
+  </div>
+  <div class="grade2" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)">
+    <div class="bloco"><h3>Funil do mês <span class="dica">${esc(dados.rotulo)}</span></h3>
+      <div class="funil-wrap"><div class="funil">${k.funil.map(([n,v])=>`<div><b>${v}</b><i style="height:${Math.max(3,Math.round(v/maxF*100))}%"></i><small>${n}</small></div>`).join('')}</div>
+      <div class="saidas"><small>Saídas do funil</small>
+        <div class="saida vermelho"><b>${k.naoAceitou}</b> Não aceitou <span>→ Cancelamentos</span></div>
+        <div class="saida amarelo"><b>${k.propostas}</b> Proposta esperando você</div>
+        <div class="saida amarelo"><b>${k.negociacao}</b> Negociação interna</div>
+        <div class="saida cinza"><b>${k.inadFora}</b> Inadimplente fora do fluxo</div>
+      </div></div>
+    </div>
+    <div class="bloco"><h3>Disparos e rotinas</h3>
+      <table>
+        <tr><td><b>WhatsApp (uTalk)</b><br><span class="leve">${cfg.fluxoIniciado?`${casos.filter((c)=>c.status==='pronto para disparo').length} prontos para disparo`:'libera ao iniciar o fluxo'}${lote.dias?` · ${esc(lote.dias)} ${esc(lote.horarios||'')}`:''}</span></td><td class="num"><button class="btn prim peq" type="button" ${cfg.fluxoIniciado?'':'disabled'} onclick="dispararLote(this)">Disparar próximo lote</button></td></tr>
+        <tr><td><b>E-mail para quem não respondeu</b><br><span class="leve">depois de ${lote.diasEmail||5} dias sem resposta, ou sem celular</span></td><td class="num"><button class="btn sec peq" type="button" onclick="abrirListaEmail()">Ver lista</button></td></tr>
+        <tr><td><b>Envio ao Forms (Waipe Flow)</b><br><span class="leve">rotina agendada envia os Aptos e marca "Enviado ao Financeiro"</span></td><td class="num"><span class="selo ${filaWaipe?'amarelo':'verde'}">${filaWaipe} na fila</span></td></tr>
+      </table>
+      <div class="mini" style="margin-top:8px">Lotes pequenos para não bloquear o número: no máximo 5 por clique.</div>
+    </div>
+  </div>
+  <div class="grade2" style="grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)">
+    <div class="bloco"><h3>Não aceitaram · motivos <span class="dica">${k.naoAceitou} cliente${k.naoAceitou===1?'':'s'}</span><span class="dir"><button class="btn sec peq" type="button" onclick="filtrarEtapa('não aceitou')">Ver lista</button></span></h3>
+      ${motivos.length?`<div class="motivo-barras">${motivos.map(([n,v])=>`<div><span>${esc(n)}</span><i style="width:${Math.round(v.qtd/maxM*100)}%"></i><b>${v.qtd} · ${reais(v.valor)}</b></div>`).join('')}</div>`:'<div class="mini">Nenhuma recusa até agora.</div>'}
+      <div class="leve" style="margin-top:10px;font-size:11px">O valor é a mensalidade atual (o que pode ser perdido). Cada recusa vira um card em Cancelamentos com o gerente de contas, e continua contando aqui.</div>
+    </div>
+    <div class="bloco"><h3>Fechamento · boletos <span class="dica">${conf?'conferido em '+dataHora(conf.em):'ainda não conferido'}</span><span class="dir"><button class="btn prim peq" type="button" onclick="atualizarBoletos(this)">Atualizar pelo LondriConnect</button></span></h3>
+      ${renderFechamento(casos)}
+    </div>
+  </div>
+  <div class="toolbar">
+    <input type="search" placeholder="Buscar por razão social, CNPJ ou ID Núcleo" value="${esc(filtro.busca)}" oninput="filtro.busca=this.value;renderQuadro()">
+    <select onchange="filtro.plano=this.value;renderQuadro()"><option value="">Todos os planos</option>${['Gestor','Unique','Gestor + Unique','Só Simplaz'].map((p)=>`<option ${filtro.plano===p?'selected':''}>${p}</option>`).join('')}</select>
+    <select onchange="filtro.regra=this.value;renderQuadro()"><option value="">Todas as regras</option>${['Automático','Valor de tabela','15%','10%','5%','Teto 35%','Personalizado'].map((p)=>`<option ${filtro.regra===p?'selected':''}>${p}</option>`).join('')}</select>
+    <select onchange="filtro.alerta=this.value;renderQuadro()"><option value="">Qualquer situação</option><option value="sem_celular" ${filtro.alerta==='sem_celular'?'selected':''}>Sem celular</option><option value="proposta" ${filtro.alerta==='proposta'?'selected':''}>Com valor proposto</option><option value="inad" ${filtro.alerta==='inad'?'selected':''}>Com parcela em aberto</option></select>
+  </div>
+  <div class="quadro" id="quadro"></div>`;
+  renderQuadro();
+}
+
+function renderFechamento(casos){
+  const cont={pago_reajustado:[],gerado_reajustado:[],gerado_sem_reajuste:[],pago_sem_reajuste:[],nao_gerado:[]};
+  let nv=0;
+  for(const c of casos){const s=c.painel?.boleto?.situacao;if(s&&cont[s])cont[s].push(c);}
+  const conf=dados.config.ultimaConferencia;if(conf?.resumo)nv=conf.resumo.naoVerificados||0;
+  const porPag=casos.filter((c)=>c.painel?.aceitePor==='pagamento').length;
+  const soma=(l)=>l.reduce((t,c)=>t+c.calc.final.reajuste,0);
+  const pend=[...cont.gerado_sem_reajuste,...cont.pago_sem_reajuste];
+  return `<table>
+    <tr><td><b>Boleto com reajuste pago</b><br><span class="leve">vai para Efetivado e entra no MRR do fechamento</span></td><td class="num"><span class="selo verde">${cont.pago_reajustado.length} · +${reais(soma(cont.pago_reajustado))}</span></td></tr>
+    <tr><td><b>Pagou o valor reajustado sem ter aceitado</b><br><span class="leve">conta como aceite; sem Forms vai para Apto, com Forms vai para Efetivado</span></td><td class="num"><span class="selo azul">${porPag}</span></td></tr>
+    <tr><td><b>Boleto gerado sem reajuste ou com reajuste menor</b><br><span class="leve">pendência para o Financeiro, com o valor certo</span></td><td class="num"><span class="selo ${pend.length?'vermelho':''}">${pend.length}</span></td></tr>
+    <tr><td><b>Boleto com reajuste a vencer</b></td><td class="num"><span class="selo">${cont.gerado_reajustado.length}</span></td></tr>
+    <tr><td><b>Boleto ainda não gerado</b></td><td class="num"><span class="selo">${cont.nao_gerado.length}</span></td></tr>
+    <tr><td><b>Não verificado</b> <span class="leve">(falha na consulta, não conta como "não encontrado")</span></td><td class="num"><span class="selo">${nv}</span></td></tr>
+  </table>${pend.length?`<div class="linha-acoes"><button class="btn sec peq" type="button" onclick="copiarPendencias()">Copiar pendências para o Financeiro</button></div>`:''}`;
+}
+function copiarPendencias(){
+  const l=dados.casos.filter((c)=>['gerado_sem_reajuste','pago_sem_reajuste'].includes(c.painel?.boleto?.situacao));
+  const txt=['Razão social\tCNPJ\tVencimento\tValor gerado\tValor correto',...l.map((c)=>[c.razao,c.cnpj,isoBr(c.painel.boleto.vencimento),fmtNum(c.painel.boleto.valor),fmtNum(c.calc.final.nova)].join('\t'))].join('\n');
+  navigator.clipboard.writeText(txt).then(()=>toast('Pendências copiadas. Cole no e-mail ou na planilha do Financeiro.'));
+}
+
+function planoDe(c){
+  const f=new Set(c.calc.linhas.filter((l)=>!l.usuario).map((l)=>(l.chave||'').split('-')[0]));
+  if(f.has('gestor')&&f.has('unique'))return 'Gestor + Unique';
+  if(f.has('unique'))return 'Unique';
+  if(f.has('gestor'))return 'Gestor';
+  if(f.has('simplaz'))return 'Só Simplaz';
+  return 'Outro';
+}
+function filtrarEtapa(e){filtro.etapa=e;renderQuadro();document.getElementById('quadro')?.scrollIntoView({behavior:'smooth'});}
+function renderQuadro(){
+  const q=document.getElementById('quadro');if(!q)return;
+  const b=filtro.busca.trim().toLowerCase();
+  const lista=dados.casos.filter((c)=>{
+    if(b&&!(`${c.razao} ${c.cnpj} ${c.idNucleo||''}`.toLowerCase().includes(b)))return false;
+    if(filtro.plano&&planoDe(c)!==filtro.plano)return false;
+    if(filtro.regra&&(c.calc.negociado?'Personalizado':c.calc.regraCampo)!==filtro.regra)return false;
+    if(filtro.alerta==='sem_celular'&&!c.excecoes.includes('sem_celular'))return false;
+    if(filtro.alerta==='proposta'&&!c.painel?.proposta)return false;
+    if(filtro.alerta==='inad'&&!(c.painel?.inadimplencia?.parcelas>0))return false;
+    return true;
+  });
+  const etapas=ETAPAS_QUADRO.filter((e)=>dados.meta.etapas.some((x)=>x.nome===e)||lista.some((c)=>c.status===e));
+  q.innerHTML=(filtro.etapa?`<div style="flex:0 0 100%;margin-bottom:-4px"><span class="selo azul">Mostrando: ${esc(NOME_ETAPA[filtro.etapa]||filtro.etapa)}</span> <button class="btn sec peq" type="button" onclick="filtro.etapa='';renderQuadro()">Mostrar todas</button></div>`:'')+
+  etapas.filter((e)=>!filtro.etapa||filtro.etapa===e).map((e)=>{
+    const cards=lista.filter((c)=>c.status===e);
+    const perda=e==='não aceitou';
+    const soma=cards.reduce((t,c)=>t+(perda?c.calc.atual:c.calc.final.reajuste),0);
+    return `<div class="coluna ${e==='proposta do cliente'?'destaque-col':perda?'perda-col':''}"><h4><span>${esc(NOME_ETAPA[e]||e)}<span class="soma" ${perda?'style="color:var(--red)"':''}>${perda?reais(soma)+'/mês em risco':'+'+reais(soma)+'/mês'}</span></span><span class="cont">${cards.length}</span></h4>
+    ${cards.map((c)=>cardHtml(c,perda)).join('')||'<div class="mini">Nenhum card.</div>'}</div>`;
+  }).join('');
+}
+function cardHtml(c,perda){
+  const tags=[];
+  if(c.calc.noTeto)tags.push('<span class="selo amarelo">Teto 35%</span>');
+  else if(c.calc.negociado)tags.push('<span class="selo roxo">Negociado</span>');
+  else tags.push(`<span class="selo">${esc(c.calc.regraCampo)}</span>`);
+  if(c.excecoes.includes('sem_celular'))tags.push('<span class="selo vermelho">Sem celular</span>');
+  if(c.painel?.proposta&&c.status==='proposta do cliente')tags.push(`<span class="selo amarelo">${c.painel.contra?'Contraproposta '+reais(c.painel.contra.valor):'Propôs '+reais(c.painel.proposta.valor)}</span>`);
+  if(c.painel?.inadimplencia?.parcelas)tags.push(`<span class="selo vermelho">${c.painel.inadimplencia.parcelas} em aberto</span>`);
+  if(c.painel?.abriuEm&&SEM_RESPOSTA.has(c.status))tags.push('<span class="selo azul">Abriu o link</span>');
+  const nova=c.status==='proposta do cliente'&&c.painel?.proposta&&!c.painel?.contra;
+  return `<div class="card" onclick="abrirCard('${c.id}')">${nova?'<span class="novidade"></span>':''}<h5>${esc(c.razao)}</h5><div class="m">${esc(planoDe(c))} · ${reais(c.calc.atual)}${c.gerente?' · '+esc(c.gerente):''}</div>
+  ${perda?`<div class="v" style="color:var(--red)">${reais(c.calc.atual)} <small>/mês de mensalidade · → Cancelamentos</small></div>`:`<div class="v">+${reais(c.calc.final.reajuste)} <small>/mês de reajuste</small></div>`}
+  <div class="tags">${tags.join('')}</div></div>`;
+}
+
+// ── Ações do painel ──────────────────────────────────────
+async function dispararLote(btn){
+  if(!confirm('Disparar o próximo lote de WhatsApp (até 5 mensagens) pelo número do uTalk?'))return;
+  btn.disabled=true;
+  try{const r=await apiPost('disparar-lote-renovacao',{mes:mesSel,quantidade:5});toast(`${r.enviados.length} enviada(s)${r.falhas.length?`, ${r.falhas.length} com falha`:''}. Restam ${r.restantes} na fila${r.semWhats?` e ${r.semWhats} sem WhatsApp`:''}.`,r.falhas.length>0);await carregar();}
+  catch(e){toast(e.message,true);btn.disabled=false;}
+}
+async function atualizarBoletos(btn){
+  btn.disabled=true;btn.textContent='Conferindo…';
+  try{const r=await apiPost('atualizar-boletos-renovacao',{mes:mesSel});
+    if(r.falhou)toast('O LondriConnect não respondeu. Nada foi marcado (fica como "não verificado").',true);
+    else toast(`${r.verificados} conferidos: ${r.efetivados} efetivados, ${r.aceitesPorPagamento} aceites pelo pagamento, ${r.pendencias.length} pendência(s) para o Financeiro.${r.maisEscritas?' Clique de novo para continuar.':''}`);
+    await carregar();}
+  catch(e){toast(e.message,true);btn.disabled=false;btn.textContent='Atualizar pelo LondriConnect';}
+}
+async function abrirListaEmail(){
+  const md=document.getElementById('modal');
+  document.getElementById('overlay').classList.remove('oculto');
+  md.innerHTML='<div class="cab" style="padding-bottom:14px"><h2>Lista para o e-mail</h2></div><div class="corpo">Carregando…</div>';
+  try{
+    const r=await apiGet('email-renovacao',{mes:mesSel});
+    const linhas=r.linhas;
+    window._listaEmail=linhas;
+    md.innerHTML=`<div class="cab" style="padding-bottom:14px"><div class="cab-linha"><div><h2>Lista para o e-mail · ${esc(dados.rotulo)}</h2><div class="sub">Quem recebeu WhatsApp há mais de ${r.dias} dias sem responder, e quem não tem celular. Cada linha leva o link da página de renovação.</div></div><div class="cab-dados"><button class="fechar" type="button" onclick="fecharCard()">✕</button></div></div></div>
+    <div class="corpo"><table class="tabela-email"><thead><tr><th>Razão social</th><th>Plano</th><th class="num">Nova mensalidade</th><th>Telefone</th><th>E-mail</th></tr></thead><tbody>${linhas.map((l)=>`<tr><td>${esc(l.razao)}</td><td>${esc(l.plano)}</td><td class="num">${reais(l.nova)}</td><td>${esc(l.telefone)}</td><td>${esc(l.email)}</td></tr>`).join('')||'<tr><td colspan="5" class="mini">Ninguém na lista agora.</td></tr>'}</tbody></table></div>
+    <div class="rodape"><span class="msg">${linhas.length} cliente(s). Depois do envio, marque cada card como "E-mail enviado".</span><button class="btn sec" type="button" ${linhas.length?'':'disabled'} onclick="marcarEmailEnviado(this)">Marcar como e-mail enviado</button><button class="btn prim" type="button" ${linhas.length?'':'disabled'} onclick="copiarListaEmail()">Copiar para a planilha do Marketing</button></div>`;
+  }catch(e){md.querySelector('.corpo').textContent=e.message;}
+}
+function copiarListaEmail(){
+  const l=window._listaEmail||[];
+  const txt=['Razão social\tPlano\tNova mensalidade total\tTelefone\tE-mail\tLink',...l.map((x)=>[x.razao,x.plano,fmtNum(x.nova),x.telefone?'55'+x.telefone:'',x.email,x.link].join('\t'))].join('\n');
+  navigator.clipboard.writeText(txt).then(()=>toast('Lista copiada. Cole na planilha do Marketing.'));
+}
+async function marcarEmailEnviado(btn){
+  const l=(window._listaEmail||[]).filter((x)=>x.etapa!=='e-mail enviado');
+  if(!l.length){toast('Todos já estão em "E-mail enviado".');return;}
+  if(!confirm(`Mover ${l.length} card(s) para "E-mail enviado"?`))return;
+  btn.disabled=true;let ok=0;
+  for(const x of l){try{await apiPost('salvar-renovacao',{id:x.id,status:'e-mail enviado',registro:'Incluído na lista de e-mail para o Marketing.'});ok++;}catch(e){toast(e.message,true);break;}}
+  toast(`${ok} card(s) movidos.`);fecharCard();carregar();
+}
+
+// ── Validação e configuração ─────────────────────────────
+function renderValidacao(){
+  const el=document.getElementById('corpo-vista');
+  const cfg=dados.config;const p=cfg.parametros;const casos=dados.casos;
+  const iniciado=casos.length>0;
+  const grupos=dados.grupos;
+  const ok=grupos.filter((g)=>g.ok).length;
+  const comCel=casos.filter((c)=>!c.excecoes.includes('sem_celular')).length;
+  const confirmar=casos.filter((c)=>c.excecoes.includes('nono_digito')).length;
+  const semCel=casos.filter((c)=>c.excecoes.includes('sem_celular')&&c.status!=='não aceitou');
+  const chavesNaBase=new Set(casos.flatMap((c)=>c.calc.linhas.map((l)=>l.chave)).filter(Boolean));
+  const tabela=dados.tabela.filter((t)=>!iniciado||chavesNaBase.has(t.chave));
+  const passo=!iniciado?1:cfg.fluxoIniciado?4:ok<grupos.length?2:3;
+  el.innerHTML=`<div class="passos-topo">
+    <div class="${iniciado?'feito':'agora'}"><span class="n">${iniciado?'✓':'1'}</span>${iniciado?`Base montada · ${casos.length} clientes`:'Montar a base'}</div>
+    <div class="${passo===2?'agora':passo>2?'feito':''}"><span class="n">${passo>2?'✓':'2'}</span>Regras e exceções</div>
+    <div class="${passo===3?'agora':passo>3?'feito':''}"><span class="n">${passo>3?'✓':'3'}</span>Contatos</div>
+    <div class="${cfg.fluxoIniciado?'feito':''}"><span class="n">${cfg.fluxoIniciado?'✓':'4'}</span>${cfg.fluxoIniciado?'Fluxo iniciado em '+dataBr(cfg.fluxoIniciado):'Iniciar fluxo automático'}</div>
+  </div>
+  ${!cfg.fluxoIniciado?`<div class="barra-acao"><b>${iniciado?'Atualizar a base':'Iniciar validação'} de ${esc(dados.rotulo)}</b><span>Lê no LondriConnect os contratos que terminam no mês anterior, cria um card por cliente, puxa contatos e produtos e calcula o reajuste. ${iniciado?'Só cria os cards que ainda faltam.':''}</span><div class="dir"><button class="btn prim" type="button" id="btn-validacao" onclick="iniciarValidacao(this)">${iniciado?'Buscar clientes novos':'Iniciar validação'}</button></div></div>`:''}
+  <div class="grade2">
+    <div>
+      <div class="bloco"><h3>Regras gerais <span class="dica">valem para todo o mês</span><span class="dir"><button class="btn sec peq" type="button" onclick="restaurarPadrao()">Restaurar padrão</button></span></h3>
+        <div class="campos" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+          <div class="campo"><label for="p-dif">Diferença mínima para ir à tabela (R$)</label><input id="p-dif" value="${fmtNum(p.difMinTabela)}"></div>
+          <div class="campo"><label for="p-pct1">Percentual abaixo da diferença (%)</label><input id="p-pct1" value="${p.pct1}"></div>
+          <div class="campo"><label for="p-pct2">Reduz para (%)</label><input id="p-pct2" value="${p.pct2}"></div>
+          <div class="campo"><label for="p-pct3">E depois para (%)</label><input id="p-pct3" value="${p.pct3}"></div>
+          <div class="campo"><label for="p-lim">Reajuste máximo antes de reduzir (R$)</label><input id="p-lim" value="${fmtNum(p.limiteReducao)}"></div>
+          <div class="campo"><label for="p-teto">Teto do reajuste (% da mensalidade)</label><input id="p-teto" value="${p.tetoPct}"></div>
+          <div class="campo"><label for="p-corte">Corte de inadimplência (mais de N parcelas)</label><input id="p-corte" value="${p.corteParcelas}"></div>
+          <div class="campo"><label for="p-ret">Retenção Unique (tolerância, %)</label><input id="p-ret" value="${p.retencoesUnique.map((x)=>String(x).replace('.',',')).join('; ')}"></div>
+        </div>
+        <div class="linha-acoes"><button class="btn prim peq" type="button" onclick="salvarRegras(this)">Salvar regras</button><span class="mini">Ao salvar, o reajuste de todos os cards do mês é recalculado.</span></div>
+      </div>
+      <div class="bloco"><h3>Valor mínimo por plano <span class="dica">usado na proposta do cliente</span></h3>
+        <div class="nota" style="margin-bottom:12px"><b>A definir:</b> a regra final do mínimo é sua. O padrão é o mínimo da Tabela de Preços (quem já paga a tabela pode renovar pelo mesmo valor, porque o mínimo nunca fica abaixo do que o cliente paga hoje).</div>
+        <table><thead><tr><th>Plano</th><th class="num">Tabela</th><th class="num">Mínimo</th></tr></thead><tbody>
+        ${tabela.map((t)=>`<tr><td>${esc(t.nome)}${/nfe/.test(t.chave)?' <span class="selo amarelo">confirmar</span>':''}</td><td class="num">${reais(t.tabela)}</td><td class="num"><input data-min="${t.chave}" value="${fmtNum(cfg.minimos?.[t.chave]??t.minimoPadrao)}" placeholder="sem mínimo"></td></tr>`).join('')}
+        </tbody></table>
+        <div class="linha-acoes"><button class="btn prim peq" type="button" onclick="salvarMinimos(this)">Salvar mínimos</button><span class="mini">${iniciado?'Mostra só os planos que aparecem na base do mês.':''}</span></div>
+      </div>
+      <div class="bloco"><h3>Lotes e e-mail</h3>
+        <div class="campos" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+          <div class="campo"><label for="l-dias">Dias dos lotes de WhatsApp</label><input id="l-dias" value="${esc(cfg.lote?.dias||'seg a sex')}"></div>
+          <div class="campo"><label for="l-hor">Horários</label><input id="l-hor" value="${esc(cfg.lote?.horarios||'9h, 11h, 14h, 16h')}"></div>
+          <div class="campo"><label for="l-qtd">Mensagens por lote</label><input id="l-qtd" value="${cfg.lote?.quantidade||10}"></div>
+          <div class="campo"><label for="l-email">Dias sem resposta até ir para o e-mail</label><input id="l-email" value="${cfg.lote?.diasEmail||5}"></div>
+        </div>
+        <div class="linha-acoes"><button class="btn prim peq" type="button" onclick="salvarLote(this)">Salvar</button><span class="mini">Os dias e horários servem para a rotina agendada do Waipe. Pelo painel, o disparo é manual.</span></div>
+      </div>
+    </div>
+    <div>
+      <div class="bloco"><h3>O que precisa da sua validação <span class="dica">clique para abrir</span><span class="dir selo ${ok===grupos.length?'verde':'amarelo'}">${grupos.length-ok} de ${grupos.length} pendentes</span></h3>
+        ${grupos.length?grupos.map(grupoHtml).join(''):`<div class="mini">${iniciado?'Nenhuma exceção: todos caíram nas regras comuns.':'Inicie a validação para ver as exceções.'}</div>`}
+      </div>
+      ${(cfg.suspeitos||[]).length?`<div class="bloco"><h3>Contratos para conferir <span class="dica">à vista com fim possivelmente gravado errado</span></h3>
+        <div class="mini" style="margin-bottom:8px">Em DEZ/26, contratos assim deixaram 12 clientes fora da base. Confira no LondriConnect e inclua os que renovam neste mês.</div>
+        <table><thead><tr><th>Cliente</th><th>Contrato</th><th class="num">Mensalidade</th><th></th></tr></thead><tbody>
+        ${cfg.suspeitos.map((s)=>`<tr><td>${esc(s.razao)}</td><td>${isoBr(s.inicio)} a ${isoBr(s.fim)} · ${esc(s.forma)}</td><td class="num">${reais(s.mensalidade)}</td><td class="num"><button class="btn sec peq" type="button" onclick="incluirSuspeito('${esc(s.clienteId)}',this)">Incluir na base</button></td></tr>`).join('')}
+        </tbody></table></div>`:''}
+      <div class="bloco"><h3>Contatos <span class="dica">passo 3</span></h3>
+        <div class="kvs" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+          <div class="kv"><small>Com celular (WhatsApp)</small><b>${comCel} de ${casos.length}</b></div>
+          <div class="kv"><small>Celular "a confirmar" (ganhou o 9)</small><b>${confirmar}</b></div>
+          <div class="kv"><small>Sem celular</small><b style="color:var(--red)">${semCel.length}</b></div>
+        </div>
+        <div class="linha-acoes"><button class="btn prim peq" type="button" ${semCel.length?'':'disabled'} onclick="huggyLote(this)">Buscar WhatsApp na Huggy (${semCel.length} clientes)</button><span class="mini" id="huggy-prog"></span></div>
+        <div class="leve" style="margin-top:8px;font-size:11px">Quem continuar sem celular entra direto na lista do e-mail.</div>
+      </div>
+    </div>
+  </div>
+  ${iniciado&&!cfg.fluxoIniciado?`<div class="rodape-val">
+    <div class="progresso"><i style="width:${grupos.length?Math.round(ok/grupos.length*100):100}%"></i></div>
+    <span class="leve">${ok} de ${grupos.length} grupos resolvidos</span>
+    <span style="margin-left:auto" class="leve">Ao iniciar, os cards em validação vão para "Pronto para disparo"</span>
+    <button class="btn verde" type="button" ${ok<grupos.length?'disabled':''} onclick="iniciarFluxo(this)">Iniciar fluxo automático</button>
+  </div>`:''}`;
+}
+const DESC_GRUPO={
+  fora_tabela:'Produto que não está na Tabela de Preços: fica só com o percentual. Confira nos cards.',
+  sem_celular:'Sem celular no LondriConnect. Use a busca na Huggy ou cadastre no card. Sem celular, vai para a lista de e-mail.',
+  nono_digito:'Número de 10 dígitos que ganhou o 9. Confirme antes do disparo, se possível.',
+  varios_contratos:'Mais de um contrato ativo no LondriConnect. Os itens vêm do último boleto, que pode somar os contratos.',
+  inadimplente:'Ficam fora do fluxo automático (etapa Inadimplente). Dá para reincluir pelo card, com reajuste negociado.',
+  atraso_longo:'1 parcela em aberto há mais de 300 dias: pode ser boleto sem baixa. Confira com o Financeiro.',
+  contato_compartilhado:'O mesmo e-mail ou telefone aparece em mais de um CNPJ (mesmo grupo). O cliente recebe uma mensagem por empresa.',
+  forms_sem_opcao:'Parcelado diferente de 12x, prazo diferente de anual ou semestral, ou Gestor + Unique. Podem precisar de envio manual ao Forms.',
+  sem_itens:'Não foi possível ler os produtos do último boleto. Atualize os produtos no card.',
+};
+function grupoHtml(g){
+  const teto=g.codigo.startsWith('teto:');
+  const grave=teto||g.codigo==='sem_itens';
+  return `<div class="excecao ${g.ok?'ok':grave?'grave':''}" id="g-${esc(g.codigo)}"><div class="exc-cab" onclick="this.parentNode.classList.toggle('aberta')"><span class="qtd">${g.qtd}</span><div><b>${esc(g.titulo)}</b><span>${teto?'Com o teto de 35%, ainda ficam muito abaixo da tabela. Defina um novo valor para o grupo, ou mantenha o teto, e o mínimo para a negociação.':esc(DESC_GRUPO[g.codigo]||'')}</span></div><span class="selo ${g.ok?'verde':grave?'vermelho':'amarelo'}">${g.ok?'ok':'pendente'}</span></div>
+  <div class="exc-corpo"><table><thead><tr><th>Cliente</th><th class="num">Hoje</th><th class="num">Nova</th><th class="num">Reajuste</th></tr></thead><tbody>${g.casos.slice(0,40).map((c)=>`<tr style="cursor:pointer" onclick="abrirCard('${c.id}')"><td>${esc(c.razao)}</td><td class="num">${reais(c.atual)}</td><td class="num">${reais(c.nova)}</td><td class="num">+${reais(c.reajuste)}</td></tr>`).join('')}</tbody></table>
+  <div class="exc-acoes">${teto?`<div class="campo"><label>Novo valor do produto (R$, opcional)</label><input id="gv-${esc(g.codigo)}" value="${fmtNum(g.valor)}" placeholder="mantém o teto"></div><div class="campo"><label>Mínimo para negociação (R$)</label><input id="gm-${esc(g.codigo)}" value="${fmtNum(g.minimo)}" placeholder="padrão da tabela"></div>`:''}
+  <button class="btn prim peq" type="button" onclick="resolverGrupo('${esc(g.codigo)}',true,this)">${g.ok?'Atualizar':'Marcar como resolvido'}</button>${g.ok?`<button class="btn sec peq" type="button" onclick="resolverGrupo('${esc(g.codigo)}',false,this)">Reabrir</button>`:''}</div></div></div>`;
+}
+async function iniciarValidacao(btn){
+  btn.disabled=true;let total=0,criados=0,gerentes=new Set();
+  try{
+    for(let i=0;i<60;i++){
+      btn.textContent=criados?`Criando cards… ${criados}`:'Lendo o LondriConnect…';
+      const r=await apiPost('iniciar-validacao-renovacao',{mes:mesSel});
+      total=r.total;criados+=r.criados;(r.gerentesSemOpcao||[]).forEach((g)=>gerentes.add(g));
+      if(!r.restantes)break;
+      await new Promise((ok)=>setTimeout(ok,1500));
+    }
+    toast(`Base com ${total} clientes. ${criados} card(s) criados.${gerentes.size?` Gerentes sem opção no campo do ClickUp: ${[...gerentes].join(', ')}.`:''}`);
+    await carregar();
+  }catch(e){toast(e.message,true);btn.disabled=false;btn.textContent='Tentar de novo';if(criados)carregar();}
+}
+function lerParametros(){
+  const v=(id)=>numBr(document.getElementById(id).value);
+  return {difMinTabela:v('p-dif'),pct1:v('p-pct1'),pct2:v('p-pct2'),pct3:v('p-pct3'),limiteReducao:v('p-lim'),tetoPct:v('p-teto'),corteParcelas:v('p-corte'),
+    retencoesUnique:document.getElementById('p-ret').value.split(/[;\s]+/).map(numBr).filter((x)=>x>0)};
+}
+async function salvarConfig(corpo,btn,msg){
+  if(btn)btn.disabled=true;
+  try{await apiPost('config-renovacao',{mes:mesSel,...corpo});toast(msg||'Salvo.');await carregar();}
+  catch(e){toast(e.message,true);if(btn)btn.disabled=false;}
+}
+const salvarRegras=(btn)=>salvarConfig({parametros:lerParametros()},btn,'Regras salvas. Reajustes recalculados.');
+const restaurarPadrao=()=>{if(confirm('Voltar as regras gerais para o padrão do processo?'))salvarConfig({parametros:dados.config.padrao},null,'Regras restauradas.');};
+function salvarMinimos(btn){
+  const mins={};document.querySelectorAll('[data-min]').forEach((i)=>{const n=numBr(i.value);if(n>0)mins[i.dataset.min]=n;});
+  salvarConfig({minimos:mins},btn,'Mínimos salvos.');
+}
+function salvarLote(btn){
+  salvarConfig({lote:{dias:document.getElementById('l-dias').value,horarios:document.getElementById('l-hor').value,quantidade:numBr(document.getElementById('l-qtd').value),diasEmail:numBr(document.getElementById('l-email').value)}},btn,'Salvo.');
+}
+function resolverGrupo(cod,ok,btn){
+  const inp=document.getElementById('gm-'+cod),inv=document.getElementById('gv-'+cod);
+  const g={ok};if(inp){const n=numBr(inp.value);if(n>0)g.minimo=n;}if(inv){const n=numBr(inv.value);if(n>0)g.valor=n;}
+  salvarConfig({grupos:{[cod]:g}},btn,ok?'Grupo resolvido.':'Grupo reaberto.');
+}
+async function incluirSuspeito(id,btn){
+  btn.disabled=true;
+  try{await apiPost('incluir-suspeito-renovacao',{mes:mesSel,clienteId:id});toast('Cliente incluído na base.');await carregar();}
+  catch(e){toast(e.message,true);btn.disabled=false;}
+}
+async function iniciarFluxo(btn){
+  if(!confirm(`Iniciar o fluxo automático de ${dados.rotulo}? Os cards em validação vão para "Pronto para disparo" e os lotes de WhatsApp ficam liberados.`))return;
+  salvarConfig({iniciarFluxo:true},btn,'Fluxo automático iniciado.');
+}
+async function huggyLote(btn){
+  const alvo=dados.casos.filter((c)=>c.excecoes.includes('sem_celular')&&c.status!=='não aceitou');
+  btn.disabled=true;const prog=document.getElementById('huggy-prog');let achou=0;
+  for(let i=0;i<alvo.length;i++){
+    prog.textContent=`${i+1} de ${alvo.length}…`;
+    try{const r=await apiPost('huggy-renovacao',{id:alvo[i].id});if(r.novos)achou++;}
+    catch(e){toast(e.message,true);break;}
+  }
+  toast(`Celular encontrado na Huggy para ${achou} cliente(s).`);carregar();
+}
+
+// ── Card do cliente ──────────────────────────────────────
+async function abrirCard(id,aba){
+  document.getElementById('notif-pop').classList.add('oculto');
+  const md=document.getElementById('modal');
+  document.getElementById('overlay').classList.remove('oculto');
+  md.innerHTML='<div class="corpo">Carregando…</div>';
+  try{
+    aberto=await apiGet('obter-renovacao',{id});
+    escolha=JSON.parse(JSON.stringify(aberto.caso.painel?.escolha||{regra:'auto'}));
+    escolha.marcados=escolha.marcados||{};escolha.manual=escolha.manual||{};
+    previaCalc=aberto.caso.calc;
+    contatosEd=JSON.parse(JSON.stringify(aberto.caso.painel?.contatos||[]));
+    abaCard=aba||(aberto.caso.status==='proposta do cliente'&&aberto.caso.painel?.proposta?'proposta':'reajuste');
+    respProp='aceitar';
+    renderCard();
+  }catch(e){md.innerHTML=`<div class="corpo">${esc(e.message)}</div><div class="rodape"><button class="btn" type="button" onclick="fecharCard()">Fechar</button></div>`;}
+}
+function fecharCard(){document.getElementById('overlay').classList.add('oculto');aberto=null;}
+function renderCard(){
+  const c=aberto.caso,k=previaCalc,p=c.painel||{};
+  const etapasOrdem=['em validação','pronto para disparo','whatsapp enviado','proposta do cliente','apto','enviado ao financeiro','efetivado'];
+  const idx=etapasOrdem.indexOf(c.status);
+  const temProposta=!!p.proposta;
+  const abas=[['reajuste','Reajuste'],['contatos','Contatos'],['comunicacao','Comunicação'],...(temProposta?[['proposta','Proposta']]:[]),['financeiro','Financeiro (Forms)']];
+  const iniciais=(c.razao||'?').split(/\s+/).slice(0,2).map((x)=>x[0]).join('').toUpperCase();
+  document.getElementById('modal').innerHTML=`<div class="cab"><div class="cab-linha">
+    <div class="avatar">${esc(iniciais)}</div>
+    <div><h2 id="titulo-card">${esc(c.razao)}</h2>
+      <div class="sub">${c.cnpj?'CNPJ/CPF '+esc(c.cnpj):''}${c.idNucleo?' · ID Núcleo '+c.idNucleo:''} · contrato até ${isoBr(p.contrato?.fim)} · ${esc(p.contrato?.vigencia||'')}, ${esc(p.contrato?.forma||'')}</div>
+      <div class="selos"><span class="selo etapa">${esc(NOME_ETAPA[c.status]||c.status)}</span>${k.noTeto?'<span class="selo amarelo">Teto 35%</span>':''}${k.negociado?`<span class="selo roxo">Negociado ${reais(k.negociado)}</span>`:''}${c.gerente?`<span class="selo">Gerente: ${esc(c.gerente)}</span>`:''}${p.inadimplencia?.parcelas?`<span class="selo vermelho">${p.inadimplencia.parcelas} parcela(s) em aberto · ${reais(p.inadimplencia.valor)}</span>`:''}${p.abriuEm?`<span class="selo azul">Abriu o link em ${dataBr(p.abriuEm)}</span>`:''}<a class="selo" href="${esc(c.url)}" target="_blank" rel="noopener">Abrir no ClickUp</a>${c.cancelamentoUrl?`<a class="selo vermelho" href="${esc(c.cancelamentoUrl)}" target="_blank" rel="noopener">Card em Cancelamentos</a>`:''}</div>
+    </div>
+    <div class="cab-dados"><div class="kv"><small>Mensalidade atual</small><b>${reais(k.atual)}</b></div><div class="kv reaj"><small>Reajuste</small><b>+${reais(k.final.reajuste)}</b></div><div class="kv"><small>Nova mensalidade</small><b>${reais(k.final.nova)}</b></div><button class="fechar" type="button" aria-label="Fechar" onclick="fecharCard()">✕</button></div>
+  </div>
+  <ol class="etapas">${['Validação','Pronto','WhatsApp','Proposta','Apto','Financeiro','Efetivado'].map((n,i)=>`<li class="${idx<0?'':i<idx?'feito':i===idx?'atual':''}">${n}</li>`).join('')}</ol>
+  <div class="abas" role="tablist">${abas.map(([id,n])=>`<button class="aba" role="tab" type="button" aria-selected="${abaCard===id}" onclick="abaCard='${id}';renderCard()">${n}</button>`).join('')}</div></div>
+  <div class="corpo">${({reajuste:abaReajuste,contatos:abaContatos,comunicacao:abaComunicacao,proposta:abaProposta,financeiro:abaFinanceiro}[abaCard]||abaReajuste)()}</div>
+  <div class="rodape"><span class="msg">${esc(rodapeMsg())}</span>
+    <select id="sel-etapa" class="btn sec" style="padding:0 8px">${dados.meta.etapas.map((e)=>`<option value="${esc(e.nome)}" ${e.nome===c.status?'selected':''}>${esc(NOME_ETAPA[e.nome]||e.nome)}</option>`).join('')}</select>
+    <button class="btn sec" type="button" onclick="moverEtapa(this)">Mover etapa</button>
+    ${abaCard==='reajuste'?'<button class="btn prim" type="button" onclick="salvarReajuste(this)">Salvar reajuste</button>':''}
+    ${abaCard==='contatos'?'<button class="btn prim" type="button" onclick="salvarContatos(this)">Salvar contatos</button>':''}
+  </div>`;
+}
+function rodapeMsg(){
+  if(abaCard==='reajuste')return 'Mudanças no reajuste recalculam a observação e a prévia do Forms.';
+  if(abaCard==='contatos')return 'Só os telefones cadastrados aqui recebem WhatsApp.';
+  return '';
+}
+
+function abaReajuste(){
+  const k=previaCalc,c=aberto.caso;
+  const regra=escolha.regra||'auto';
+  const linhas=k.linhas.map((l,i)=>{
+    const pers=regra==='pers'&&l.marcado;
+    const sub=[l.produto&&l.produto!==l.nome?esc(l.produto):'',l.tabela?'tabela '+reais(l.tabela):'fora da tabela',l.usuario?'usuário: não é reajustado por padrão':'',l.retencao?'boleto com retenção de imposto (conta o valor cheio)':''].filter(Boolean).join(' · ');
+    const delta=Math.round((l.novo-l.valor)*100)/100;
+    return `<div class="prod ${l.marcado?'on':''}"><input type="checkbox" ${l.marcado?'checked':''} onchange="marcarItem(${i},this.checked)" aria-label="Reajustar ${esc(l.nome)}">
+      <div class="nome"><b>${esc(l.nome)}</b><small>${sub}</small></div>
+      <div class="conta">${l.marcado?`<span class="de">${reais(l.valor)}</span> → ${pers?`<input value="${fmtNum(escolha.manual[l.nome]??l.novo)}" onchange="valorManual(${i},this.value)">`:`<span class="para">${reais(l.novo)}</span>`} ${delta?`<span class="pct ${String(l.rotulo).startsWith('teto')?'teto':''}">+${String(l.pct).replace('.',',')}% · ${esc(l.rotulo)}</span>`:'<span class="pct" style="background:#F2F4F7;color:#475467">sem reajuste</span>'}`:`<span class="de">${reais(l.valor)}</span> <span class="mini">sem reajuste</span>`}</div>
+      ${l.aviso&&l.marcado?`<div class="aviso-linha">${esc(l.aviso)}</div>`:''}</div>`;
+  }).join('');
+  return `<div class="grade"><div>
+    <div class="bloco"><h3>Produtos e reajuste <span class="dica">do último boleto no LondriConnect${c.painel?.itensVencimento?' ('+isoBr(c.painel.itensVencimento)+')':''}</span><span class="dir"><button class="btn sec peq" type="button" onclick="atualizarItens(this)">Reler produtos</button></span></h3>
+      <div class="regras">${REGRAS.map(([id,n])=>`<button class="regra ${regra===id?'on':''}" type="button" onclick="trocarRegra('${id}')">${n}${id==='auto'?' <small>critério do processo</small>':''}</button>`).join('')}</div>
+      <div class="prod-lista">${linhas||'<div class="mini">Sem produtos. Use "Reler produtos".</div>'}</div>
+      <div class="resumo-reaj"><div><small>Mensalidade atual</small><b>${reais(k.atual)}</b></div><div class="verde"><small>Reajuste</small><b>+${reais(k.reajuste)}</b></div><div><small>Nova mensalidade</small><b>${reais(k.nova)}</b></div></div>
+      ${k.acimaTetoTotal&&regra!=='auto'?`<div class="aviso" style="margin-top:10px">O reajuste passa do teto de ${dados.config.parametros.tetoPct}% da mensalidade (${reais(k.teto)}).</div>`:''}
+      ${k.negociado?`<div class="aviso" style="margin-top:10px">Valor negociado em vigor: ${reais(k.negociado)}. Salvar um reajuste novo remove o valor negociado.</div>`:''}
+    </div>
+    <div class="bloco"><h3>Observação para o Financeiro <span class="dica">coluna U do Forms</span></h3><div class="obs-fin">${esc(k.observacao)}</div></div>
+  </div><div>
+    <div class="bloco"><h3>Negociação</h3><div class="kvs">
+      <div class="kv"><small>Mínimo aceito na página do cliente</small><b>${reais(k.minimo)}</b></div>
+      <div class="kv"><small>Teto (${dados.config.parametros.tetoPct}%)</small><b>+${reais(k.teto)}</b></div>
+      <div class="kv"><small>1º vencimento previsto</small><b>${isoBr(c.painel?.primeiroVencimento)}</b></div>
+      <div class="kv"><small>Data de assinatura</small><b>${dataBr(c.assinatura)||'—'}</b></div></div>
+      <div class="campo" style="margin-top:12px"><label for="min-manual">Mínimo deste cliente (R$, opcional)</label><input id="min-manual" value="${fmtNum(escolha.minimoManual)}" placeholder="usa o mínimo dos planos" onchange="escolha.minimoManual=numBr(this.value)||undefined;agendarPrevia()"></div>
+      <div class="campo" style="margin-top:12px"><label for="neg-valor">Registrar valor negociado (R$)</label><div style="display:flex;gap:8px"><input id="neg-valor" placeholder="ex.: 420,00"><button class="btn sec peq" type="button" onclick="registrarNegociado(this)">Registrar</button></div></div>
+    </div>
+    <div class="bloco"><h3>Contrato</h3><div class="kvs">
+      <div class="kv"><small>Vigência</small><b>${isoBr(c.painel?.contrato?.inicio)} a ${isoBr(c.painel?.contrato?.fim)}</b></div>
+      <div class="kv"><small>Forma</small><b>${esc(c.painel?.contrato?.forma||'')}</b></div>
+      <div class="kv"><small>Parcelas</small><b>${c.painel?.contrato?.parcelas||''}</b></div>
+      <div class="kv"><small>Contratos ativos</small><b>${c.painel?.contrato?.ativos||1}</b></div></div>
+      ${c.painel?.aplicativos?`<div class="mini" style="margin-top:10px">Aplicativos: ${esc(c.painel.aplicativos)}</div>`:''}
+    </div>
+  </div></div>`;
+}
+let previaTimer=null;
+function agendarPrevia(){clearTimeout(previaTimer);previaTimer=setTimeout(previa,250);}
+async function previa(){
+  const p=aberto.caso.painel||{};
+  try{const r=await apiPost('previa-renovacao',{mes:aberto.caso.mes,itens:p.itens||[],meses:p.contrato?.meses||12,escolha});
+    previaCalc={...r.calc,final:r.calc.final};renderCard();}
+  catch(e){toast(e.message,true);}
+}
+function trocarRegra(id){escolha.regra=id;if(id==='pers'){for(const l of previaCalc.linhas)if(l.marcado&&escolha.manual[l.nome]==null)escolha.manual[l.nome]=l.novo;}agendarPrevia();}
+function marcarItem(i,v){escolha.marcados[previaCalc.linhas[i].nome]=v;agendarPrevia();}
+function valorManual(i,v){const n=numBr(v);if(n>0)escolha.manual[previaCalc.linhas[i].nome]=n;agendarPrevia();}
+async function salvarReajuste(btn){
+  btn.disabled=true;
+  try{const r=await apiPost('salvar-renovacao',{id:aberto.caso.id,painel:{escolha}});aberto.caso=r.caso;previaCalc=r.caso.calc;toast('Reajuste salvo.');renderCard();atualizarNaLista(r.caso);}
+  catch(e){toast(e.message,true);btn.disabled=false;}
+}
+async function registrarNegociado(btn){
+  const v=numBr(document.getElementById('neg-valor').value);
+  if(!(v>0)){toast('Informe o valor.',true);return;}
+  if(v<previaCalc.atual&&!confirm('O valor fica abaixo do que o cliente paga hoje. Registrar mesmo assim?'))return;
+  btn.disabled=true;
+  try{const r=await apiPost('salvar-renovacao',{id:aberto.caso.id,negociado:{valor:v},registro:`Valor negociado registrado: ${reais(v)}.`});aberto.caso=r.caso;previaCalc=r.caso.calc;toast('Valor negociado registrado.');renderCard();atualizarNaLista(r.caso);}
+  catch(e){toast(e.message,true);btn.disabled=false;}
+}
+async function atualizarItens(btn){
+  btn.disabled=true;
+  try{const r=await apiPost('atualizar-itens-renovacao',{id:aberto.caso.id});aberto.caso=r.caso;previaCalc=r.caso.calc;toast('Produtos atualizados.');renderCard();atualizarNaLista(r.caso);}
+  catch(e){toast(e.message,true);btn.disabled=false;}
+}
+function atualizarNaLista(caso){if(!dados)return;const i=dados.casos.findIndex((x)=>x.id===caso.id);if(i>=0){dados.casos[i]=caso;}}
+async function moverEtapa(btn){
+  const s=document.getElementById('sel-etapa').value;
+  if(s===aberto.caso.status)return;
+  btn.disabled=true;
+  try{const r=await apiPost('salvar-renovacao',{id:aberto.caso.id,status:s});aberto.caso=r.caso;previaCalc=r.caso.calc;toast('Etapa alterada.');renderCard();carregar();}
+  catch(e){toast(e.message,true);btn.disabled=false;}
+}
+
+function abaContatos(){
+  return `${contatosEd.map((ct,i)=>`<div class="contato"><div class="contato-cab"><b>${esc(ct.nome||'Contato '+(i+1))}</b>${ct.confirmar?'<span class="selo amarelo">ganhou o 9 · a confirmar</span>':''}${ct.origem?`<span class="selo">${esc(ct.origem)}</span>`:''}
+    <div class="acoes"><label class="chk"><input type="checkbox" ${ct.responsavel?'checked':''} onchange="contatosEd[${i}].responsavel=this.checked"> Principal</label><label class="chk"><input type="checkbox" ${ct.confirmar?'checked':''} onchange="contatosEd[${i}].confirmar=this.checked"> A confirmar</label><button class="btn sec peq" type="button" onclick="contatosEd.splice(${i},1);renderCard()">Remover</button></div></div>
+    <div class="campos">
+      <div class="campo"><label>Nome</label><input value="${esc(ct.nome)}" onchange="contatosEd[${i}].nome=this.value"></div>
+      <div class="campo"><label>WhatsApp (DDD + número)</label><input value="${esc(ct.whats)}" onchange="contatosEd[${i}].whats=this.value"></div>
+      <div class="campo"><label>Telefone fixo</label><input value="${esc(ct.fixo||'')}" onchange="contatosEd[${i}].fixo=this.value"></div>
+      <div class="campo"><label>E-mail</label><input value="${esc(ct.email)}" onchange="contatosEd[${i}].email=this.value"></div>
+    </div></div>`).join('')}
+  <div class="linha-acoes"><button class="btn sec peq" type="button" onclick="contatosEd.push({nome:'',whats:'',email:'',fixo:'',responsavel:!contatosEd.length,origem:'CS'});renderCard()">Adicionar contato</button><button class="btn prim peq" type="button" onclick="huggyCard(this)">Buscar WhatsApp na Huggy</button></div>`;
+}
+async function salvarContatos(btn){
+  btn.disabled=true;
+  try{const r=await apiPost('salvar-renovacao',{id:aberto.caso.id,painel:{contatos:contatosEd}});aberto=await apiGet('obter-renovacao',{id:aberto.caso.id});contatosEd=JSON.parse(JSON.stringify(aberto.caso.painel?.contatos||[]));previaCalc=aberto.caso.calc;toast('Contatos salvos.');renderCard();atualizarNaLista(r.caso);}
+  catch(e){toast(e.message,true);btn.disabled=false;}
+}
+async function huggyCard(btn){
+  btn.disabled=true;
+  try{const r=await apiPost('huggy-renovacao',{id:aberto.caso.id});
+    if(!r.novos){toast('Nenhum celular novo encontrado na Huggy.');btn.disabled=false;return;}
+    toast(`${r.novos} celular(es) encontrado(s) na Huggy.`);abrirCard(aberto.caso.id,'contatos');}
+  catch(e){toast(e.message,true);btn.disabled=false;}
+}
+
+function abaComunicacao(){
+  const p=aberto.caso.painel||{};
+  const cts=aberto.contatosWhats||[];
+  const evs=[...(p.comunicacao||[]).map((x)=>({data:x.em,tipo:'nos',titulo:({renovacao:'Mensagem de renovação',lembrete:'Lembrete',livre:'Mensagem','resposta-aceitar':'Resposta: proposta aceita','resposta-contra':'Resposta: contraproposta','resposta-gerente':'Resposta: gerente de contas',confirmacao:'Confirmação automática'}[x.tipo]||x.tipo)+` · WhatsApp (…${x.para||''})`,texto:x.por?'por '+x.por:''})),
+    ...aberto.comentarios.map((x)=>({data:x.data,tipo:/^Cliente/.test(x.texto)?'cliente':'sistema',titulo:x.autor||'Registro',texto:x.texto}))].sort((a,b)=>(b.data||0)-(a.data||0));
+  return `<div class="grade"><div class="bloco"><h3>Histórico da renovação</h3><ul class="timeline">${evs.map((e)=>`<li class="ev ${e.tipo==='cliente'?'cliente':e.tipo==='sistema'?'sistema':''}"><span class="dot"></span><div><strong>${esc(e.titulo)}</strong>${e.texto?`<p>${esc(e.texto).replace(/\n/g,'<br>')}</p>`:''}<time>${dataHora(e.data)}</time></div></li>`).join('')||'<li class="mini">Sem registros ainda.</li>'}</ul></div>
+  <div><div class="bloco"><h3>Mandar WhatsApp <span class="dica">pelo uTalk</span></h3>
+    ${cts.length?`<div class="campo"><label for="wa-para">Para</label><select id="wa-para">${cts.map((c)=>`<option value="${esc(c.e164)}">${esc(c.nome||'Contato')} · …${esc(c.e164.slice(-4))}${c.confirmar?' (a confirmar)':''}</option>`).join('')}</select></div>
+    <div class="campo" style="margin-top:10px"><label for="wa-modelo">Modelo</label><select id="wa-modelo" onchange="document.getElementById('wa-msg').value=aberto.modelos[this.value]||''"><option value="renovacao">Mensagem de renovação</option><option value="lembrete">Lembrete</option><option value="livre">Texto livre</option></select></div>
+    <div class="campo" style="margin-top:10px"><label for="wa-msg">Mensagem</label><textarea class="msg" id="wa-msg">${esc(aberto.modelos.renovacao)}</textarea></div>
+    <div class="mini">{link} vira o link da página de renovação na hora do envio (um link novo substitui o anterior).</div>
+    <div class="linha-acoes"><button class="btn prim" type="button" onclick="enviarWhats(this)">Enviar pelo WhatsApp</button><button class="btn sec" type="button" onclick="copiarLink(this)">Copiar link do cliente</button></div>`:`<div class="aviso">O card não tem contato com WhatsApp. Cadastre na aba Contatos ou use a busca na Huggy.</div><button class="btn sec" type="button" onclick="copiarLink(this)">Copiar link do cliente</button>`}
+  </div></div></div>`;
+}
+async function enviarWhats(btn){
+  const msg=document.getElementById('wa-msg').value.trim();
+  if(!msg){toast('Escreva a mensagem.',true);return;}
+  btn.disabled=true;
+  try{const r=await apiPost('whatsapp-renovacao',{id:aberto.caso.id,telefone:document.getElementById('wa-para').value,mensagem:msg,tipo:document.getElementById('wa-modelo').value});toast('Mensagem enviada.');atualizarNaLista(r.caso);abrirCard(aberto.caso.id,'comunicacao');}
+  catch(e){toast(e.message,true);btn.disabled=false;}
+}
+async function copiarLink(btn){
+  btn.disabled=true;
+  try{const r=await apiPost('link-renovacao',{id:aberto.caso.id});await navigator.clipboard.writeText(r.url);toast('Link copiado. Os links anteriores deste cliente deixam de valer.');}
+  catch(e){toast(e.message,true);}
+  btn.disabled=false;
+}
+
+function abaProposta(){
+  const c=aberto.caso,p=c.painel||{},k=previaCalc;
+  const prop=p.proposta||{};
+  const contra=p.contra;
+  const m=aberto.modelos;
+  const msgPadrao={aceitar:m.aceitarProposta,contra:m.contraproposta,gerente:m.gerente}[respProp];
+  return `<div class="proposta-box"><div><small>Paga hoje</small><b>${reais(k.atual)}</b></div><div><small>Nossa proposta</small><b>${reais(k.nova)}</b></div><div><small>Mínimo aceito</small><b>${reais(k.minimo)}</b></div><div class="dele"><small>Proposta do cliente</small><b>${reais(prop.valor)}</b></div></div>
+  <div class="mini" style="margin-bottom:12px">Motivo: ${esc(MOTIVO_NOME[prop.motivo]||'—')} · enviada em ${dataHora(prop.em)}${prop.comentario?` · comentário: "${esc(prop.comentario)}"`:''}</div>
+  ${contra?`<div class="aviso">Contraproposta de ${reais(contra.valor)} enviada em ${dataHora(contra.em)}. Aguardando o cliente responder (aceitar ou não renovar).</div>`:''}
+  ${c.status==='proposta do cliente'?`<div class="grade"><div class="bloco"><h3>Sua resposta</h3><div class="ops">
+    ${[['aceitar','Aceitar o valor proposto',`O card vai para Apto com ${reais(prop.valor)}, e a data de assinatura é a da proposta.`],['contra','Fazer uma contraproposta','O cliente recebe um link com "Você propôs" e "Podemos fazer", e só dois botões: aceitar a proposta ou não quero renovar.'],['gerente','Passar para o gerente de contas','O card vai para Negociação interna.']].map(([id,t,d])=>`<button class="op ${respProp===id?'on':''}" type="button" onclick="respProp='${id}';renderCard()"><span class="radio"></span><span><b>${t}</b><span class="t">${d}</span></span></button>`).join('')}
+    </div>
+    ${respProp==='contra'?`<div class="campo" style="margin-top:12px"><label for="contra-valor">Valor da contraproposta (R$)</label><input id="contra-valor" oninput="checarContra(this)" placeholder="ex.: ${fmtNum(Math.round((prop.valor+k.minimo)/2))}"><div class="erro-inline" id="contra-erro"></div></div>`:''}
+  </div><div class="bloco"><h3>Mensagem para o cliente <span class="dica">no tom de resposta à proposta</span></h3>
+    <textarea class="msg" id="resp-msg">${esc(msgPadrao)}</textarea>
+    ${respProp==='contra'?'<div class="mini">{valor} e {link} são preenchidos na hora do envio.</div>':''}
+    <label class="mini" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="resp-enviar" ${aberto.contatosWhats.length?'checked':'disabled'}> Enviar pelo WhatsApp (uTalk)${aberto.contatosWhats.length?'':' · card sem WhatsApp'}</label>
+    <div class="linha-acoes"><button class="btn prim" type="button" onclick="responderProposta(this)">Enviar resposta</button></div>
+  </div></div>`:''}`;
+}
+function checarContra(inp){
+  const v=numBr(inp.value);const el=document.getElementById('contra-erro');
+  el.textContent=v!=null&&v<previaCalc.atual?`Este valor fica abaixo do que o cliente já paga hoje (${reais(previaCalc.atual)}).`:'';
+}
+async function responderProposta(btn){
+  const enviar=document.getElementById('resp-enviar')?.checked;
+  const corpo={id:aberto.caso.id,acao:respProp,mensagem:enviar?document.getElementById('resp-msg').value:''};
+  if(respProp==='contra'){corpo.valor=numBr(document.getElementById('contra-valor').value);if(!(corpo.valor>0)){toast('Informe o valor da contraproposta.',true);return;}}
+  btn.disabled=true;
+  try{const r=await apiPost('responder-proposta-renovacao',corpo);toast('Resposta registrada'+(enviar?' e enviada.':'.'));atualizarNaLista(r.caso);abrirCard(aberto.caso.id);carregar();}
+  catch(e){toast(e.message,true);btn.disabled=false;}
+}
+
+function abaFinanceiro(){
+  const c=aberto.caso,f=aberto.forms,b=c.painel?.boleto;
+  const nomes={A:'MD Cliente (ID Núcleo)',B:'Nome do Consultor',C:'Valor do reajuste',D:'CPF/CNPJ',E:'Razão Social',F:'Nome contato e Telefone/Whats',G:'E-mail',H:'Produto Contratado',I:'Planos Unique',J:'Planos Gestor',K:'Qtd de usuários (Gestor MOB)',L:'Qtd usuários (Gestor, Unique, Analytics)',M:'Data 1º vencimento',N:'MRR (mensalidade)',O:'ARR (valor anual)',P:'Data de assinatura',Q:'Já é da base?',R:'Valor do onboarding',S:'Prazo / periodicidade',T:'Forma de pagamento',U:'Observação',V:'Observação do onboarding',W:'Número de série'};
+  const moeda=new Set(['C','N','O']);
+  return `<div class="grade"><div class="bloco"><h3>Prévia do Forms <span class="dica">o que a rotina do Waipe envia quando o card está Apto</span><span class="dir">${f.falta.length?`<span class="selo vermelho">Falta: ${esc(f.falta.join(', '))}</span>`:'<span class="selo verde">Completo</span>'}</span></h3>
+    <table class="forms">${Object.entries(f.colunas).map(([k,v])=>`<tr><td>${k}</td><td>${esc(nomes[k]||k)}</td><td>${esc(moeda.has(k)?reais(v):v)}</td></tr>`).join('')}</table></div>
+  <div><div class="bloco"><h3>Envio e boleto</h3><div class="kvs">
+    <div class="kv"><small>Resultado do Forms</small><b>${esc(c.forms||'—')}</b></div>
+    <div class="kv"><small>Aceite por</small><b>${esc({link:'Página (link)',proposta:'Proposta',pagamento:'Pagamento do boleto',manual:'CS'}[c.painel?.aceitePor]||'—')}</b></div>
+    <div class="kv"><small>Boleto da renovação</small><b>${b?esc({pago_reajustado:'Pago com reajuste',gerado_reajustado:'Gerado com reajuste',gerado_sem_reajuste:'Gerado SEM reajuste',pago_sem_reajuste:'Pago SEM reajuste',nao_gerado:'Ainda não gerado'}[b.situacao]||b.situacao):'Não conferido'}</b></div>
+    <div class="kv"><small>Conferido em</small><b>${b?dataHora(b.verificadoEm):'—'}</b></div>
+    ${b?.valor?`<div class="kv"><small>Valor do boleto</small><b>${reais(b.valor)} · venc. ${isoBr(b.vencimento)}</b></div><div class="kv"><small>Valor esperado</small><b>${reais(b.esperado)}</b></div>`:''}
+  </div></div></div></div>`;
+}
+
+// ── Sino ─────────────────────────────────────────────────
+let notifs=[];
+const chaveVistos='renov-notif-vistos';
+const vistos=()=>{try{return new Set(JSON.parse(localStorage.getItem(chaveVistos)||'[]'));}catch(_){return new Set();}};
+async function carregarNotifs(){
+  try{const r=await apiGet('notificacoes-renovacao');notifs=r.eventos||[];const v=vistos();const n=notifs.filter((e)=>!v.has(e.id)).length;const el=document.getElementById('notif-num');el.textContent=n;el.classList.toggle('oculto',!n);}catch(_){}
+}
+function abrirNotifs(){
+  const pop=document.getElementById('notif-pop');
+  if(!pop.classList.contains('oculto')){pop.classList.add('oculto');return;}
+  const v=vistos();
+  pop.innerHTML=(notifs.length?notifs.map((e)=>`<div class="it" onclick="abrirNotif('${esc(e.id)}','${esc(e.casoId)}','${e.tipo==='proposta'?'proposta':''}')"><b>${v.has(e.id)?'':'● '}${esc(e.titulo)}</b><span>${esc(e.razao||'')}${e.texto?' · '+esc(e.texto):''}</span><br><time>${dataHora(e.data)}</time></div>`).join(''):'<div class="it"><span>Nada nos últimos 7 dias.</span></div>');
+  pop.classList.remove('oculto');
+}
+function abrirNotif(id,caso,aba){const v=vistos();v.add(id);localStorage.setItem(chaveVistos,JSON.stringify([...v].slice(-500)));carregarNotifs();abrirCard(caso,aba||undefined);}
+document.addEventListener('keydown',(e)=>{if(e.key==='Escape'&&aberto)fecharCard();});
+
+restaurarSessao();
+</script>
+</body>
+</html>

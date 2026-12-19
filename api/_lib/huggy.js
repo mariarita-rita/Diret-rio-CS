@@ -81,3 +81,45 @@ export async function clienteDoChat(chatId) {
   const primeiroNome = String(c?.name || '').trim().split(/\s+/)[0] || '';
   return { documento: doc, contato: primeiroNome.slice(0, 40) };
 }
+
+/**
+ * Celulares de contatos da Huggy achados por e-mail ou telefone (Painel de
+ * Renovações, botão "Buscar WhatsApp na Huggy"). Só aceita contato cujo
+ * e-mail/telefone bate exatamente com o procurado, e só devolve nome e celular.
+ * @returns {Promise<{ nome: string, celular: string, por: string }[]>}
+ */
+export async function celularesNaHuggy({ emails = [], telefones = [] } = {}) {
+  const achados = new Map();
+  const soDigitos = (v) => String(v ?? '').replace(/\D/g, '');
+  const celular = (v) => {
+    let d = soDigitos(v);
+    if (d.startsWith('55') && (d.length === 12 || d.length === 13)) d = d.slice(2);
+    if (d.length === 11 && d[2] === '9') return d;
+    if (d.length === 10 && /[6-9]/.test(d[2])) return `${d.slice(0, 2)}9${d.slice(2)}`;
+    return null;
+  };
+  const guardar = (c, por) => {
+    for (const v of [c?.mobile, c?.whatsappID, c?.phone]) {
+      const cel = celular(v);
+      if (cel && !achados.has(cel)) achados.set(cel, { nome: String(c?.name || '').trim().slice(0, 80), celular: cel, por });
+    }
+  };
+  for (const e of emails.slice(0, 3)) {
+    const email = String(e || '').trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) continue;
+    const r = await huggy(`/contacts?email=${encodeURIComponent(email)}`);
+    const lista = Array.isArray(r) ? r : r?.data || [];
+    for (const c of lista) if (String(c?.email || '').trim().toLowerCase() === email) guardar(c, 'e-mail');
+  }
+  for (const t of telefones.slice(0, 3)) {
+    const d = soDigitos(t);
+    if (d.length < 10) continue;
+    const com55 = d.startsWith('55') ? d : `55${d}`;
+    const r = await huggy(`/contacts?phone=${encodeURIComponent(com55)}`);
+    const lista = Array.isArray(r) ? r : r?.data || [];
+    for (const c of lista) {
+      if ([c?.mobile, c?.phone, c?.whatsappID].some((v) => soDigitos(v).endsWith(d.slice(-8)))) guardar(c, 'telefone');
+    }
+  }
+  return [...achados.values()];
+}

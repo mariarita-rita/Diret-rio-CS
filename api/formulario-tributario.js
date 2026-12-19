@@ -43,6 +43,7 @@ import {
 import { sanearDadosTributarios, dadosTributariosParaGravar, lerArquivoAnexo } from './clickup.js';
 import { tratarFormularioCancelamento } from './_lib/cancelamento.js';
 import { tratarConfirmacaoCancelamento } from './_lib/confirmacao-cancelamento.js';
+import { tratarPaginaRenovacao, tratarWaipeRenovacao } from './_lib/renovacao-cliente.js';
 
 // Mesmo teto de api/clickup.js (base64 do anexo + JSON ao redor) — duplicado
 // de propósito, é só uma constante pequena, não vale acoplar os arquivos.
@@ -62,6 +63,9 @@ export default async function handler(req, res) {
     if (req.query?.form === 'cancelamento') return await tratarFormularioCancelamento(req, res);
     // Confirmação do cancelamento pelo cliente (link gerado no painel).
     if (req.query?.form === 'confirmacao') return await tratarConfirmacaoCancelamento(req, res);
+    // Página de renovação do cliente (link assinado) e rotina do Waipe (chave de máquina).
+    if (req.query?.form === 'renovacao') return await tratarPaginaRenovacao(req, res);
+    if (req.query?.form === 'renovacao-waipe') return await tratarWaipeRenovacao(req, res);
 
     if (req.query?.codigo !== undefined) return await linkCurtoAcao(res, req.query.codigo);
 

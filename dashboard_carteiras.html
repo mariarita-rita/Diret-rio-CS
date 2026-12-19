@@ -913,6 +913,8 @@ function buildTabs(){
     tabsCarteira.push({id:'acompanhamentos',label:'🤝 Acompanhamento de clientes',csm:null});
     tabsCarteira.push({id:'cancelamentos',label:'🚨 Cancelamentos',csm:null});
   }
+  // Renovações: só a gestão (o servidor também barra os outros).
+  if(session.nivel==='gestao')tabsCarteira.push({id:'renovacoes',label:'🔄 Renovações',csm:null});
 
   const allTabs = [...tabsCarteira, ...tabsEstaticas];
   const primeiraAtiva = allTabs[0]?.id || 'monitoramento';
@@ -932,7 +934,7 @@ function buildTabs(){
   switchTab(primeiraAtiva, tabsCarteira[0]?.csm || null);
 }
 // Abas que são páginas do próprio CS Hub: ocupam a tela toda, sem moldura.
-const ABAS_INTEGRADAS = new Set(['cancelamentos','acompanhamentos']);
+const ABAS_INTEGRADAS = new Set(['cancelamentos','acompanhamentos','renovacoes']);
 // "Abrir acompanhamento" no detalhe do cliente: abre a aba já com o cliente escolhido.
 let _acompNovoId = null;
 function abrirAcompanhamentoNaAba(r){
@@ -969,6 +971,7 @@ function switchTab(tabId,csm){
     // Mesmo domínio: usa o mesmo cookie de sessão, sem pedir a senha de novo.
     cancelamentos:'cancelamentos.html',
     acompanhamentos:'acompanhamentos.html',
+    renovacoes:'renovacoes.html',
   };
 
   if(tabId in ABAS_IFRAME){

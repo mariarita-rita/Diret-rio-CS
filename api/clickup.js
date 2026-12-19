@@ -134,6 +134,7 @@ import {
 import { exigirSessao, podeEscrever, pertenceAoCsm, ErroConfig } from './_lib/auth.js';
 import { ACOES_PAINEL_CANCELAMENTO, tratarPainelCancelamento } from './_lib/cancelamento-painel.js';
 import { ACOES_PAINEL_ACOMPANHAMENTO, tratarPainelAcompanhamento } from './_lib/acompanhamento-painel.js';
+import { ACOES_PAINEL_RENOVACAO, tratarPainelRenovacao } from './_lib/renovacao-painel.js';
 import {
   alertasDaTask,
   alvoDaDescricaoAtividade,
@@ -378,6 +379,8 @@ export default async function handler(req, res) {
     if (ACOES_PAINEL_CANCELAMENTO.has(acao)) return await tratarPainelCancelamento(req, res, sessao, acao);
     // Acompanhamento de clientes: mesmas permissões, em _lib/acompanhamento-painel.js.
     if (ACOES_PAINEL_ACOMPANHAMENTO.has(acao)) return await tratarPainelAcompanhamento(req, res, sessao, acao);
+    // Painel de Renovações: só a gestão, em _lib/renovacao-painel.js.
+    if (ACOES_PAINEL_RENOVACAO.has(acao)) return await tratarPainelRenovacao(req, res, sessao, acao);
 
     if (req.method === 'GET' && acao === 'carteira') return await lerCarteira(res, sessao);
     if (req.method === 'GET' && acao === 'busca') return await lerBusca(res, sessao);
