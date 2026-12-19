@@ -1,5 +1,8 @@
-// Abre/fecha o painel lateral pelo ícone da extensão e pelo botão "Assistente"
-// na tela do Huggy, e repassa ao painel qual atendimento (chat) está aberto.
+// Abre/fecha o painel lateral pelo ícone da extensão, pelo botão "Assistente"
+// na tela do Huggy e pelos botões dos cards do CS Hub, e repassa ao painel o
+// contexto atual (chrome.storage.session "contexto"):
+//   { origem: 'huggy', id: <nº do chat> | null, url }           — suporte
+//   { origem: 'cshub', id: 'cs-<CPF/CNPJ>', doc, nome }         — CS
 const BASE = 'https://diretoriocs.vercel.app';
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -52,8 +55,24 @@ chrome.runtime.onMessage.addListener((msg, sender, responder) => {
     } catch {
       url = null;
     }
-    chrome.storage.session.set({ huggyAtendimento: { id, url, em: Date.now() } }).catch(() => {});
+    chrome.storage.session.set({ contexto: { origem: 'huggy', id, url, em: Date.now() } }).catch(() => {});
     return false;
+  }
+  if (msg?.tipo === 'abrir-cliente' && sender.tab) {
+    const doc = String(msg.doc || '').replace(/\D/g, '');
+    if (doc.length !== 11 && doc.length !== 14) {
+      responder({ ok: false });
+      return false;
+    }
+    const nome = String(msg.nome || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    // Abre (sem alternar: clicar em outro cliente com o painel aberto só troca a
+    // conversa). Precisa ser chamado direto no clique, sem await antes.
+    chrome.sidePanel
+      .open({ windowId: sender.tab.windowId })
+      .then(() => responder({ ok: true }))
+      .catch(() => responder({ ok: false }));
+    chrome.storage.session.set({ contexto: { origem: 'cshub', id: `cs-${doc}`, doc, nome, em: Date.now() } }).catch(() => {});
+    return true;
   }
   if (msg?.tipo === 'entrar') {
     chrome.tabs.create({ url: `${BASE}/api/ia?action=assistente-login` });

@@ -1,7 +1,15 @@
 // Painel lateral do Assistente de Atendimento.
 //
-// Uma conversa por atendimento do Huggy: o botão na tela do Huggy avisa qual
-// chat está aberto (huggyAtendimento) e o painel troca de conversa sozinho.
+// Uma conversa por atendimento do Huggy ou por cliente do CS Hub: o botão do
+// Huggy avisa qual chat está aberto e o botão do card do CS Hub avisa qual
+// cliente (chrome.storage.session "contexto", gravado pelo background.js), e o
+// painel troca de conversa sozinho.
+//
+// Perfis: o servidor diz quais a pessoa tem ("suporte", "cs" ou os dois). O
+// perfil ativo vem do lugar de onde o painel foi aberto (Huggy = suporte, CS Hub
+// = CS) e decide as abas e os tipos de solicitação que aparecem: todo elemento
+// com data-perfis="..." só aparece para os perfis listados. Para uma aba nova
+// valer só para um perfil, basta o atributo no sidepanel.html.
 // Fora de um atendimento usa uma conversa "livre", que recomeça depois de
 // 30 minutos parada. As conversas ficam em chrome.storage.session (somem ao
 // fechar o navegador) e cada pergunta também é registrada no servidor.
@@ -15,6 +23,9 @@ const MAX_CONVERSAS = 40;
 const $ = (id) => document.getElementById(id);
 let token = null;
 let nomeUsuario = '';
+let perfis = ['suporte']; // perfis da pessoa, vindos do servidor
+let contexto = null; // { origem: 'huggy' | 'cshub', id, url?, doc?, nome? }
+let perfilAtivo = 'suporte';
 let conversas = {}; // chave (id do chat ou 'livre') -> { id, atendimento, mensagens, ultima }
 let chaveAtual = LIVRE;
 let mensagens = []; // mensagens da conversa atual: [{ papel: 'usuario' | 'assistente', texto }]
@@ -43,9 +54,33 @@ async function salvarConversas() {
   await chrome.storage.session.set({ assistenteConversas: conversas }).catch(() => {});
 }
 function atualizarCabecalho() {
-  const onde = chaveAtual === LIVRE ? 'Nenhum atendimento aberto no Huggy' : `Atendimento ${chaveAtual}`;
+  let onde;
+  if (chaveAtual === LIVRE) onde = perfilAtivo === 'cs' ? 'Nenhum cliente aberto no CS Hub' : 'Nenhum atendimento aberto no Huggy';
+  else if (contexto?.origem === 'cshub' && contexto.id === chaveAtual) onde = `Cliente ${contexto.nome || contexto.doc}`;
+  else onde = `Atendimento ${chaveAtual}`;
   $('quem').textContent = nomeUsuario ? `${nomeUsuario} · ${onde}` : onde;
 }
+
+// ── Contexto e perfil ─────────────────────────────────────────────────────
+function chaveDoContexto(ctx) {
+  const id = ctx?.id;
+  return typeof id === 'string' && /^[0-9A-Za-z_-]{1,40}$/.test(id) ? id : LIVRE;
+}
+function escolherPerfil() {
+  const desejado = contexto?.origem === 'cshub' ? 'cs' : contexto?.origem === 'huggy' ? 'suporte' : null;
+  if (desejado && perfis.includes(desejado)) return desejado;
+  return perfis.includes('suporte') ? 'suporte' : perfis[0] || 'suporte';
+}
+/** Mostra só os elementos (abas, tipos de solicitação, exemplos) do perfil ativo. */
+function aplicarPerfil() {
+  perfilAtivo = escolherPerfil();
+  document.querySelectorAll('[data-perfis]').forEach((el) => {
+    el.classList.toggle('fora-do-perfil', !el.dataset.perfis.split(/\s+/).includes(perfilAtivo));
+  });
+  window.solicitacoesTrocouPerfil?.();
+}
+window.perfilDoPainel = () => perfilAtivo;
+window.contextoDoPainel = () => contexto;
 
 // ── Markdown simples e seguro (escapa tudo antes de formatar) ────────────
 function escapar(t) {
@@ -274,12 +309,16 @@ async function conferirSessao() {
     }
     const j = await r.json().catch(() => ({}));
     nomeUsuario = j.nome || j.email || '';
+    if (Array.isArray(j.perfis) && j.perfis.length) perfis = j.perfis.filter((p) => p === 'suporte' || p === 'cs');
+    if (!perfis.length) perfis = ['suporte'];
   } catch {
     // Sem rede: deixa conversar mesmo assim; o envio mostra o erro se persistir.
   }
-  const salvo = await chrome.storage.session.get(['assistenteConversas', 'huggyAtendimento']).catch(() => ({}));
+  const salvo = await chrome.storage.session.get(['assistenteConversas', 'contexto']).catch(() => ({}));
   conversas = salvo.assistenteConversas && typeof salvo.assistenteConversas === 'object' ? salvo.assistenteConversas : {};
-  selecionar(salvo.huggyAtendimento?.id);
+  contexto = salvo.contexto || null;
+  selecionar(chaveDoContexto(contexto));
+  aplicarPerfil();
   mostrarConversa();
 }
 
@@ -300,7 +339,7 @@ async function enviar(texto) {
     const r = await fetch(`${API}?action=assistente-perguntar`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ conversa_id: conversa.id, atendimento: conversa.atendimento, mensagens: conversa.mensagens }),
+      body: JSON.stringify({ conversa_id: conversa.id, atendimento: conversa.atendimento, perfil: perfilAtivo, mensagens: conversa.mensagens }),
     });
     const j = await r.json().catch(() => ({}));
     if (r.status === 401) {
@@ -358,13 +397,16 @@ document.querySelectorAll('.exemplo').forEach((b) => b.addEventListener('click',
 $('recolher').addEventListener('click', () => window.close());
 
 // Login concluído em outra aba: o conectar.js grava o token e o painel atualiza sozinho.
-// Troca de atendimento no Huggy: o painel troca de conversa.
+// Troca de atendimento no Huggy ou de cliente no CS Hub: o painel troca de conversa.
 chrome.storage.onChanged.addListener((mudancas, area) => {
   if (area === 'local' && mudancas.assistenteToken) conferirSessao();
-  if (area === 'session' && mudancas.huggyAtendimento) {
-    const id = mudancas.huggyAtendimento.newValue?.id || LIVRE;
-    if (id === chaveAtual) return;
+  if (area === 'session' && mudancas.contexto) {
+    const antes = contexto;
+    contexto = mudancas.contexto.newValue || null;
+    const id = chaveDoContexto(contexto);
+    if (id === chaveAtual && antes?.origem === contexto?.origem) return;
     selecionar(id);
+    aplicarPerfil();
     if (token && $('tela-login').hidden) {
       atualizarCabecalho();
       desenhar();

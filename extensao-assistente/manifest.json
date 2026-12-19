@@ -1,23 +1,55 @@
 {
   "manifest_version": 3,
   "name": "Londrisoft - Assistente de Atendimento",
-  "version": "1.4.0",
-  "description": "Painel lateral com o assistente de triagem: ajuda a diagnosticar o caso do cliente, indica o destino certo e busca artigos na base de conhecimento. Aba Solicitações: abre análise, pedido de cancelamento e pedidos ao financeiro e ao CS.",
-  "permissions": ["sidePanel", "storage"],
-  "host_permissions": ["https://diretoriocs.vercel.app/*"],
-  "background": { "service_worker": "background.js" },
-  "side_panel": { "default_path": "sidepanel.html" },
-  "action": { "default_title": "Assistente de Atendimento" },
+  "version": "1.5.0",
+  "description": "Painel lateral com o assistente de triagem: ajuda a diagnosticar o caso do cliente, indica o destino certo e busca artigos na base de conhecimento. Funciona no Huggy (suporte) e nos cards de cliente do CS Hub (CS). Aba Solicitações: abre análise, pedido de cancelamento e pedidos ao financeiro e ao CS.",
+  "permissions": [
+    "sidePanel",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://diretoriocs.vercel.app/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "action": {
+    "default_title": "Assistente de Atendimento"
+  },
   "content_scripts": [
     {
-      "matches": ["https://www.huggy.app/*", "https://huggy.app/*"],
-      "js": ["botao-huggy.js"],
+      "matches": [
+        "https://www.huggy.app/*",
+        "https://huggy.app/*"
+      ],
+      "js": [
+        "botao-huggy.js"
+      ],
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://diretoriocs.vercel.app/assistente-conectado.html*"],
-      "js": ["conectar.js"],
+      "matches": [
+        "https://diretoriocs.vercel.app/assistente-conectado.html*"
+      ],
+      "js": [
+        "conectar.js"
+      ],
       "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://diretoriocs.vercel.app/*"
+      ],
+      "exclude_matches": [
+        "https://diretoriocs.vercel.app/assistente-conectado.html*"
+      ],
+      "js": [
+        "botao-cshub.js"
+      ],
+      "run_at": "document_idle"
     }
   ]
 }

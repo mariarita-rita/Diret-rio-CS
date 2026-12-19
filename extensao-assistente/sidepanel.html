@@ -19,9 +19,10 @@
   </div>
 </header>
 
+<!-- data-perfis: perfis que veem cada aba ("suporte" = Huggy, "cs" = CS Hub). -->
 <nav class="abas" id="abas" role="tablist" hidden>
-  <button type="button" role="tab" class="aba ativa" id="aba-assistente" aria-selected="true" aria-controls="conversa">Assistente</button>
-  <button type="button" role="tab" class="aba" id="aba-solicitacoes" aria-selected="false" aria-controls="solicitacoes">Solicitações</button>
+  <button type="button" role="tab" class="aba ativa" id="aba-assistente" aria-selected="true" aria-controls="conversa" data-perfis="suporte cs">Assistente</button>
+  <button type="button" role="tab" class="aba" id="aba-solicitacoes" aria-selected="false" aria-controls="solicitacoes" data-perfis="suporte cs">Solicitações</button>
 </nav>
 
 <section id="tela-login" class="tela-login" hidden>
@@ -32,11 +33,14 @@
 
 <main id="conversa" class="conversa" hidden>
   <div id="vazio" class="vazio">
-    <p><strong>Como posso ajudar neste atendimento?</strong></p>
+    <p><strong>Como posso ajudar com este cliente?</strong></p>
     <p>Conte o que o cliente pediu ou o problema que relatou. Exemplos:</p>
-    <button type="button" class="exemplo">A cliente disse que não sabe emitir cupom fiscal. Para quem direciono?</button>
-    <button type="button" class="exemplo">Cliente não consegue quitar parcelas no financeiro.</button>
-    <button type="button" class="exemplo">Cliente diz que não consegue acessar o sistema.</button>
+    <button type="button" class="exemplo" data-perfis="suporte">A cliente disse que não sabe emitir cupom fiscal. Para quem direciono?</button>
+    <button type="button" class="exemplo" data-perfis="suporte">Cliente não consegue quitar parcelas no financeiro.</button>
+    <button type="button" class="exemplo" data-perfis="suporte">Cliente diz que não consegue acessar o sistema.</button>
+    <button type="button" class="exemplo" data-perfis="cs">Cliente pediu cancelamento dizendo que o sistema não atende. Qual o próximo passo?</button>
+    <button type="button" class="exemplo" data-perfis="cs">Cliente reclama de erro na emissão de nota há semanas. Como encaminho?</button>
+    <button type="button" class="exemplo" data-perfis="cs">Me ajude a formalizar um pedido de análise.</button>
   </div>
   <div id="mensagens"></div>
 </main>
@@ -44,7 +48,7 @@
 <form id="form" class="entrada" hidden>
   <textarea id="texto" rows="3" placeholder="Descreva a situação do cliente…" maxlength="8000"></textarea>
   <button type="submit" class="primario" id="enviar">Enviar</button>
-  <p class="aviso">Uma conversa por atendimento. As conversas são registradas para a gestão melhorar os processos. Não cole senhas nem dados de cartão.</p>
+  <p class="aviso">Uma conversa por atendimento ou cliente. As conversas são registradas para a gestão melhorar os processos. Não cole senhas nem dados de cartão.</p>
 </form>
 
 <main id="solicitacoes" class="solicitacoes" role="tabpanel" hidden>
@@ -63,7 +67,7 @@
       <button type="button" class="tipo" data-tipo="analise" role="radio">Abrir análise</button>
       <button type="button" class="tipo" data-tipo="cancelamento" role="radio">Pedido de cancelamento</button>
       <button type="button" class="tipo" data-tipo="financeiro" role="radio">Financeiro</button>
-      <button type="button" class="tipo" data-tipo="cs" role="radio">CS / gerente de contas</button>
+      <button type="button" class="tipo" data-tipo="cs" role="radio" data-perfis="suporte">CS / gerente de contas</button>
     </div>
     <p class="pequeno" id="sol-tipo-ajuda"></p>
   </section>

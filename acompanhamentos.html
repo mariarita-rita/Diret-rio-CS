@@ -108,6 +108,13 @@ body.embutido .btn-embutido:hover{border-color:var(--primary);color:var(--primar
 .card-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px}
 .details-button{padding:6px 8px;color:var(--primary-dark);background:var(--primary-50);border:1px solid #BFDBFE;border-radius:6px;cursor:pointer;font-size:10px;font-weight:800;white-space:nowrap}
 .details-button:hover{background:var(--primary-100)}
+/* Botão do Assistente (extensão "Assistente de Atendimento", perfil CS): fica escondido
+   e só aparece quando a extensão está instalada — ela marca <html data-lsft-assistente>.
+   Para usar em outra tela: botaoAssistente(c) no card, com data-assistente-doc (CPF/CNPJ). */
+.assistente-btn{display:none;align-items:center;gap:4px;padding:6px 8px;color:#fff;background:#1d4ed8;border:1px solid #1d4ed8;border-radius:6px;cursor:pointer;font-size:10px;font-weight:800;white-space:nowrap}
+.assistente-btn:hover{background:#1e40af}
+html[data-lsft-assistente] .assistente-btn{display:inline-flex}
+.card-acoes{display:inline-flex;gap:6px}
 .empty{padding:28px 10px;color:var(--muted-2);text-align:center;font-size:11px}
 .estado{padding:40px;text-align:center;color:var(--muted);width:100%}
 
@@ -635,6 +642,8 @@ async function enviarSlack(){
 
 // ── utilidades ─────────────────────────────────────────────
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+// Botão que abre o Assistente de Atendimento com a conversa deste cliente (ver CSS .assistente-btn).
+function botaoAssistente(c,rotulo){const d=String(c.cnpj||'').replace(/\D/g,'');if(d.length!==11&&d.length!==14)return '';return `<button class="assistente-btn" type="button" title="Abrir o Assistente com este cliente" data-assistente-doc="${d}" data-assistente-nome="${esc(c.razao||c.nome||'')}">${rotulo||'Assistente'}</button>`;}
 function reais(v){return v==null?'—':Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});}
 function dataBr(ms,hora){if(!ms)return '—';const d=new Date(Number(ms));return hora?d.toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'}):d.toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});}
 function cnpjFmt(d){d=String(d||'').replace(/\D/g,'');if(d.length===14)return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5');if(d.length===11)return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/,'$1.$2.$3-$4');return d||'—';}
@@ -865,7 +874,7 @@ function cardHtml(c){
     ${obj?`<p>${esc(obj)}</p>`:''}
     <p>${tagGerente(c.gerente)} · há ${plural(diasDesde(c.criadoEm),'dia','dias')}</p>
     ${b.length?`<div class="badges">${b.join('')}</div>`:''}
-    <div class="card-footer">${seloTipo(c)||'<span></span>'}<button class="details-button" type="button" onclick="event.stopPropagation();abrir('${esc(c.id)}')">Ver detalhes</button></div>
+    <div class="card-footer">${seloTipo(c)||'<span></span>'}<span class="card-acoes">${botaoAssistente(c)}<button class="details-button" type="button" onclick="event.stopPropagation();abrir('${esc(c.id)}')">Ver detalhes</button></span></div>
   </article>`;
 }
 function renderResumo(lista){
@@ -985,7 +994,7 @@ function renderCabecalho(){
         <h2 id="titulo-caso">${esc(nome)}</h2>
         <div class="sub">CNPJ ${esc(cnpjFmt(c.cnpj))}${c.idNucleo?' · ID Núcleo '+esc(c.idNucleo):''} · aberto em ${dataBr(c.criadoEm,true)}${p.origem?' · origem: '+esc(p.origem):''}</div>
         <div class="selos">${selos.join('')}
-          <span class="cab-links">${carteira?`<a href="${esc(carteira)}" target="_blank" rel="noopener">Carteira CSM ${ICONE.externo}</a>`:''}<a href="${esc(c.url)}" target="_blank" rel="noopener">Card no ClickUp ${ICONE.externo}</a></span></div>
+          <span class="cab-links">${carteira?`<a href="${esc(carteira)}" target="_blank" rel="noopener">Carteira CSM ${ICONE.externo}</a>`:''}<a href="${esc(c.url)}" target="_blank" rel="noopener">Card no ClickUp ${ICONE.externo}</a>${botaoAssistente(c,'Abrir no Assistente')}</span></div>
       </div>
       <div class="cab-dados">
         <div class="kv"><small>Mensalidade</small><b>${reais(c.mensalidade)}</b><div class="de">Carteira CSM</div></div>

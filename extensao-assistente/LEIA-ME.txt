@@ -9,8 +9,16 @@ Você descreve a situação do cliente e ele:
     interna de processos;
   - monta a ficha de repasse quando o caso precisa ir para outro setor.
 
-Na tela do Huggy aparece um botão azul "Assistente" na lateral direita. Ele
-também abre pelo ícone da extensão na barra do navegador.
+Onde aparece:
+  - SUPORTE: na tela do Huggy, um botão azul "Assistente" na lateral direita.
+  - CS: no CS Hub, um botão azul "Assistente" nos cards de cliente (Cancelamentos
+    e Acompanhamento de clientes) e "Abrir no Assistente" no detalhe do caso.
+Ele também abre pelo ícone da extensão na barra do navegador.
+
+Cada pessoa tem o perfil liberado pelo CS (suporte, CS ou os dois). O perfil
+define as abas do painel e o jeito de o assistente responder: no CS ele não
+manda "encaminhar para o CS" e segue os processos de CSM. Quem tem os dois
+perfis vê o de suporte no Huggy e o de CS no CS Hub.
 
 INSTALAÇÃO
 1. Extraia o .zip (botão direito > Extrair Tudo) e coloque a pasta num lugar
@@ -34,15 +42,17 @@ NO DIA A DIA
 - O botão "Assistente" no Huggy abre e recolhe o painel. No painel, o botão »
   também recolhe.
 - Cada atendimento do Huggy tem a sua conversa: ao trocar de chat no Huggy, o
-  painel troca de conversa sozinho. Fora de um atendimento, a conversa
+  painel troca de conversa sozinho. No CS Hub, cada cliente tem a sua: clicar
+  em "Assistente" em outro card troca de conversa. Fora de um atendimento, a conversa
   recomeça depois de 30 minutos parada. "Nova conversa" recomeça na hora.
 - "Copiar mensagem" copia só a sugestão de texto para o cliente.
 - Em cada resposta, marque 👍 (ajudou) ou 👎 (não ajudou). No 👎, conte em
   poucas palavras o que faltou. Isso mostra à gestão o que precisa melhorar.
 
 ABA "SOLICITAÇÕES"
-- O cliente é identificado pelo CPF/CNPJ do contato no Huggy. Se o contato não
-  tiver documento, digite e clique em Buscar.
+- O cliente é identificado pelo CPF/CNPJ do contato no Huggy ou do card do CS
+  Hub. Se não vier documento, digite e clique em Buscar.
+- No perfil CS não aparece a opção "CS / gerente de contas".
 - Abrir análise: cria a tarefa em "Análises - ISSUE" no ClickUp. Produto,
   ambiente, versão, nº de série e e-mail de login vêm do cadastro; você
   escreve o título e a descrição e confirma com o cliente nome, e-mail e
@@ -66,10 +76,10 @@ PRIVACIDADE
 - Não cole senhas, senha de certificado digital, dados de cartão nem
   documentos completos do cliente.
 - As perguntas e respostas ficam registradas no servidor da Londrisoft (com o
-  seu e-mail e o número do atendimento no Huggy) por até 180 dias, para a
+  seu e-mail e o número do atendimento no Huggy ou o CNPJ do cliente no CS Hub) por até 180 dias, para a
   gestão identificar dúvidas frequentes, artigos que faltam e pontos do
   processo que travaram.
 
 ATUALIZAR
 Troque o conteúdo da pasta pela versão nova, clique em "Recarregar" na página
-de extensões e atualize (F5) a aba do Huggy.
+de extensões e atualize (F5) as abas do Huggy e do CS Hub.

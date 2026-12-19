@@ -87,6 +87,22 @@ window.solicitacoesDeslogado = function () {
 window.solicitacoesTrocouAtendimento = function () {
   if (abaAtual === 'solicitacoes') desenharSolicitacao();
 };
+/** Perfil mudou (Huggy x CS Hub): aba ou tipo que saiu do perfil volta ao padrão. */
+window.solicitacoesTrocouPerfil = function () {
+  const r = rascunhos[chaveAtual];
+  const botaoTipo = r?.tipo && document.querySelector(`.tipo[data-tipo="${r.tipo}"]`);
+  if (botaoTipo?.classList.contains('fora-do-perfil')) {
+    r.tipo = null;
+    delete r.resultado;
+  }
+  if ($(`aba-${abaAtual}`)?.classList.contains('fora-do-perfil')) mostrarAba('assistente');
+  else if (abaAtual === 'solicitacoes') desenharSolicitacao();
+};
+/** Cliente aberto pelo card do CS Hub (chave "cs-<CPF/CNPJ>"), ou null. */
+function docDoCsHub() {
+  const ctx = window.contextoDoPainel?.();
+  return ctx?.origem === 'cshub' && ctx.id === chaveAtual ? String(ctx.doc || '') : null;
+}
 
 /** Botão "Usar no formulário" das respostas do assistente. */
 window.usarNoFormulario = function (texto) {
@@ -375,8 +391,14 @@ function desenharSolicitacao() {
   if ($('solicitacoes').hidden) return;
   const r = rascunhoAtual();
   const c = clienteAtual();
-  // Primeira vez neste atendimento: identifica o cliente pelo Huggy.
-  if (!c && chaveAtual !== LIVRE && !r.doc) {
+  // Cliente aberto pelo card do CS Hub: o CPF/CNPJ já vem do card.
+  const docCs = docDoCsHub();
+  if (docCs && !r.doc) {
+    r.doc = docCs;
+    salvarRascunhos();
+  }
+  // Primeira vez neste atendimento do Huggy: identifica o cliente pelo chat.
+  if (!c && chaveAtual !== LIVRE && !r.doc && !chaveAtual.startsWith('cs-')) {
     buscarCliente({ chat: chaveAtual });
     return;
   }
@@ -448,12 +470,14 @@ async function enviarSolicitacao(ev) {
   const problema = validar(r);
   if (problema) return mostrarErroSol(problema);
   mostrarErroSol('');
-  const salvo = await chrome.storage.session.get('huggyAtendimento').catch(() => ({}));
-  const huggyUrl = chave !== LIVRE && salvo.huggyAtendimento?.id === chave ? salvo.huggyAtendimento.url || '' : '';
+  // Link e nº do chat só quando a solicitação sai de um atendimento do Huggy.
+  const ctx = window.contextoDoPainel?.();
+  const doHuggy = chave !== LIVRE && ctx?.origem === 'huggy' && ctx.id === chave;
+  const huggyUrl = doHuggy ? ctx.url || '' : '';
   const corpo = { tipo: r.tipo, doc: soDigitos(r.doc), huggyUrl, ...r.c };
   if (r.tipo === 'analise') {
     corpo.anexos = anexos[chave] || [];
-    if (chave !== LIVRE) corpo.huggyId = String(chave);
+    if (doHuggy) corpo.huggyId = String(chave);
   }
   if (r.tipo === 'cancelamento') corpo.servicos = r.c.servicos || [];
   if (r.tipo === 'financeiro' || r.tipo === 'cs') corpo.urgente = r.c.urgente === true;
