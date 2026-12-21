@@ -514,6 +514,11 @@ const MOSTRAR_METAS = false;
 // economiza ~28 chamadas ao ClickUp por login. Para religar, voltar para true.
 const MOSTRAR_CARTEIRAS = false;
 
+// Abas estáticas escondidas temporariamente (dez/2026). O código delas continua:
+// para religar uma aba, basta tirar o id daqui. O perfil consulta mantém a busca,
+// que é a tela de dados dele (cartão "Pesquisa de Clientes" do índice).
+const ABAS_OCULTAS = new Set(['busca','monitoramento','processos','waipe']);
+
 // Limiares de equipe de RESERVA. A fonte da verdade é a linha "⭐ Equipe" da lista
 // Metas, que chega no `equipe` de cada período; estes valores só entram quando ela
 // não existe no período. Batem com a linha de Jul/2026 — foram transcritos dela.
@@ -894,7 +899,7 @@ function buildTabs(){
     {id:'processos',   label:'📋 Processos CSM'},
     {id:'tabela',      label:'💰 Tabela de Preços'},
     {id:'waipe',       label:'🧭 Arquitetura de Solução'},
-  ];
+  ].filter(t=>!ABAS_OCULTAS.has(t.id)||(t.id==='busca'&&session.nivel==='consulta'));
 
   // Abas de carteira (csm e gestão)
   const tabsCarteira = [];
@@ -927,7 +932,7 @@ function buildTabs(){
   }
 
   const allTabs = [...tabsCarteira, ...tabsEstaticas];
-  const primeiraAtiva = allTabs[0]?.id || 'monitoramento';
+  const primeiraAtiva = allTabs[0]?.id || 'tabela';
 
   allTabs.forEach((t,i)=>{
     const btn=document.createElement('button');
