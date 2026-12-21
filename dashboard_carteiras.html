@@ -915,6 +915,16 @@ function buildTabs(){
   }
   // Renovações: só a gestão (o servidor também barra os outros).
   if(session.nivel==='gestao')tabsCarteira.push({id:'renovacoes',label:'🔄 Renovações',csm:null});
+  // Implantações (duas trilhas: padrão e Waipe/Deploy): ISM, suporte ao ISM, gerentes de contas e gestão.
+  // O ISM trabalha só aqui, então para ele elas vêm primeiro; os demais mantêm a aba de abertura de sempre.
+  if(['ism','csq','csm','gestao'].includes(session.nivel)){
+    const abasImplantacao=[
+      {id:'implantacoes',label:'🚀 Implantações',csm:null},
+      {id:'implantacoes-waipe',label:'🤖 Waipe e Deploy',csm:null},
+    ];
+    if(session.nivel==='ism'||session.nivel==='csq')tabsCarteira.unshift(...abasImplantacao);
+    else tabsCarteira.push(...abasImplantacao);
+  }
 
   const allTabs = [...tabsCarteira, ...tabsEstaticas];
   const primeiraAtiva = allTabs[0]?.id || 'monitoramento';
@@ -934,9 +944,12 @@ function buildTabs(){
   switchTab(primeiraAtiva, tabsCarteira[0]?.csm || null);
 }
 // Abas que são páginas do próprio CS Hub: ocupam a tela toda, sem moldura.
-const ABAS_INTEGRADAS = new Set(['cancelamentos','acompanhamentos','renovacoes']);
+const ABAS_INTEGRADAS = new Set(['cancelamentos','acompanhamentos','renovacoes','implantacoes','implantacoes-waipe']);
 // "Abrir acompanhamento" no detalhe do cliente: abre a aba já com o cliente escolhido.
 let _acompNovoId = null;
+// "Planejar meu dia": um painel pede para abrir um card do outro painel aqui dentro.
+let _abrirCasoId = null;
+window.abrirNoPainel = function(aba, id){ if(aba!=='cancelamentos'&&aba!=='acompanhamentos')return; _abrirCasoId = id; switchTab(aba); };
 function abrirAcompanhamentoNaAba(r){
   if(!r||!r.id)return;
   document.getElementById('detail-overlay').classList.remove('open');
@@ -972,6 +985,8 @@ function switchTab(tabId,csm){
     cancelamentos:'cancelamentos.html',
     acompanhamentos:'acompanhamentos.html',
     renovacoes:'renovacoes.html',
+    implantacoes:'implantacoes.html?trilha=padrao',
+    'implantacoes-waipe':'implantacoes.html?trilha=waipe',
   };
 
   if(tabId in ABAS_IFRAME){
@@ -985,8 +1000,9 @@ function switchTab(tabId,csm){
     const integrada = ABAS_INTEGRADAS.has(tabId);
     iframeSection.style.padding = integrada ? '0' : '1.5rem 2rem';
     iframeSection.style.maxWidth = integrada ? 'none' : '1440px';
-    const src = ABAS_IFRAME[tabId] + (tabId==='acompanhamentos'&&_acompNovoId ? '?novo='+encodeURIComponent(_acompNovoId) : '');
-    _acompNovoId = null;
+    const src = ABAS_IFRAME[tabId] + (tabId==='acompanhamentos'&&_acompNovoId ? '?novo='+encodeURIComponent(_acompNovoId)
+      : (tabId==='cancelamentos'||tabId==='acompanhamentos')&&_abrirCasoId ? '?abrir='+encodeURIComponent(_abrirCasoId) : '');
+    _acompNovoId = null; _abrirCasoId = null;
     iframeSection.innerHTML=`<iframe src="${src}" style="display:block;width:100%;height:calc(100vh - 100px);border:none;border-radius:${integrada?'0':'12px'}" allow="fullscreen"></iframe>`;
     if(integrada) ajustarAlturaIframe();
     return;

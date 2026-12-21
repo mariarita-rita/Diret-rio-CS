@@ -1175,6 +1175,30 @@ export async function salvarTokenGoogle(ismId, refreshToken) {
 
 export const CONTA_EMAIL_COMPARTILHADA = 'compartilhada';
 
+// Agenda (só leitura) do gerente de contas para o "Planejar meu dia": mesma
+// lista, `tipo:'agenda'`, chave = nome de login.
+function tokenDeAgenda(tasks, chave) {
+  return tasks.find((t) => {
+    const estado = parseWaipeState(t.description);
+    return estado.tipo === 'agenda' && estado.chave === chave;
+  });
+}
+export async function obterTokenAgenda(chave) {
+  const task = tokenDeAgenda(await listarTokensGoogle(), chave);
+  if (!task) return null;
+  const estado = parseWaipeState(task.description);
+  return estado.refreshToken ? { ...estado, taskId: task.id } : null;
+}
+export async function salvarTokenAgenda(chave, refreshToken) {
+  const estado = { tipo: 'agenda', chave, refreshToken, conectadoEm: Date.now() };
+  const existente = tokenDeAgenda(await listarTokensGoogle(), chave);
+  if (existente) return atualizarTask(existente.id, { markdown_description: JSON.stringify(estado) });
+  return cu(`/list/${LISTA_GOOGLE_TOKENS}/task`, {
+    method: 'POST',
+    body: JSON.stringify({ name: `Agenda (leitura) — ${chave}`, markdown_description: JSON.stringify(estado) }),
+  });
+}
+
 function tokenDeEmail(tasks, chave) {
   return tasks.find((t) => {
     const estado = parseWaipeState(t.description);

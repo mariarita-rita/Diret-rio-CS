@@ -449,6 +449,12 @@ export function avaliarAcompanhamento(c, agora = Date.now()) {
 }
 
 
+/** Casos abertos que a pessoa pode ver, para o "Planejar meu dia". */
+export async function casosAbertosCancelamento(sessao, agora = Date.now()) {
+  const tasks = await listarCancelamentos();
+  return tasks.map(mapCaso).filter((c) => podeVer(sessao, c) && !STATUS_ENCERRADOS.has(c.status)).map((c) => comAcompanhamento(c, agora));
+}
+
 function comAcompanhamento(caso, agora = Date.now()) {
   return { ...caso, acompanhamento: avaliarAcompanhamento(caso, agora) };
 }

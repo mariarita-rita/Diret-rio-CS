@@ -23,10 +23,10 @@ import {
 } from './_lib/google.js';
 import { assinarSessao, cookieSessao } from './_lib/auth.js';
 import { assinarTokenAssistente, emailAssistentePermitido } from './_lib/assistente.js';
-import { salvarTokenGoogle, salvarTokenEmail } from './_lib/clickup.js';
+import { salvarTokenGoogle, salvarTokenEmail, salvarTokenAgenda } from './_lib/clickup.js';
 
-const DESTINOS_OK = { calendar: '/implantacao-waipe.html?googleConectado=1', email: '/implantacao-waipe.html?emailConectado=1' };
-const DESTINOS_ERRO = { calendar: '/implantacao-waipe.html?googleErro=1', email: '/implantacao-waipe.html?emailErro=1' };
+const DESTINOS_OK = { calendar: '/implantacao-waipe.html?googleConectado=1', email: '/implantacao-waipe.html?emailConectado=1', agenda: '/agenda-conectada.html' };
+const DESTINOS_ERRO = { calendar: '/implantacao-waipe.html?googleErro=1', email: '/implantacao-waipe.html?emailErro=1', agenda: '/agenda-conectada.html#erro' };
 const DESTINO_LOGIN_ERRO = '/implantacao-waipe.html?loginGoogleErro=1';
 const DESTINO_ERRO = '/implantacao-waipe.html?googleErro=1';
 const DESTINO_ASSISTENTE_ERRO = '/assistente-conectado.html#erro=falha'; // fallback quando nem o `state` deu pra validar (nao sabemos a finalidade)
@@ -114,7 +114,9 @@ export default async function handler(req, res) {
     }
     if (!tokens?.refresh_token) return redirecionar(res, destinoErro);
 
-    if (estado.finalidade === 'email') {
+    if (estado.finalidade === 'agenda') {
+      await salvarTokenAgenda(estado.alvo, tokens.refresh_token);
+    } else if (estado.finalidade === 'email') {
       const emailConectado = await obterEmailConectado(tokens.access_token);
       if (!emailConectado) return redirecionar(res, destinoErro);
       await salvarTokenEmail(estado.alvo, tokens.refresh_token, emailConectado);

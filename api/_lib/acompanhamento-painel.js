@@ -335,6 +335,12 @@ const opcaoPorNome = (ops, nome) => (ops || []).find((o) => normNome(o.nome) ===
 
 // ── Ações ────────────────────────────────────────────────────────────────
 
+/** Acompanhamentos abertos que a pessoa pode ver, para o "Planejar meu dia". */
+export async function casosAbertosAcompanhamento(sessao, agora = Date.now()) {
+  const [tasks, m] = await Promise.all([listarTasksDaLista(LISTA_ACOMPANHAMENTOS), meta()]);
+  return tasks.map((t) => mapCaso(t, m)).filter((c) => !c.encerrado && podeVerGerente(sessao, c.gerente)).map((c) => comAlerta(c, agora));
+}
+
 async function listar(res, sessao) {
   const [tasks, m] = await Promise.all([listarTasksDaLista(LISTA_ACOMPANHAMENTOS), meta()]);
   const agora = Date.now();

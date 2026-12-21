@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agenda — CS Hub</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#F7F8FC;color:#303030;font:14px/1.5 Inter,system-ui,sans-serif}
+main{max-width:420px;padding:28px;background:#fff;border:1px solid #E4E7EC;border-radius:12px;text-align:center}
+h1{font-size:18px;margin:0 0 8px}
+p{margin:0;color:#475467}
+</style>
+</head>
+<body>
+<main>
+  <h1 id="t">Agenda conectada</h1>
+  <p id="p">Pode fechar esta aba e voltar ao "Planejar meu dia". As reuniões de hoje já entram no plano.</p>
+</main>
+<script>
+if(location.hash==='#erro'){document.getElementById('t').textContent='Não foi possível conectar a agenda';document.getElementById('p').textContent='Feche esta aba e tente de novo pelo "Planejar meu dia". Se continuar, fale com a gestão.';}
+try{localStorage.setItem('cshub-agenda-conectada',String(Date.now()))}catch(_){}
+</script>
+</body>
+</html>

@@ -59,8 +59,67 @@ svg.i{width:16px;height:16px;flex:0 0 auto;stroke:currentColor;fill:none;stroke-
 .toolbar input:focus,.toolbar select:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(58,134,255,.12)}
 .toolbar label{display:inline-flex;align-items:center;gap:6px;color:#344054;font-size:12px;font-weight:600;cursor:pointer}
 .toolbar label input{accent-color:var(--primary)}
+/* PLANEJAR MEU DIA */
+.btn-plano{margin-left:auto;display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 13px;border:1px solid var(--primary);border-radius:7px;background:var(--primary-50);color:var(--primary-dark);font-size:12px;font-weight:700;cursor:pointer}
+.btn-plano:hover{background:#fff}
+.btn-plano .i{width:16px;height:16px}
+.plan-overlay{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,53,.45)}
+.plan-overlay[hidden]{display:none}
+.plan-modal{width:min(860px,100%);max-height:calc(100vh - 40px);display:flex;flex-direction:column;background:#fff;border-radius:14px;box-shadow:0 24px 64px rgba(0,0,53,.3);overflow:hidden}
+.plan-modal>header{display:flex;align-items:flex-start;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border)}
+.plan-modal>header h2{margin:0;font-size:17px;color:var(--strong)}
+.plan-modal>header p{margin:2px 0 0;font-size:12px;color:var(--muted)}
+.plan-modal>header .fechar{margin-left:auto;width:32px;height:32px;border:0;border-radius:7px;background:#F2F4F7;cursor:pointer;font-size:18px;line-height:1;color:#344054}
+.plan-corpo{padding:16px 20px;overflow:auto}
+.plan-rodape{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 20px;border-top:1px solid var(--border);background:#FAFBFC}
+.plan-rodape .dir{margin-left:auto;display:flex;gap:8px}
+.btn.sec{background:#fff;border:1px solid var(--border);color:#344054}
+.plan-sec{margin-bottom:18px}
+.plan-sec h3{margin:0 0 8px;font-size:13px;color:var(--strong)}
+.plan-sec .ajuda{margin:-4px 0 10px;font-size:12px;color:var(--muted)}
+.plan-linha{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.plan-linha label{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:700;color:#344054}
+.plan-linha input,.plan-linha select{height:36px;padding:0 9px;border:1px solid var(--border);border-radius:7px;font:inherit;font-size:12px;color:var(--text);background:#fff}
+.plan-dias{display:flex;gap:8px;flex-wrap:wrap}
+.plan-dias .chip.on,.plan-modal .chip.on{background:var(--primary-50);border-color:var(--primary);color:var(--primary-dark)}
+.plan-comp{display:grid;grid-template-columns:96px 96px 1fr 32px;gap:8px;align-items:center;margin-bottom:6px}
+.plan-comp input{height:34px;padding:0 8px;border:1px solid var(--border);border-radius:7px;font:inherit;font-size:12px}
+.plan-comp .rm{height:34px;border:0;border-radius:7px;background:#F2F4F7;cursor:pointer;color:#475467;font-size:15px}
+.plan-comp .tag-ag{font-size:10px;color:var(--primary-dark);font-weight:700}
+.plan-aviso{padding:10px 12px;border-radius:9px;background:#F9FAFB;border:1px solid var(--border);font-size:12px;color:#344054;margin-bottom:10px}
+.plan-aviso.ok{background:var(--green-bg);border-color:#A6F4C5}
+.plan-aviso.erro{background:var(--red-bg);border-color:#FECDCA}
+.plan-resumo{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.plan-resumo span{padding:6px 10px;border-radius:8px;background:#F2F4F7;font-size:12px;font-weight:600;color:#344054}
+.plan-resumo span b{color:var(--strong)}
+.plan-bloco{display:grid;grid-template-columns:92px 1fr;gap:12px;margin-bottom:10px}
+.plan-hora{font-size:12px;font-weight:800;color:var(--strong);padding-top:11px;font-variant-numeric:tabular-nums}
+.plan-card{border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:#fff}
+.plan-card.agenda{background:#F2F4F7;border-style:dashed}
+.plan-card.almoco{background:#FFFBEB;border-color:#FDE68A}
+.plan-card.fechamento{background:var(--primary-50);border-color:#BFD7FF}
+.plan-card.bloco{border-left:4px solid var(--primary)}
+.plan-card.bloco.resposta{border-left-color:#16A34A}
+.plan-card h4{margin:0;font-size:13px;color:var(--strong)}
+.plan-card .dica{margin:2px 0 6px;font-size:11.5px;color:#475467}
+.plan-item{display:flex;gap:9px;align-items:flex-start;padding:7px 0;border-top:1px solid #F2F4F7}
+.plan-item:first-of-type{border-top:0}
+.plan-item input{margin-top:2px;width:16px;height:16px;accent-color:var(--primary);flex:0 0 auto}
+.plan-item .txt{min-width:0;flex:1}
+.plan-item .cli{background:none;border:0;padding:0;font:inherit;font-size:12.5px;font-weight:700;color:var(--primary-dark);cursor:pointer;text-align:left}
+.plan-item .cli:hover{text-decoration:underline}
+.plan-item .ac{font-size:12px;color:#344054}
+.plan-item .mot{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+.plan-item .mot span{font-size:10.5px;padding:2px 7px;border-radius:999px;background:#F2F4F7;color:#475467}
+.plan-item .mot span.forte{background:var(--red-bg);color:var(--red)}
+.plan-item .mot span.pend{background:var(--yellow-bg);color:var(--yellow)}
+.plan-item .painel-tag{font-size:10px;font-weight:700;color:var(--muted);margin-left:6px;text-transform:uppercase;letter-spacing:.02em}
+.plan-item.feito .cli,.plan-item.feito .ac{text-decoration:line-through;color:var(--muted)}
+.plan-mais summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--strong);margin:14px 0 8px}
+.plan-vazio{padding:20px;text-align:center;color:var(--muted);font-size:12.5px}
+@media (max-width:640px){.plan-bloco{grid-template-columns:1fr}.plan-hora{padding-top:0}.plan-comp{grid-template-columns:80px 80px 1fr 32px}}
 /* SINO DE NOTIFICAÇÕES */
-.sino-wrap{position:relative;margin-left:auto}
+.sino-wrap{position:relative}
 .sino{position:relative;width:38px;height:38px;border:1px solid var(--border);border-radius:7px;background:#fff;color:#344054;display:grid;place-items:center;cursor:pointer}
 .sino:hover,.sino[aria-expanded=true]{border-color:var(--primary);color:var(--primary)}
 .sino .i{width:17px;height:17px}
@@ -417,7 +476,8 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
       <label><input type="checkbox" id="f-backup" onchange="render()"> Só backup pendente</label>
       <label><input type="checkbox" id="f-acomp" onchange="render()"> Só sem acompanhamento real</label>
       <label><input type="checkbox" id="f-encerrados" onchange="render()" checked> Mostrar retidos e cancelados (últimos 90 dias)</label>
-<div class="sino-wrap">
+<button type="button" class="btn-plano" onclick="abrirPlanejador()"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>Planejar meu dia</button>
+      <div class="sino-wrap">
         <button type="button" class="sino" id="sino" aria-label="Notificações" aria-expanded="false" onclick="alternarNotifs()"><svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="num" id="sino-num" hidden></span></button>
         <div class="notifs" id="notifs" hidden role="dialog" aria-label="Notificações"></div>
       </div>
@@ -426,6 +486,14 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
   </div>
   <section class="kanban" id="board" aria-label="Quadro de casos"><div class="estado">Carregando…</div></section>
 </main>
+<div class="plan-overlay" id="plan-overlay" hidden onclick="if(event.target===this)fecharPlanejador()">
+  <section class="plan-modal" role="dialog" aria-modal="true" aria-labelledby="plan-titulo">
+    <header><div><h2 id="plan-titulo">Planejar meu dia</h2><p id="plan-sub">O que fazer primeiro hoje, nos Cancelamentos e nos Acompanhamentos.</p></div><button type="button" class="fechar" aria-label="Fechar" onclick="fecharPlanejador()">×</button></header>
+    <div class="plan-corpo" id="plan-corpo"></div>
+    <footer class="plan-rodape" id="plan-rodape"></footer>
+  </section>
+</div>
+
 
 <div class="caso-overlay" id="caso-overlay" onclick="if(event.target===this)fecharCaso()">
   <section class="caso" role="dialog" aria-modal="true" aria-labelledby="titulo-caso">
@@ -522,6 +590,165 @@ async function restaurarSessao(){
 }
 
 // ── dados ──────────────────────────────────────────────────
+const PLAN_PAINEL='cancelamentos';
+// ── Planejar meu dia ───────────────────────────────────────
+// O servidor junta os casos dos dois painéis, prioriza e encaixa no expediente.
+// O plano e o que foi marcado como feito ficam neste navegador (os dois painéis
+// leem o mesmo). O que não foi feito volta no próximo plano como pendente.
+let planOpc=null,planComp=[],planData=null,planGerente='';
+const DIAS_SEMANA=['domingo','segunda','terça','quarta','quinta','sexta','sábado'];
+function chavePlanos(){return 'cshub-planos:'+((session&&session.nome)||'')}
+function lerPlanos(){try{return JSON.parse(localStorage.getItem(chavePlanos()))||{}}catch(_){return {}}}
+function salvarPlanos(p){const ks=Object.keys(p).sort().slice(-10),o={};ks.forEach(k=>o[k]=p[k]);try{localStorage.setItem(chavePlanos(),JSON.stringify(o))}catch(_){}}
+function prefsHorario(){let p=null;try{p=JSON.parse(localStorage.getItem('cshub-plano-horario'))}catch(_){}return Object.assign({inicioDia:'08:00',fimDia:'18:00',almIni:'12:00',almFim:'13:30'},p||{});}
+function proximoDiaUtil(iso){let t=Date.parse(iso+'T12:00:00-03:00');do{t+=86400000}while([0,6].includes(new Date(t-3*3600000).getUTCDay()));return isoDeMs(t);}
+function nomeDia(iso){const d=new Date(Date.parse(iso+'T12:00:00-03:00')-3*3600000);return DIAS_SEMANA[d.getUTCDay()]+', '+iso.split('-').reverse().slice(0,2).join('/');}
+function hmDur(min){const h=Math.floor(min/60),m=min%60;return h?(h+'h'+(m?String(m).padStart(2,'0'):'')):(m+' min');}
+
+function abrirPlanejador(){
+  document.getElementById('plan-overlay').hidden=false;
+  const hoje=isoDeMs(Date.now()),p=lerPlanos()[hoje];
+  if(p)renderPlano(p);else passoAgenda(hoje);
+}
+function fecharPlanejador(){document.getElementById('plan-overlay').hidden=true;}
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape'){const o=document.getElementById('plan-overlay');if(o&&!o.hidden)fecharPlanejador();}});
+
+async function passoAgenda(data){
+  planData=data;
+  const corpo=document.getElementById('plan-corpo'),rod=document.getElementById('plan-rodape');
+  document.getElementById('plan-sub').textContent='O que fazer primeiro, nos Cancelamentos e nos Acompanhamentos.';
+  corpo.innerHTML='<div class="plan-vazio">Buscando a sua agenda…</div>';rod.innerHTML='';
+  try{planOpc=await api('/api/clickup?action=planejar-opcoes&data='+data);}
+  catch(e){if(e.message==='sessao')return;corpo.innerHTML='<div class="plan-aviso erro">Não foi possível abrir o planejamento: '+esc(e.message)+'</div>';return;}
+  if(planOpc.nivel==='gestao'&&!planGerente)planGerente=planOpc.gerentes.find(g=>g===session.nome)||planOpc.gerentes[0]||'';
+  const minhaAgenda=planOpc.nivel!=='gestao'||planGerente===session.nome;
+  planComp=minhaAgenda?(planOpc.agenda.eventos||[]).map(e=>({...e})):[];
+  renderPassoAgenda();
+}
+function renderPassoAgenda(){
+  const corpo=document.getElementById('plan-corpo'),rod=document.getElementById('plan-rodape');
+  const h=prefsHorario(),hoje=isoDeMs(Date.now()),amanha=proximoDiaUtil(hoje);
+  const minhaAgenda=planOpc.nivel!=='gestao'||planGerente===session.nome;
+  const ag=planOpc.agenda||{};
+  let aviso='';
+  if(!minhaAgenda)aviso='<div class="plan-aviso">A agenda do Google é a de quem está logado. Para o plano de outra pessoa, informe as reuniões dela à mão.</div>';
+  else if(ag.erro)aviso=`<div class="plan-aviso erro">${esc(ag.erro)} <button type="button" class="lnk" onclick="conectarAgenda()">Conectar de novo</button></div>`;
+  else if(ag.conectada)aviso=`<div class="plan-aviso ok">Puxei ${ag.eventos.length?ag.eventos.length+' compromisso'+(ag.eventos.length>1?'s':'')+' da sua agenda do Google':'a sua agenda do Google: nenhum compromisso neste dia'}. Confira e ajuste se precisar.</div>`;
+  else aviso='<div class="plan-aviso">Conecte a sua agenda do Google para as reuniões entrarem sozinhas. Ela só é lida, nada é criado nem alterado. <button type="button" class="lnk" onclick="conectarAgenda()">Conectar minha agenda</button> <button type="button" class="lnk" onclick="passoAgenda(planData)">Já conectei</button></div>';
+  corpo.innerHTML=`
+    <div class="plan-sec"><h3>Qual dia?</h3>
+      <div class="plan-dias">${[[hoje,'Hoje'],[amanha,'Próximo dia útil']].map(([d,n])=>`<button type="button" class="chip ${d===planData?'on':''}" onclick="passoAgenda('${d}')">${n} · ${nomeDia(d)}</button>`).join('')}</div></div>
+    ${planOpc.nivel==='gestao'?`<div class="plan-sec"><h3>Plano de quem?</h3><div class="plan-linha"><label>Gerente de contas<select id="plan-gerente" onchange="planGerente=this.value;passoAgenda(planData)">${planOpc.gerentes.map(g=>`<option ${g===planGerente?'selected':''}>${esc(g)}</option>`).join('')}</select></label></div></div>`:''}
+    <div class="plan-sec"><h3>Já tem reunião ou compromisso marcado neste dia?</h3>
+      <p class="ajuda">O plano encaixa as atividades nos horários livres, em volta do que estiver aqui.</p>
+      ${aviso}
+      <div id="plan-comps"></div>
+      <button type="button" class="btn sec" onclick="planComp.push({inicio:'',fim:'',titulo:''});renderComps()">+ Adicionar compromisso</button>
+    </div>
+    <div class="plan-sec"><h3>Expediente</h3>
+      <div class="plan-linha">
+        <label>Início<input type="time" id="plan-ini" value="${h.inicioDia}"></label>
+        <label>Fim<input type="time" id="plan-fim" value="${h.fimDia}"></label>
+        <label>Almoço, de<input type="time" id="plan-alm-ini" value="${h.almIni}"></label>
+        <label>até<input type="time" id="plan-alm-fim" value="${h.almFim}"></label>
+      </div></div>
+    <div id="plan-erro"></div>`;
+  renderComps();
+  rod.innerHTML=`<span class="leve" style="font-size:12px">O que não couber entra primeiro no plano do próximo dia.</span><div class="dir"><button type="button" class="btn sec" onclick="fecharPlanejador()">Cancelar</button><button type="button" class="btn prim" id="plan-montar" onclick="montarDia()">Montar meu dia</button></div>`;
+}
+function renderComps(){
+  const el=document.getElementById('plan-comps');if(!el)return;
+  el.innerHTML=planComp.map((c,i)=>`<div class="plan-comp">
+    <input type="time" aria-label="Início" value="${esc(c.inicio)}" onchange="planComp[${i}].inicio=this.value">
+    <input type="time" aria-label="Fim" value="${esc(c.fim)}" onchange="planComp[${i}].fim=this.value">
+    <input type="text" aria-label="Descrição" placeholder="Ex.: reunião com cliente" maxlength="80" value="${esc(c.titulo)}" oninput="planComp[${i}].titulo=this.value">
+    <button type="button" class="rm" aria-label="Tirar" onclick="planComp.splice(${i},1);renderComps()">×</button></div>`).join('')
+    ||'<p class="ajuda" style="margin:0 0 8px">Nenhum compromisso. Se tiver reunião, adicione aqui.</p>';
+}
+function conectarAgenda(){window.open('/api/clickup?action=conectar-agenda-planejar','_blank');}
+window.addEventListener('storage',ev=>{if(ev.key==='cshub-agenda-conectada'&&planOpc&&!document.getElementById('plan-overlay').hidden&&document.getElementById('plan-comps'))passoAgenda(planData);});
+
+function pendentesAntes(data){
+  const planos=lerPlanos(),ids=new Set();
+  for(const [d,p] of Object.entries(planos).sort((x,y)=>x[0].localeCompare(y[0]))){
+    if(d>=data)continue;
+    const feitos=new Set(p.feitos||[]);
+    for(const it of [...p.blocos.flatMap(b=>b.itens),...(p.naoCoube||[])])if(!feitos.has(it.id))ids.add(it.id);
+    for(const id of feitos)ids.delete(id);
+  }
+  return [...ids];
+}
+async function montarDia(){
+  const v=id=>document.getElementById(id).value;
+  const h={inicioDia:v('plan-ini'),fimDia:v('plan-fim'),almIni:v('plan-alm-ini'),almFim:v('plan-alm-fim')};
+  const err=document.getElementById('plan-erro');
+  const incompletos=planComp.filter(c=>(c.inicio||c.fim)&&!(c.inicio&&c.fim&&c.fim>c.inicio));
+  if(incompletos.length){err.innerHTML='<div class="plan-aviso erro">Confira os horários dos compromissos: cada um precisa de início e fim, com o fim depois do início.</div>';return;}
+  try{localStorage.setItem('cshub-plano-horario',JSON.stringify(h))}catch(_){}
+  const btn=document.getElementById('plan-montar');btn.disabled=true;btn.textContent='Montando…';
+  try{
+    const p=await api('/api/clickup?action=planejar-dia',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+      data:planData,gerente:planOpc.nivel==='gestao'?planGerente:undefined,inicioDia:h.inicioDia,fimDia:h.fimDia,
+      almoco:{inicio:h.almIni,fim:h.almFim},compromissos:planComp.filter(c=>c.inicio&&c.fim),pendentes:pendentesAntes(planData)})});
+    const anterior=lerPlanos()[planData];
+    p.feitos=anterior?anterior.feitos||[]:[];
+    const planos=lerPlanos();planos[planData]=p;salvarPlanos(planos);
+    renderPlano(p);
+  }catch(e){
+    if(e.message==='sessao')return;
+    err.innerHTML='<div class="plan-aviso erro">Não foi possível montar o plano: '+esc(e.message)+'</div>';btn.disabled=false;btn.textContent='Montar meu dia';
+  }
+}
+
+function itemPlanoHtml(it,feitos,opts={}){
+  const feito=feitos.has(it.id);
+  const mot=(it.motivos||[]).slice(0,4).map(m=>`<span class="${/procurou|atrasado|Risco alto/.test(m)?'forte':/plano anterior/.test(m)?'pend':''}">${esc(m)}</span>`).join('');
+  return `<div class="plan-item ${feito?'feito':''}">
+    ${opts.semCheck?'':`<input type="checkbox" ${feito?'checked':''} aria-label="Feito: ${esc(it.razao)}" onchange="marcarFeito('${esc(it.id)}',this.checked)">`}
+    <div class="txt"><button type="button" class="cli" onclick="abrirItemPlano('${esc(it.painel)}','${esc(it.casoId)}')">${esc(it.razao)}</button><span class="painel-tag">${it.painel==='cancelamentos'?'Cancelamento':'Acompanhamento'}</span>
+      <div class="ac">${esc(it.acao)}${it.detalhe?` <span class="leve">· ${esc(it.detalhe)}</span>`:''}</div>
+      ${mot?`<div class="mot">${mot}</div>`:''}</div></div>`;
+}
+function renderPlano(p){
+  planData=p.data;
+  const corpo=document.getElementById('plan-corpo'),rod=document.getElementById('plan-rodape');
+  const feitos=new Set(p.feitos||[]);
+  const todos=p.blocos.flatMap(b=>b.itens);
+  const nFeitos=todos.filter(i=>feitos.has(i.id)).length;
+  const hoje=isoDeMs(Date.now());
+  document.getElementById('plan-sub').textContent=`${p.data===hoje?'Hoje':'Dia'}: ${nomeDia(p.data)}${p.gerente&&session.nivel==='gestao'?' · '+p.gerente:''} · montado às ${new Date(p.geradoEm).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'})}`;
+  const resumo=`<div class="plan-resumo"><span><b>${todos.length}</b> atividades no plano</span><span><b>${nFeitos}</b> ${nFeitos===1?'feita':'feitas'}</span>${p.naoCoube.length?`<span><b>${p.naoCoube.length}</b> ficam para o próximo dia</span>`:''}${p.resumo.livresMin?`<span><b>${hmDur(p.resumo.livresMin)}</b> livres</span>`:''}</div>`;
+  const blocos=p.blocos.map(b=>{
+    const cls=b.tipo==='bloco'?('bloco'+(b.titulo==='Responder quem procurou'?' resposta':'')):b.tipo;
+    const cab=b.tipo==='tarefa'?'':`<h4>${esc(b.titulo)}${b.itens.length>1?` <span class="leve">· ${b.itens.length} clientes</span>`:''}</h4>${b.dica?`<p class="dica">${esc(b.dica)}</p>`:''}`;
+    return `<div class="plan-bloco"><div class="plan-hora">${b.inicioHm}–${b.fimHm}</div><div class="plan-card ${cls}">${cab}${b.itens.map(it=>itemPlanoHtml(it,feitos)).join('')}</div></div>`;
+  }).join('');
+  const nao=p.naoCoube.length?`<details class="plan-mais"><summary>Não coube neste dia (${p.naoCoube.length}): entra primeiro no próximo plano</summary>${p.naoCoube.map(it=>itemPlanoHtml(it,feitos)).join('')}</details>`:'';
+  const ja=(p.feitosHoje||[]).length?`<details class="plan-mais"><summary>Já tiveram contato do time hoje (${p.feitosHoje.length})</summary>${p.feitosHoje.map(it=>itemPlanoHtml(it,feitos,{semCheck:true})).join('')}</details>`:'';
+  corpo.innerHTML=resumo+(blocos||'<div class="plan-vazio">Nada para planejar neste dia.</div>')+nao+ja;
+  rod.innerHTML=`<button type="button" class="btn sec" onclick="passoAgenda('${p.data}')">Refazer o plano</button><button type="button" class="btn sec" onclick="copiarPlano()">Copiar o plano</button><div class="dir"><button type="button" class="btn prim" onclick="fecharPlanejador()">Fechar</button></div>`;
+}
+function marcarFeito(id,ok){
+  const planos=lerPlanos(),p=planos[planData];if(!p)return;
+  const s=new Set(p.feitos||[]);ok?s.add(id):s.delete(id);p.feitos=[...s];salvarPlanos(planos);renderPlano(p);
+}
+function copiarPlano(){
+  const p=lerPlanos()[planData];if(!p)return;
+  const linhas=['Plano do dia: '+nomeDia(p.data),''];
+  for(const b of p.blocos){
+    linhas.push(`${b.inicioHm}–${b.fimHm}  ${b.tipo==='tarefa'?b.itens[0].acao+': '+b.itens[0].razao:b.titulo}`);
+    if(b.tipo!=='tarefa')for(const it of b.itens)linhas.push(`   • ${it.razao} — ${it.acao}`);
+  }
+  if(p.naoCoube.length)linhas.push('','Ficou para o próximo dia: '+p.naoCoube.map(i=>i.razao).join('; '));
+  const txt=linhas.join('\n');
+  (navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>alert('Plano copiado.'),()=>prompt('Copie o plano:',txt));
+}
+function abrirItemPlano(painel,id){
+  if(painel===PLAN_PAINEL){if(casos.some(c=>c.id===id)){fecharPlanejador();abrir(id);}else alert('Este card não está mais no quadro.');return;}
+  try{if(window.self!==window.top&&typeof window.parent.abrirNoPainel==='function'){window.parent.abrirNoPainel(painel,id);return;}}catch(_){}
+  window.open(painel+'.html?abrir='+encodeURIComponent(id),'_blank');
+}
+
 const ACAO_NOTIF='notificacoes-cancelamento';
 // ── Sino de notificações ───────────────────────────────────
 // Os eventos vêm do servidor (comentários recentes dos cards). O que já foi
@@ -606,6 +833,7 @@ async function carregar(){
     const d=await api('/api/clickup?action=cancelamentos');
     casos=d.casos||[];meta=d.meta;
     carregarNotifs();
+    {const ab=new URLSearchParams(location.search).get('abrir');if(ab&&!window._abrirFeito&&casos.some(c=>c.id===ab)){window._abrirFeito=true;abrir(ab);}}
     montarFiltros();render();
   }catch(e){
     if(e.message==='sessao')return;
