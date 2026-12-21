@@ -230,6 +230,20 @@ export function calculoDoCaso(caso, config = {}) {
     calc = calcular(itens, escolhaComGrupo(p.escolha || {}, itens, excecoes, config), { param });
   }
   const negociado = Number(p.negociado?.valor) > 0 ? r2(p.negociado.valor) : null;
+  // Card importado da planilha "Renovações automáticas 2026": valem os valores
+  // que foram ao Financeiro, não o recálculo com as regras de hoje.
+  const pl = p.planilha;
+  if (pl && Number(pl.nova) > 0 && !negociado) {
+    const atual = r2(pl.atual);
+    const nova = r2(pl.nova);
+    const linhas = calc.linhas.map((l) => ({ ...l, marcado: false, novo: l.valor, pct: 0, rotulo: '', aviso: null }));
+    return {
+      ...calc, linhas, atual, reajuste: r2(nova - atual), nova, noTeto: false, acimaTetoTotal: false,
+      minimo: Math.max(atual, Math.min(calc.minimo, nova)), excecoes: [], negociado: null, importado: true,
+      final: { nova, reajuste: r2(nova - atual) }, param,
+      observacao: pl.observacao || `Mensalidade atual ${brl(atual)} → nova mensalidade ${brl(nova)} (+${brl(nova - atual)}/mês).`,
+    };
+  }
   const nova = negociado ?? calc.nova;
   const retorno = textoRetorno(p);
   const observacao = negociado

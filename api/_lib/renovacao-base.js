@@ -222,13 +222,30 @@ export function primeiroVencimento({ mes, forma, boletos = [], diaFechamento, me
 // ── Leitura da base ──────────────────────────────────────────────────────
 
 /** Quantos contratos renovam em cada um dos próximos meses (para o seletor de meses). */
-export async function contagemProximos(meses) {
+export async function contagemProximos(meses, jaRenovados = new Set()) {
   const out = {};
   await Promise.all(meses.map(async (m) => {
     const ant = somarMeses(m, -1);
     const linhas = await consultar('contratos', `select=cliente_id&datacancelamento=is.null&datafim=gte.${ant}-01&datafim=lte.${ultimoDia(ant)}T23:59:59`).catch(() => null);
-    out[m] = linhas ? new Set(linhas.map((l) => l.cliente_id)).size : null;
+    if (!linhas) { out[m] = null; return; }
+    const ids = [...new Set(linhas.map((l) => l.cliente_id))];
+    if (!jaRenovados.size || !ids.length) { out[m] = ids.length; return; }
+    const fin = await emLotes('financeiro_clientes', 'cliente_id', ids, 'select=cliente_id,cnpj_cpf').catch(() => null);
+    if (!fin) { out[m] = ids.length; return; }
+    const docPor = new Map(fin.map((f) => [f.cliente_id, String(f.cnpj_cpf || '').replace(/\D/g, '')]));
+    out[m] = ids.filter((id) => !jaRenovados.has(docPor.get(id))).length;
   }));
+  return out;
+}
+
+/** cliente_id do LondriConnect para cada CNPJ/CPF (cards importados da planilha). */
+export async function clientesPorDoc(docs) {
+  const fin = await emLotes('financeiro_clientes', 'cnpj_cpf', docs, 'select=cliente_id,cnpj_cpf,status');
+  const out = new Map();
+  for (const f of fin) {
+    const d = String(f.cnpj_cpf || '').replace(/\D/g, '');
+    if (!out.has(d) || /^ativo$/i.test(String(f.status || '').trim())) out.set(d, f.cliente_id);
+  }
   return out;
 }
 

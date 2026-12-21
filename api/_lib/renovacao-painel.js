@@ -111,7 +111,7 @@ function projetar(caso, config, compartilhado) {
     excecoes,
     calc: {
       atual: calc.atual, reajuste: calc.reajuste, nova: calc.nova, minimo: calc.minimo, noTeto: calc.noTeto, teto: calc.teto, acimaTetoTotal: calc.acimaTetoTotal,
-      regra: calc.regra, regraCampo: calc.regraCampo, negociado: calc.negociado, final: calc.final, observacao: calc.observacao,
+      regra: calc.regra, regraCampo: calc.importado ? 'Planilha' : calc.regraCampo, negociado: calc.negociado, final: calc.final, observacao: calc.observacao, importado: !!calc.importado,
       linhas: calc.linhas.map((l) => ({
         nome: l.nome, produto: l.produto, chave: l.chave, valor: l.valor, valorBoleto: l.valorBoleto, tabela: l.tabela, minimo: l.minimo,
         usuario: l.usuario, retencao: l.retencao, marcado: l.marcado, novo: l.novo, pct: l.pct, rotulo: l.rotulo, aviso: l.aviso || null,
@@ -135,6 +135,18 @@ function gruposDoMes(casos, config) {
   return [...grupos.values()].map((g) => ({ ...g, qtd: g.casos.length }));
 }
 
+/**
+ * Incremento do mês (o número verde do cartão). Em fechamento, conta só os
+ * boletos com reajuste pagos, como na aba de fechamento da planilha; antes
+ * disso, conta os aceites (Apto e Enviado ao Financeiro) e os já efetivados.
+ */
+export function incrementoDoMes(casos, config) {
+  const efetivado = (c) => c.status === ETAPA.efetivado;
+  const valor = (c) => (Number.isFinite(c.painel?.boleto?.reajustePago) ? c.painel.boleto.reajustePago : c.reajuste || 0);
+  const lista = estadoDoMes(casos, config) === 'fechamento' ? casos.filter(efetivado) : casos.filter((c) => ETAPAS_ACEITE.has(c.status));
+  return r2(lista.reduce((t, c) => t + valor(c), 0));
+}
+
 function estadoDoMes(casos, config) {
   if (!casos.length) return 'não iniciado';
   if (casos.some((c) => c.status === ETAPA.efetivado) || config.ultimaConferencia) return 'fechamento';
@@ -152,10 +164,10 @@ async function listar(req, res) {
   const comCards = [...new Set(todos.map((c) => c.mes).filter(mesValido))];
   const lista = [...new Set([...comCards, ...proximos])].sort();
   const mes = mesValido(pedido) ? pedido : lista.find((x) => (configs[x] && !configs[x].fluxoIniciado) || false) || proximos[0];
-  const contagem = await contagemProximos(lista.filter((x) => !comCards.includes(x))).catch(() => ({}));
+  const contagem = await contagemProximos(lista.filter((x) => !comCards.includes(x)), docsRenovados(todos)).catch(() => ({}));
   const meses = lista.map((x) => {
     const doMes = todos.filter((c) => c.mes === x);
-    const incremento = r2(doMes.filter((c) => ETAPAS_ACEITE.has(c.status)).reduce((t, c) => t + (c.reajuste || 0), 0));
+    const incremento = incrementoDoMes(doMes, configs[x] || {});
     return { mes: x, rotulo: rotuloMes(x), base: doMes.length || contagem[x] || 0, cards: doMes.length, incremento, estado: estadoDoMes(doMes, configs[x] || {}) };
   });
 
@@ -177,6 +189,21 @@ async function listar(req, res) {
 }
 
 // ── Iniciar validação: cria os cards a partir do LondriConnect ───────────
+
+/**
+ * CNPJs que já têm renovação registrada (de qualquer mês, menos quem não
+ * aceitou). A base de DEZ/26 trouxe contratos que terminavam em 12/2026 e
+ * 01/2027: eles não podem entrar de novo em JAN e FEV.
+ */
+function docsRenovados(casos, antesDe = null) {
+  const s = new Set();
+  for (const c of casos) {
+    if (!c.cnpj || c.status === ETAPA.naoAceitou) continue;
+    if (antesDe && !(c.mes < antesDe && c.mes >= somarMeses(antesDe, -11))) continue;
+    s.add(String(c.cnpj).replace(/\D/g, ''));
+  }
+  return s;
+}
 
 async function garantirConfig(mes, m, config) {
   if (config.id) return config;
@@ -268,7 +295,9 @@ async function iniciarValidacao(req, res) {
   const [{ base, suspeitos }, { casos }] = await Promise.all([lerBaseDoMes(mes), carregarLista()]);
   config = await garantirConfig(mes, m, config);
   const existentes = new Set(casos.filter((c) => c.mes === mes).map((c) => c.painel?.clienteId || c.cnpj));
-  const faltam = base.filter((b) => !existentes.has(b.clienteId) && !existentes.has(b.doc));
+  const renovados = docsRenovados(casos, mes);
+  const jaRenovados = base.filter((b) => b.doc && renovados.has(b.doc)).length;
+  const faltam = base.filter((b) => !existentes.has(b.clienteId) && !existentes.has(b.doc) && !(b.doc && renovados.has(b.doc)));
   const gerentes = new Set();
   let criados = 0;
   for (const b of faltam.slice(0, CRIAR_POR_CHAMADA)) {
@@ -284,7 +313,7 @@ async function iniciarValidacao(req, res) {
     const { id, ...resto } = config;
     await gravarCampo(id, m.ids.painel, JSON.stringify({ ...resto, suspeitos: lista }));
   }
-  return res.status(200).json({ ok: true, total: base.length, criados, restantes: Math.max(0, faltam.length - criados), suspeitos: lista.length, gerentesSemOpcao: [...gerentes] });
+  return res.status(200).json({ ok: true, total: base.length - jaRenovados, jaRenovados, criados, restantes: Math.max(0, faltam.length - criados), suspeitos: lista.length, gerentesSemOpcao: [...gerentes] });
 }
 
 async function incluirSuspeito(req, res) {
@@ -426,6 +455,7 @@ async function salvar(req, res, sessao) {
     if (!e) return erro(res, 400, 'escolha', 'Reajuste inválido.');
     painel.escolha = e;
     delete painel.negociado;
+    delete painel.planilha;
   }
   if (corpo.painel?.observacao !== undefined) painel.observacao = texto(corpo.painel.observacao, 2000);
   if (corpo.negociado === null) delete painel.negociado;
@@ -676,12 +706,14 @@ async function huggy(req, res) {
 // ── Conferência dos boletos (fechamento) ─────────────────────────────────
 
 /** Situação do boleto da renovação frente à nova mensalidade. */
-export function situacaoBoleto(boletos, nova, primeiroVenc) {
+export function situacaoBoleto(boletos, nova, primeiroVenc, atual) {
   if (!boletos?.length) return { situacao: 'nao_gerado' };
   const alvo = primeiroVenc ? boletos.slice().sort((a, b) => Math.abs(Date.parse(a.vencimento) - Date.parse(primeiroVenc)) - Math.abs(Date.parse(b.vencimento) - Date.parse(primeiroVenc)))[0] : boletos[0];
   const reajustado = alvo.valor >= nova - 0.05;
   const pago = !!alvo.pagamento || alvo.valorPago > 0;
-  return { situacao: reajustado ? (pago ? 'pago_reajustado' : 'gerado_reajustado') : (pago ? 'pago_sem_reajuste' : 'gerado_sem_reajuste'), vencimento: alvo.vencimento, valor: alvo.valor, pago, pagamento: alvo.pagamento, esperado: nova };
+  const out = { situacao: reajustado ? (pago ? 'pago_reajustado' : 'gerado_reajustado') : (pago ? 'pago_sem_reajuste' : 'gerado_sem_reajuste'), vencimento: alvo.vencimento, valor: alvo.valor, pago, pagamento: alvo.pagamento, esperado: nova };
+  if (pago && reajustado && Number.isFinite(atual)) out.reajustePago = Math.round(Math.max(0, Math.min(nova, alvo.valor) - atual) * 100) / 100;
+  return out;
 }
 
 async function atualizarBoletos(req, res, sessao) {
@@ -708,7 +740,7 @@ async function atualizarBoletos(req, res, sessao) {
       continue;
     }
     const calc = calculoDoCaso(c, config);
-    const s = situacaoBoleto(porCliente.get(c.painel.clienteId) || [], calc.final.nova, c.painel.primeiroVencimento);
+    const s = situacaoBoleto(porCliente.get(c.painel.clienteId) || [], calc.final.nova, c.painel.primeiroVencimento, calc.atual);
     resumo.verificados++;
     if (s.situacao === 'nao_gerado') resumo.semBoleto++;
     if (s.situacao === 'gerado_sem_reajuste' || s.situacao === 'pago_sem_reajuste') {

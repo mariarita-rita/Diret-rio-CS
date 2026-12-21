@@ -397,6 +397,7 @@ function indicadores(casos){
   const ativos=casos.filter((c)=>c.status!=='não aceitou');
   const aceitos=casos.filter((c)=>ACEITE.has(c.status));
   const por=(k)=>aceitos.filter((c)=>(c.painel?.aceitePor||'manual')===k).length;
+  const porPlanilha=aceitos.filter((c)=>c.painel?.aceitePor==='planilha').length;
   const inad=casos.filter((c)=>(c.painel?.inadimplencia?.parcelas||0)>0);
   const comunicou=casos.filter((c)=>(c.painel?.comunicacao||[]).some((x)=>x.canal==='whatsapp'||x.canal==='email')||['whatsapp enviado','e-mail enviado'].includes(c.status));
   const abriu=casos.filter((c)=>c.painel?.abriuEm);
@@ -406,7 +407,7 @@ function indicadores(casos){
   const motivos={};for(const c of fora){const m=MOTIVO_NOME[c.painel?.recusa?.motivo]||c.motivo||'Sem motivo';motivos[m]=motivos[m]||{qtd:0,valor:0};motivos[m].qtd++;motivos[m].valor+=c.calc.atual;}
   return {
     base:casos.length,previsto:soma(ativos,(c)=>c.calc.final.reajuste),
-    aceitos:aceitos.length,incremento:soma(aceitos,(c)=>c.calc.final.reajuste),porLink:por('link'),porProposta:por('proposta'),porPagamento:por('pagamento'),porManual:por('manual'),
+    aceitos:aceitos.length,incremento:soma(aceitos,(c)=>c.calc.final.reajuste),porLink:por('link'),porProposta:por('proposta'),porPagamento:por('pagamento'),porManual:por('manual'),porPlanilha,
     propostas:casos.filter((c)=>c.status==='proposta do cliente'&&!c.painel?.contra).length,
     aguardandoContra:casos.filter((c)=>c.status==='proposta do cliente'&&c.painel?.contra).length,
     naoAceitou:fora.length,emRisco:soma(fora,(c)=>c.calc.atual),reajustePerdido:soma(fora,(c)=>c.calc.final.reajuste),motivos,
@@ -454,7 +455,7 @@ function renderPainel(){
   <div class="tiles">
     <div class="tile"><small>Clientes na base</small><b>${k.base}</b><span>${k.inadFora} fora do fluxo por inadimplência</span></div>
     <div class="tile destaque"><small>Reajuste previsto</small><b>${reais(k.previsto)}</b><span>por mês, se todos aceitarem</span></div>
-    <div class="tile destaque"><small>Aceitos</small><b>${k.aceitos} · +${reais(k.incremento)}</b><span>${k.porLink} pelo link · ${k.porProposta} por proposta · ${k.porPagamento} pagando o boleto${k.porManual?` · ${k.porManual} pelo CS`:''}</span></div>
+    <div class="tile destaque"><small>Aceitos</small><b>${k.aceitos} · +${reais(k.incremento)}</b><span>${k.porLink} pelo link · ${k.porProposta} por proposta · ${k.porPagamento} pagando o boleto${k.porManual?` · ${k.porManual} pelo CS`:''}${k.porPlanilha?` · ${k.porPlanilha} pela planilha`:''}</span></div>
     <div class="tile alerta" style="cursor:pointer" onclick="filtrarEtapa('proposta do cliente')"><small>Propostas esperando você</small><b>${k.propostas}</b><span>${k.aguardandoContra} aguardando resposta à contraproposta</span></div>
     <div class="tile perda"><small>Não aceitaram</small><b>${k.naoAceitou} · ${reais(k.emRisco)}/mês</b><span>mensalidade em risco · reajuste perdido ${reais(k.reajustePerdido)}</span></div>
     <div class="tile"><small>Enviados ao Financeiro</small><b>${k.enviados}</b><span>${filaWaipe} aptos na fila do Waipe</span></div>
@@ -507,7 +508,8 @@ function renderFechamento(casos){
   const porPag=casos.filter((c)=>c.painel?.aceitePor==='pagamento').length;
   const soma=(l)=>l.reduce((t,c)=>t+c.calc.final.reajuste,0);
   const pend=[...cont.gerado_sem_reajuste,...cont.pago_sem_reajuste];
-  return `<table>
+  const mesAtual=dados.meses.find((x)=>x.mes===mesSel);
+  return `<div class="kvs" style="margin-bottom:10px"><div class="kv"><small>Incremento do mês ${dados.config.ultimaConferencia||cont.pago_reajustado.length||dados.casos.some((c)=>c.status==='efetivado')?'(boletos com reajuste pagos)':'(aceites)'}</small><b style="color:var(--green)">+${reais(mesAtual?.incremento)}</b></div></div><table>
     <tr><td><b>Boleto com reajuste pago</b><br><span class="leve">vai para Efetivado e entra no MRR do fechamento</span></td><td class="num"><span class="selo verde">${cont.pago_reajustado.length} · +${reais(soma(cont.pago_reajustado))}</span></td></tr>
     <tr><td><b>Pagou o valor reajustado sem ter aceitado</b><br><span class="leve">conta como aceite; sem Forms vai para Apto, com Forms vai para Efetivado</span></td><td class="num"><span class="selo azul">${porPag}</span></td></tr>
     <tr><td><b>Boleto gerado sem reajuste ou com reajuste menor</b><br><span class="leve">pendência para o Financeiro, com o valor certo</span></td><td class="num"><span class="selo ${pend.length?'vermelho':''}">${pend.length}</span></td></tr>
@@ -555,7 +557,8 @@ function renderQuadro(){
 }
 function cardHtml(c,perda){
   const tags=[];
-  if(c.calc.noTeto)tags.push('<span class="selo amarelo">Teto 35%</span>');
+  if(c.calc.importado)tags.push('<span class="selo">Planilha</span>');
+  else if(c.calc.noTeto)tags.push('<span class="selo amarelo">Teto 35%</span>');
   else if(c.calc.negociado)tags.push('<span class="selo roxo">Negociado</span>');
   else tags.push(`<span class="selo">${esc(c.calc.regraCampo)}</span>`);
   if(c.excecoes.includes('sem_celular'))tags.push('<span class="selo vermelho">Sem celular</span>');
@@ -828,6 +831,7 @@ function abaReajuste(){
       ${l.aviso&&l.marcado?`<div class="aviso-linha">${esc(l.aviso)}</div>`:''}</div>`;
   }).join('');
   return `<div class="grade"><div>
+    ${k.importado?'<div class="aviso">Renovação importada da planilha "Renovações automáticas 2026": valem a mensalidade e o reajuste que foram ao Financeiro. Os produtos abaixo são só referência. Salvar outro reajuste aqui substitui os valores da planilha.</div>':''}
     <div class="bloco"><h3>Produtos e reajuste <span class="dica">do último boleto no LondriConnect${c.painel?.itensVencimento?' ('+isoBr(c.painel.itensVencimento)+')':''}</span><span class="dir"><button class="btn sec peq" type="button" onclick="atualizarItens(this)">Reler produtos</button></span></h3>
       <div class="regras">${REGRAS.map(([id,n])=>`<button class="regra ${regra===id?'on':''}" type="button" onclick="trocarRegra('${id}')">${n}${id==='auto'?' <small>critério do processo</small>':''}</button>`).join('')}</div>
       <div class="prod-lista">${linhas||'<div class="mini">Sem produtos. Use "Reler produtos".</div>'}</div>
