@@ -136,6 +136,7 @@ import { ACOES_PAINEL_CANCELAMENTO, tratarPainelCancelamento } from './_lib/canc
 import { ACOES_PAINEL_ACOMPANHAMENTO, tratarPainelAcompanhamento } from './_lib/acompanhamento-painel.js';
 import { ACOES_PAINEL_RENOVACAO, tratarPainelRenovacao } from './_lib/renovacao-painel.js';
 import { ACOES_PLANEJAR_DIA, tratarPlanejarDia } from './_lib/planejar-dia.js';
+import { ACOES_PAINEL_IMPLANTACOES, tratarPainelImplantacoes } from './_lib/implantacoes-hub.js';
 import {
   alertasDaTask,
   alvoDaDescricaoAtividade,
@@ -337,6 +338,27 @@ const ACOES_SOMENTE_CSQ = new Set([
 ]);
 const NIVEIS_CRIAR_ATIVIDADE = new Set(['csq', 'gestao', 'csm', 'ism']);
 
+/**
+ * O que o painel de Implantações do Hub (_lib/implantacoes-hub.js) usa e que vive neste arquivo —
+ * passado por parâmetro para o módulo não importar o handler (import circular). Funções
+ * declaradas (hoisted), então pode ser montado a cada chamada sem ordem de definição.
+ */
+export function depsPainelImplantacoes() {
+  return {
+    FASES_ITEM_VALIDAS,
+    FASES_SLA_PAUSADAS,
+    derivarFaseProjeto,
+    faseWaipeDerivada,
+    todosItensConcluidos,
+    ismIdsDoProjeto,
+    nomesIsm,
+    sanearUrgencia,
+    temMensagemNovaParaViewer,
+    atividadesVirtuaisParadas,
+    atividadesVirtuaisNaoComparecimento,
+  };
+}
+
 export default async function handler(req, res) {
   // req.query, como req.body, e getter lazy no runtime da Vercel: fica dentro
   // do try junto com todo o resto.
@@ -384,6 +406,9 @@ export default async function handler(req, res) {
     if (ACOES_PLANEJAR_DIA.has(acao)) return await tratarPlanejarDia(req, res, sessao, acao);
     // Painel de Renovações: só a gestão, em _lib/renovacao-painel.js.
     if (ACOES_PAINEL_RENOVACAO.has(acao)) return await tratarPainelRenovacao(req, res, sessao, acao);
+    // Painel de Implantações no CS Hub (duas trilhas: padrão e Waipe/Deploy), em _lib/implantacoes-hub.js.
+    // Vendedor não entra aqui (a allowlist ACOES_VENDEDOR acima já o barra).
+    if (ACOES_PAINEL_IMPLANTACOES.has(acao)) return await tratarPainelImplantacoes(req, res, sessao, acao, depsPainelImplantacoes());
 
     if (req.method === 'GET' && acao === 'carteira') return await lerCarteira(res, sessao);
     if (req.method === 'GET' && acao === 'busca') return await lerBusca(res, sessao);
@@ -1764,6 +1789,8 @@ export function construirLinhasImplantacoes(tasks, sessao) {
       pausaSlaAcumuladaDiasUteis: Number.isFinite(Number(estado.pausaSlaAcumuladaDiasUteis)) ? Number(estado.pausaSlaAcumuladaDiasUteis) : 0,
       finalizacao: sanearFinalizacao(estado.finalizacao),
       temMensagemNova: temMensagemNovaParaViewer(estado, sessao),
+      // Projeto já migrado para o painel de Implantações do CS Hub (ver _lib/implantacoes-hub.js).
+      painelHub: estado.painelHub === true,
       // Alertas (🚨) — campo NATIVO do ClickUp (ver CAMPO_ALERTAS), não
       // WaipeState — precisa vir na listagem em massa pra dar pra filtrar
       // a aba de Entregues por alerta sem 1 chamada por projeto.
@@ -1993,6 +2020,7 @@ async function obterImplantacaoAcao(req, res, sessao) {
       clienteNome: texto(estadoProjeto.cliente, 120),
       finalizacao: sanearFinalizacao(estadoProjeto.finalizacao),
       temMensagemNova: temMensagemNovaParaViewer(estadoProjeto, sessao),
+      painelHub: estadoProjeto.painelHub === true,
       anexos: mapearAnexos(pai.attachments),
       // Alertas (🚨) — campo NATIVO do ClickUp (não é WaipeState), lido
       // direto de pai.custom_fields; ver alertasDaTask/CAMPO_ALERTAS. É o
@@ -2702,6 +2730,16 @@ async function atualizarImplantacaoAcao(req, res, sessao) {
   }
 
   const estadoAtual = parseWaipeState(tarefa.description);
+  // Projeto migrado para o painel de Implantações do CS Hub: a fase é por trilha e a finalização
+  // depende das duas trilhas — mudar `faseProjetoManual` por aqui furaria isso (ex.: fecharia o
+  // projeto inteiro com a trilha Waipe ainda aberta). Só a fase é barrada; o resto da edição segue.
+  if (tarefa.id === projeto.id && 'faseProjetoManual' in corpo && estadoAtual.painelHub === true) {
+    const faseGravada = FASES_ITEM_VALIDAS.has(estadoAtual.faseProjetoManual) ? estadoAtual.faseProjetoManual : null;
+    const faseNova = FASES_ITEM_VALIDAS.has(corpo.faseProjetoManual) ? corpo.faseProjetoManual : null;
+    if (faseNova !== faseGravada) {
+      return erro(res, 409, 'projeto_no_hub', 'Este projeto agora é acompanhado no CS Hub (aba Implantações). Altere a fase por lá.');
+    }
+  }
   // Calculada antes do objeto pra poder decidir o carimbo de dataFimReal
   // logo abaixo — mesma regra usada dentro do objeto (ver faseProjetoManual).
   const novaFaseProjetoManual = 'faseProjetoManual' in corpo

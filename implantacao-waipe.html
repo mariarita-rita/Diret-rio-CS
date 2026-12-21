@@ -4118,6 +4118,11 @@
       return;
     }
     root.innerHTML =
+      (dadosProjeto.projeto.painelHub
+        ? '<div class="callout" style="margin-bottom:14px;"><div class="dot"></div><div><b>🚀 Este projeto agora é acompanhado no CS Hub.</b> ' +
+          'A <b>fase</b> passa a ser alterada nas abas <b>Implantações</b> e <b>Waipe e Deploy</b> do Hub (cada trilha tem a sua). ' +
+          'Aqui você segue editando itens, agenda, e-mails e comentários normalmente.</div></div>'
+        : '') +
       (dadosProjeto.projeto.somenteLeitura
         ? '<div class="callout" style="margin-bottom:14px;"><div class="dot"></div><div><b>👁️ Somente visualização.</b> Este projeto está ' +
           (dadosProjeto.projeto.csm ? 'na carteira de <b>' + esc(dadosProjeto.projeto.csm) + '</b>' : 'sem gerente de contas definido') +

@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Implantações · CS Hub</title>
+<style>
+:root{
+  --primary:#3A86FF;--primary-dark:#0A41B4;--primary-100:#DBEAFE;--primary-50:#EFF6FF;
+  --night:#000035;--text:#172033;--strong:#303030;--muted:#667085;--muted-2:#98A2B3;
+  --border:#E4E7EC;--border-2:#D0D5DD;--bg:#F7F8FC;--col:#EEF1F7;
+  --green:#166534;--green-bg:#DCFCE7;--yellow:#92400E;--yellow-bg:#FEF3C7;--red:#991B1B;--red-bg:#FEE2E2;
+  --laranja:#C2410C;--laranja-bg:#FFEDD5;
+}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--text);background:var(--bg);font-family:Inter,system-ui,sans-serif;font-size:13px}
+button,input,select,textarea{font:inherit}
+.oculto{display:none!important}
+
+/* Topo */
+.topbar{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:12px;min-height:54px;padding:0 22px;color:#fff;background:var(--night)}
+body.embutido .topbar{position:static}
+.brand{font-weight:800;font-size:14px}.brand span{color:#93C5FD;font-weight:700}
+.topbar .dir{margin-left:auto;display:flex;gap:10px;align-items:center}
+.topo{min-height:32px;padding:0 12px;border:0;border-radius:7px;background:rgba(255,255,255,.12);color:#fff;font-size:12px;font-weight:700;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+.topo:hover{background:rgba(255,255,255,.22)}
+.sino{position:relative;width:36px;height:36px;border:0;border-radius:8px;background:rgba(255,255,255,.12);color:#fff;display:grid;place-items:center;cursor:pointer;font-size:16px}
+.sino .num{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#EF4444;color:#fff;font-size:10.5px;font-weight:800;display:grid;place-items:center;border:2px solid var(--night)}
+
+/* Comuns */
+.wrap{padding:18px 22px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:0 13px;border:0;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700;color:#344054;background:#F2F4F7;text-decoration:none}
+.btn:hover{background:#E4E7EC}
+.btn.prim{color:#fff;background:var(--primary)}.btn.prim:hover{background:var(--primary-dark)}
+.btn.sec{background:#fff;border:1px solid var(--border-2)}
+.btn.peq{min-height:28px;padding:0 10px;font-size:11.5px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.selo{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#F2F4F7;color:#344054;white-space:nowrap}
+.selo.azul{background:var(--primary-50);color:#1E3A8A}
+.selo.verde{background:var(--green-bg);color:var(--green)}
+.selo.amarelo{background:var(--yellow-bg);color:var(--yellow)}
+.selo.vermelho{background:var(--red-bg);color:var(--red)}
+.selo.laranja{background:var(--laranja-bg);color:var(--laranja)}
+.selo.roxo{background:#F3E8FF;color:#6B21A8}
+.estado{padding:40px;text-align:center;color:var(--muted);background:#fff;border:1px dashed var(--border-2);border-radius:10px}
+
+/* Resumo */
+.tiles{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.tile{background:#fff;border:1px solid var(--border);border-radius:10px;padding:10px 12px;cursor:pointer;text-align:left}
+.tile:hover{border-color:var(--primary)}
+.tile.ativo{border-color:var(--primary);box-shadow:0 0 0 2px var(--primary-100)}
+.tile small{display:block;color:var(--muted);font-size:10.5px;margin-bottom:3px}
+.tile b{font-size:20px;color:var(--strong)}
+.tile.vermelho b{color:var(--red)}.tile.amarelo b{color:var(--yellow)}.tile.verde b{color:var(--green)}
+
+/* Filtros */
+.filtros{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.filtros input[type=search],.filtros select{min-height:34px;padding:6px 10px;border:1px solid var(--border-2);border-radius:7px;background:#fff;font-size:12px}
+.filtros input[type=search]{width:240px}
+.filtros label.chk{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#344054}
+.filtros .espaco{margin-left:auto;color:var(--muted);font-size:11.5px}
+
+/* Quadro */
+.quadro{display:flex;gap:12px;overflow-x:auto;padding-bottom:12px}
+.coluna{flex:0 0 260px;background:var(--col);border-radius:9px;padding:11px;min-height:420px}
+.coluna.sobre{outline:2px dashed var(--primary);outline-offset:-4px}
+.coluna h4{display:flex;align-items:center;gap:6px;margin:0 0 10px;font-size:12px}
+.coluna h4 .cont{margin-left:auto;font-size:10.5px;color:var(--muted);font-weight:700}
+.coluna.desistencia h4{color:var(--laranja)}
+.card{position:relative;background:#fff;border:1px solid var(--border);border-radius:8px;padding:11px;margin-bottom:9px;cursor:pointer}
+.card:hover{border-color:var(--primary)}
+.card.arrastando{opacity:.45}
+.card h5{margin:0 0 3px;font-size:12.5px;padding-right:14px}
+.card .m{color:var(--muted);font-size:11px;margin-bottom:6px}
+.card .tags{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}
+.card .tags .selo{font-size:10px;padding:2px 7px}
+.card .novidade{position:absolute;top:11px;right:11px;width:9px;height:9px;border-radius:50%;background:#EF4444}
+.barra{height:5px;background:#E4E7EC;border-radius:3px;overflow:hidden;margin-top:6px}
+.barra i{display:block;height:100%;background:var(--primary)}
+.vazio-col{color:var(--muted-2);font-size:11.5px;text-align:center;padding:14px 4px}
+
+/* Gestão: projetos ainda no painel antigo */
+details.antigos{background:#fff;border:1px solid var(--border);border-radius:10px;padding:12px 16px;margin-top:6px}
+details.antigos summary{cursor:pointer;font-weight:800;font-size:13px}
+details.antigos .dica{font-weight:500;color:var(--muted);font-size:11.5px}
+.antigos-lista{margin-top:10px;max-height:360px;overflow:auto}
+.antigos-lista .lin{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid #F2F4F7}
+.antigos-lista .lin .nome{font-weight:700;flex:1;min-width:0}
+.antigos-lista .lin .meta{color:var(--muted);font-size:11px}
+
+/* Detalhe */
+.overlay{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,53,.45)}
+.modal{width:min(900px,100%);max-height:100%;display:flex;flex-direction:column;background:#fff;border-radius:14px;box-shadow:0 24px 64px rgba(0,0,53,.35);overflow:hidden}
+.modal header{display:flex;align-items:flex-start;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border)}
+.modal header h3{margin:0 0 6px;font-size:16px}
+.modal header .fechar{margin-left:auto;border:0;background:#F2F4F7;border-radius:8px;width:32px;height:32px;cursor:pointer;font-size:16px}
+.modal .corpo{padding:16px 20px;overflow:auto}
+.grade{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 16px;margin-bottom:16px}
+.kv small{display:block;margin-bottom:3px;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.03em}
+.kv b{font-size:12.5px}
+.bloco{border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin-bottom:14px}
+.bloco h4{margin:0 0 10px;font-size:13px;display:flex;align-items:center;gap:8px}
+.bloco h4 .dica{font-weight:500;color:var(--muted);font-size:11.5px}
+.bloco.leitura{background:#F9FAFB;border-style:dashed}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;color:var(--muted);font-size:10.5px;font-weight:700;padding:6px 8px;border-bottom:1px solid var(--border);text-transform:uppercase;letter-spacing:.03em}
+td{padding:7px 8px;border-bottom:1px solid #F2F4F7}
+.linha-fase{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.linha-fase select{min-height:34px;padding:6px 10px;border:1px solid var(--border-2);border-radius:7px;background:#fff;font-size:12px}
+.acoes{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.aviso{background:var(--primary-50);border:1px solid var(--primary-100);color:#1E3A8A;border-radius:8px;padding:9px 12px;font-size:12px;margin-bottom:14px}
+
+/* Sino, aviso, login */
+.notif-pop{position:absolute;right:22px;top:58px;width:380px;max-height:70vh;overflow:auto;background:#fff;border:1px solid var(--border);border-radius:10px;box-shadow:0 18px 40px rgba(0,0,53,.2);z-index:60;color:var(--text)}
+.notif-pop .it{padding:10px 14px;border-bottom:1px solid #F2F4F7;cursor:pointer}
+.notif-pop .it:hover{background:var(--primary-50)}
+.notif-pop .it b{display:block;font-size:12px}.notif-pop .it span{font-size:11.5px;color:var(--muted)}
+.notif-pop .it time{font-size:10px;color:var(--muted-2)}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:200;padding:10px 16px;border-radius:8px;background:#101828;color:#fff;font-size:12.5px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:90vw}
+.toast.erro{background:#B42318}
+.login-overlay{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,var(--night) 0%,#001050 60%,#000028 100%)}
+.login-card{background:rgba(255,255,255,.06);border:1px solid rgba(168,197,255,.25);border-radius:16px;padding:2.5rem;width:100%;max-width:380px}
+.login-logo{text-align:center;font-size:22px;font-weight:800;color:#fff;margin-bottom:1.2rem}.login-logo span{color:var(--primary)}
+.login-sub{font-size:13px;color:rgba(255,255,255,.55);text-align:center;margin-bottom:1.2rem}
+.login-input{width:100%;padding:11px 14px;border-radius:8px;border:1px solid rgba(168,197,255,.2);background:rgba(255,255,255,.08);color:#fff;font-size:14px;outline:none;margin-bottom:12px}
+.login-btn{width:100%;min-height:44px;border-radius:8px;border:none;background:var(--primary);color:#fff;font-size:14px;font-weight:700;cursor:pointer}
+.login-error{font-size:12px;color:#FDA4AF;text-align:center;margin-top:8px;min-height:18px}
+@media (max-width:1100px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}.grade{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<script>if(window.self!==window.top)document.body.classList.add('embutido')</script>
+
+<div class="login-overlay" id="login-overlay">
+  <div class="login-card">
+    <div class="login-logo">CS <span>Hub</span></div>
+    <div class="login-sub" id="login-sub">Implantações</div>
+    <input class="login-input" type="password" id="login-input" placeholder="Senha de acesso" onkeydown="if(event.key==='Enter')doLogin()">
+    <button class="login-btn" type="button" onclick="doLogin()">Entrar</button>
+    <div class="login-error" id="login-error"></div>
+  </div>
+</div>
+
+<div class="topbar">
+  <div class="brand">CS Hub <span id="brand-sub">· Implantações</span></div>
+  <div class="dir">
+    <a class="topo" href="implantacao-waipe.html" target="_blank" rel="noopener" title="Página antiga de implantação, ainda no ar durante a transição">Página antiga ↗</a>
+    <button class="topo" type="button" onclick="carregar(true)">Atualizar</button>
+    <span class="selo" id="user-badge" style="background:rgba(255,255,255,.12);color:#fff"></span>
+    <button class="sino" type="button" aria-label="Notificações" onclick="abrirNotifs()">🔔<span class="num oculto" id="notif-num">0</span></button>
+  </div>
+</div>
+<div class="notif-pop oculto" id="notif-pop"></div>
+
+<div class="wrap" id="app"><div class="estado">Carregando…</div></div>
+
+<div class="overlay oculto" id="overlay" onclick="if(event.target===this)fecharCard()">
+  <div class="modal" role="dialog" aria-modal="true" id="modal"></div>
+</div>
+
+<script>
+'use strict';
+const TRILHA=new URLSearchParams(location.search).get('trilha')==='waipe'?'waipe':'padrao';
+const NOME_TRILHA={padrao:'Implantações',waipe:'Waipe e Deploy'};
+const FASES=[
+  ['agendado','Agendado'],['nao_iniciado','Não iniciado'],['em_andamento','Em andamento'],
+  ['aguardando_cliente','Aguardando cliente'],['aguardando_interno','Aguardando interno'],
+  ['analise_desistencia','Análise de desistência'],['entregue','Entregue'],['cancelado','Cancelado']
+];
+const FASE_NOME=Object.fromEntries(FASES);
+const FINAIS=new Set(['entregue','cancelado']);
+const URG_NOME={urgente:'Urgente',alta:'Alta',normal:'Normal',baixa:'Baixa'};
+const URG_COR={urgente:'vermelho',alta:'amarelo',normal:'azul',baixa:''};
+const VALID_NOME={pendente:'Pendente',validado:'Validado',cancelado:'Cancelado'};
+const FASE_COR={entregue:'verde',cancelado:'vermelho',analise_desistencia:'laranja',aguardando_cliente:'amarelo',aguardando_interno:'amarelo'};
+
+let session=null,dados=null,aberto=null,arrastando=null,timer=null;
+let filtro={busca:'',ism:'',csm:'',urg:'',tile:'',meus:null};
+
+const esc=(s)=>String(s??'').replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dataBr=(ms)=>ms?new Date(ms).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'}):'—';
+const dataHora=(ms)=>ms?new Date(ms).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+const norm=(s)=>String(s??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
+function toast(msg,erro){const t=document.createElement('div');t.className='toast'+(erro?' erro':'');t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),erro?6000:3500);}
+
+async function api(url,opts){
+  const r=await fetch(url,{credentials:'same-origin',...opts});
+  let data={};try{data=await r.json();}catch(_){}
+  if(r.status===401&&data.code==='sessao_invalida'){encerrarSessao('Sua sessão expirou. Entre novamente.');throw new Error('sessao');}
+  if(!r.ok){const e=new Error(data.error||data.mensagem||('Erro '+r.status));e.status=r.status;e.code=data.code;throw e;}
+  return data;
+}
+const apiPost=(acao,body)=>api('/api/clickup?action='+acao,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+const apiGet=(acao,params)=>api('/api/clickup?action='+acao+(params?'&'+new URLSearchParams(params):''));
+
+// ── Sessão ────────────────────────────────────────────────
+const NIVEIS_OK=new Set(['gestao','csm','ism','csq']);
+function aplicarSessao(s){
+  session={nivel:s.nivel,nome:s.nome,csm:s.csm||null,ismId:s.ismId||null};
+  document.getElementById('login-overlay').style.display='none';
+  document.getElementById('user-badge').textContent=s.nome||'';
+  if(!NIVEIS_OK.has(s.nivel)){document.getElementById('app').innerHTML='<div class="estado">Seu perfil não tem acesso ao painel de Implantações.</div>';return;}
+  // ISM abre já no próprio trabalho (como na página antiga); os demais veem tudo.
+  if(filtro.meus===null)filtro.meus=s.nivel==='ism';
+  carregar();
+  clearInterval(timer);timer=setInterval(()=>{if(!document.hidden&&!aberto)carregar();},5*60*1000);
+}
+async function doLogin(){
+  const inp=document.getElementById('login-input'),err=document.getElementById('login-error');
+  err.textContent='';if(!inp.value){err.textContent='Digite a senha.';return;}
+  try{const s=await api('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({senha:inp.value})});inp.value='';aplicarSessao(s);}
+  catch(e){err.textContent=e.message||'Senha incorreta.';}
+}
+function encerrarSessao(msg){session=null;document.getElementById('login-error').textContent=msg;document.getElementById('login-overlay').style.display='flex';}
+async function restaurarSessao(){
+  try{const r=await fetch('/api/login',{credentials:'same-origin'});if(r.status===401){let d={};try{d=await r.json();}catch(_){}if(d.expirada)encerrarSessao('Sua sessão expirou. Entre novamente.');return;}
+    if(!r.ok)return;const s=await r.json();if(s&&s.autenticado)aplicarSessao(s);}catch(_){}
+}
+
+// ── Dados ─────────────────────────────────────────────────
+async function carregar(avisar){
+  try{
+    dados=await apiGet('implantacoes-hub',{trilha:TRILHA});
+    render();carregarNotifs();
+    if(avisar)toast('Atualizado.');
+  }catch(e){if(e.message!=='sessao')document.getElementById('app').innerHTML='<div class="estado">Não foi possível carregar: '+esc(e.message)+'</div>';}
+}
+const cardPorId=(id)=>(dados?.cards||[]).find((c)=>c.id===id);
+function podeEditar(c){
+  if(!session)return false;
+  if(session.nivel==='csm')return norm(c.csm)===norm(session.csm);
+  return session.nivel==='gestao'||session.nivel==='ism'||session.nivel==='csq';
+}
+
+// ── Filtros e resumo ──────────────────────────────────────
+const TILES=[
+  ['abertos','Em aberto','',(c)=>!FINAIS.has(c.fase)],
+  ['sla_atrasado','SLA estourado','vermelho',(c)=>c.sla?.status==='atrasado'],
+  ['sla_proximo','SLA vencendo','amarelo',(c)=>c.sla?.status==='proximo'],
+  ['aguardando_cliente','Aguardando cliente','',(c)=>c.fase==='aguardando_cliente'],
+  ['aguardando_interno','Aguardando interno','',(c)=>c.fase==='aguardando_interno'],
+  ['mensagem','Mensagem nova','amarelo',(c)=>c.temMensagemNova&&!FINAIS.has(c.fase)],
+  ['sem_ism','Sem ISM','vermelho',(c)=>!c.ism.length&&!FINAIS.has(c.fase)],
+  ['entregues','Entregues (90 dias)','verde',(c)=>c.fase==='entregue'],
+];
+function aplicaFiltros(c){
+  if(filtro.busca&&!norm(c.cliente).includes(norm(filtro.busca)))return false;
+  if(filtro.ism&&!c.ism.includes(filtro.ism))return false;
+  if(filtro.csm&&c.csm!==filtro.csm)return false;
+  if(filtro.urg&&c.urgencia!==filtro.urg)return false;
+  if(filtro.meus&&session?.ismId&&!(c.ismIds||[]).includes(Number(session.ismId)))return false;
+  if(filtro.tile){const t=TILES.find((x)=>x[0]===filtro.tile);if(t&&!t[3](c))return false;}
+  return true;
+}
+function setFiltro(k,v){filtro[k]=v;render();}
+function toggleTile(k){filtro.tile=filtro.tile===k?'':k;render();}
+
+// ── Render ────────────────────────────────────────────────
+function slaSelo(c){
+  const s=c.sla;if(!s||s.status==='no_prazo')return '';
+  if(s.status==='pausado')return '<span class="selo" title="Prazo pausado enquanto aguarda">⏸️ SLA pausado</span>';
+  if(s.status==='atrasado')return '<span class="selo vermelho" title="Prazo de '+s.regua+' dias úteis estourado">🔴 atrasado '+Math.abs(s.diasUteisRestantes)+'d úteis</span>';
+  return '<span class="selo amarelo" title="Prazo de '+s.regua+' dias úteis perto de vencer">🟡 vence em '+s.diasUteisRestantes+'d úteis</span>';
+}
+function progressoHtml(p){
+  if(!p||!p.total)return '';
+  const pct=Math.round((p.concluidos/p.total)*100);
+  return '<div class="barra" title="'+p.concluidos+' de '+p.total+' itens concluídos"><i style="width:'+pct+'%"></i></div>';
+}
+function espelhoSelo(c){
+  if(!c.outra)return '';
+  const alvo=NOME_TRILHA[c.outra.trilha];
+  return '<span class="selo roxo" title="Este projeto também é acompanhado em '+esc(alvo)+'">🔗 '+esc(alvo)+': '+esc(FASE_NOME[c.outra.fase]||c.outra.fase)+' ('+c.outra.progresso.concluidos+'/'+c.outra.progresso.total+')</span>';
+}
+function cardHtml(c){
+  const editavel=podeEditar(c);
+  return '<div class="card'+(arrastando===c.id?' arrastando':'')+'" data-id="'+esc(c.id)+'"'+(editavel?' draggable="true"':'')+' onclick="abrirCard(\''+esc(c.id)+'\')"'
+    +' ondragstart="iniciarArraste(event,\''+esc(c.id)+'\')" ondragend="fimArraste()">'
+    +(c.temMensagemNova&&!FINAIS.has(c.fase)?'<span class="novidade" title="Mensagem nova do cliente"></span>':'')
+    +'<h5>'+esc(c.cliente)+'</h5>'
+    +'<div class="m">ISM: '+(c.ism.length?esc(c.ism.join(', ')):'<b style="color:var(--red)">sem ISM</b>')+(c.csm?' · GC: '+esc(c.csm):'')+'</div>'
+    +'<div class="m" style="margin-bottom:0">'+(c.progresso.total?c.progresso.concluidos+'/'+c.progresso.total+' itens':'sem itens')+'</div>'
+    +progressoHtml(c.progresso)
+    +'<div class="tags"><span class="selo '+(URG_COR[c.urgencia]||'')+'">'+esc(URG_NOME[c.urgencia]||c.urgencia)+'</span>'+slaSelo(c)+espelhoSelo(c)+'</div>'
+    +'</div>';
+}
+function render(){
+  if(!dados)return;
+  document.getElementById('brand-sub').textContent='· '+NOME_TRILHA[TRILHA];
+  document.getElementById('login-sub').textContent=NOME_TRILHA[TRILHA];
+  const todos=dados.cards;
+  const visiveis=todos.filter(aplicaFiltros);
+  const ismNomes=[...new Set(todos.flatMap((c)=>c.ism))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+  const csmNomes=[...new Set(todos.map((c)=>c.csm).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+  const tiles=TILES.map(([k,nome,cor,fn])=>'<button type="button" class="tile '+cor+(filtro.tile===k?' ativo':'')+'" onclick="toggleTile(\''+k+'\')"><small>'+nome+'</small><b>'+todos.filter(fn).length+'</b></button>').join('');
+  const opts=(lista,sel,rotulo)=>'<option value="">'+rotulo+'</option>'+lista.map((x)=>'<option'+(x===sel?' selected':'')+'>'+esc(x)+'</option>').join('');
+  const filtros='<div class="filtros">'
+    +'<input type="search" placeholder="Buscar cliente…" value="'+esc(filtro.busca)+'" oninput="filtro.busca=this.value;renderQuadro()">'
+    +'<select onchange="setFiltro(\'ism\',this.value)">'+opts(ismNomes,filtro.ism,'Todos os ISMs')+'</select>'
+    +'<select onchange="setFiltro(\'csm\',this.value)">'+opts(csmNomes,filtro.csm,'Todos os gerentes')+'</select>'
+    +'<select onchange="setFiltro(\'urg\',this.value)"><option value="">Toda urgência</option>'+Object.entries(URG_NOME).map(([k,v])=>'<option value="'+k+'"'+(filtro.urg===k?' selected':'')+'>'+v+'</option>').join('')+'</select>'
+    +(session?.ismId?'<label class="chk"><input type="checkbox" '+(filtro.meus?'checked':'')+' onchange="setFiltro(\'meus\',this.checked)"> Só os meus</label>':'')
+    +'<span class="espaco">'+visiveis.length+' de '+todos.length+' projetos</span></div>';
+  document.getElementById('app').innerHTML='<div class="tiles">'+tiles+'</div>'+filtros+'<div class="quadro" id="quadro"></div>'+antigosHtml();
+  renderQuadro();
+  if(antigosAberto)renderAntigos();
+}
+function renderQuadro(){
+  const q=document.getElementById('quadro');if(!q||!dados)return;
+  const visiveis=dados.cards.filter(aplicaFiltros);
+  q.innerHTML=FASES.map(([fase,nome])=>{
+    const lista=visiveis.filter((c)=>c.fase===fase)
+      .sort((a,b)=>FINAIS.has(fase)?(b.fimEm||0)-(a.fimEm||0):((a.sla?.diasUteisRestantes??9999)-(b.sla?.diasUteisRestantes??9999)));
+    return '<div class="coluna'+(fase==='analise_desistencia'?' desistencia':'')+'" data-fase="'+fase+'" ondragover="sobreColuna(event)" ondragleave="saiColuna(event)" ondrop="soltarNaColuna(event,\''+fase+'\')">'
+      +'<h4>'+(fase==='analise_desistencia'?'<span class="selo laranja">'+nome+'</span>':nome)+'<span class="cont">'+lista.length+'</span></h4>'
+      +(lista.length?lista.map(cardHtml).join(''):'<div class="vazio-col">Nenhum projeto</div>')+'</div>';
+  }).join('');
+}
+
+// ── Arrastar e soltar (muda a fase da trilha) ─────────────
+function iniciarArraste(ev,id){arrastando=id;ev.dataTransfer.setData('text/plain',id);ev.dataTransfer.effectAllowed='move';}
+function fimArraste(){arrastando=null;document.querySelectorAll('.coluna.sobre').forEach((c)=>c.classList.remove('sobre'));}
+function sobreColuna(ev){if(arrastando){ev.preventDefault();ev.currentTarget.classList.add('sobre');}}
+function saiColuna(ev){ev.currentTarget.classList.remove('sobre');}
+async function soltarNaColuna(ev,fase){
+  ev.preventDefault();ev.currentTarget.classList.remove('sobre');
+  const id=arrastando||ev.dataTransfer.getData('text/plain');arrastando=null;
+  const c=cardPorId(id);if(!c||c.fase===fase)return;
+  await mudarFase(c,fase);
+}
+async function mudarFase(c,fase){
+  if(!podeEditar(c)){toast('Este projeto não está na sua carteira.',true);return false;}
+  if(FINAIS.has(fase)&&!confirm('Marcar a trilha «'+NOME_TRILHA[TRILHA]+'» de '+c.cliente+' como '+FASE_NOME[fase]+'?'))return false;
+  try{
+    const r=await apiPost('mover-fase-hub',{id:c.id,trilha:TRILHA,fase});
+    toast(r.projetoFinalizado?'Fase atualizada. Projeto finalizado (todas as trilhas concluídas).':'Fase atualizada.');
+    await carregar();return true;
+  }catch(e){if(e.message!=='sessao')toast(e.message||'Não foi possível mudar a fase.',true);return false;}
+}
+
+// ── Detalhe do projeto ────────────────────────────────────
+function itensTabela(itens){
+  if(!itens.length)return '<div style="color:var(--muted)">Sem itens nesta trilha.</div>';
+  return '<table><thead><tr><th>Item</th><th>Situação</th></tr></thead><tbody>'+itens.map((i)=>
+    '<tr><td>'+esc(i.nome)+'</td><td>'+(i.concluido?'✅ ':'')+esc(i.fase?(FASE_NOME[i.fase]||i.fase):(VALID_NOME[i.validacao]||i.validacao||''))+(i.tipo==='agente'?' <span style="color:var(--muted)">(agente)</span>':'')+'</td></tr>').join('')+'</tbody></table>';
+}
+function abrirCard(id){
+  const c=cardPorId(id);if(!c)return;
+  aberto=id;
+  const editavel=podeEditar(c);
+  const doTrilha=c.itens.filter((i)=>i.trilha===TRILHA);
+  const outraTrilha=c.outra?c.outra.trilha:null;
+  const daOutra=outraTrilha?c.itens.filter((i)=>i.trilha===outraTrilha):[];
+  const ehGestao=session?.nivel==='gestao';
+  document.getElementById('modal').innerHTML=
+    '<header><div><h3>'+esc(c.cliente)+'</h3><div style="display:flex;gap:6px;flex-wrap:wrap">'
+      +'<span class="selo '+(FASE_COR[c.fase]||'azul')+'">'+esc(FASE_NOME[c.fase]||c.fase)+'</span>'
+      +'<span class="selo '+(URG_COR[c.urgencia]||'')+'">Urgência '+esc((URG_NOME[c.urgencia]||c.urgencia).toLowerCase())+'</span>'+slaSelo(c)
+      +'</div></div><button class="fechar" type="button" onclick="fecharCard()" aria-label="Fechar">✕</button></header>'
+    +'<div class="corpo">'
+      +(editavel?'':'<div class="aviso">👁️ Somente visualização. Este projeto está '+(c.csm?'na carteira de <b>'+esc(c.csm)+'</b>':'sem gerente de contas definido')+'. Você pode ler tudo; a fase só muda por quem é responsável.</div>')
+      +'<div class="grade">'
+        +'<div class="kv"><small>ISM</small><b>'+(c.ism.length?esc(c.ism.join(', ')):'—')+'</b></div>'
+        +'<div class="kv"><small>Gerente de contas</small><b>'+esc(c.csm||'—')+'</b></div>'
+        +'<div class="kv"><small>Início real</small><b>'+dataBr(c.dataInicioReal)+'</b></div>'
+        +'<div class="kv"><small>Prazo do SLA</small><b>'+(c.sla?dataBr(c.sla.limiteMs):'—')+'</b></div>'
+      +'</div>'
+      +'<div class="bloco"><h4>Fase em '+esc(NOME_TRILHA[TRILHA])+'<span class="dica">'+c.progresso.concluidos+' de '+c.progresso.total+' itens concluídos</span></h4>'
+        +'<div class="linha-fase"><select id="sel-fase" '+(editavel?'':'disabled')+'>'+FASES.map(([f,n])=>'<option value="'+f+'"'+(f===c.fase?' selected':'')+'>'+n+'</option>').join('')+'</select>'
+        +(editavel?'<button class="btn prim" type="button" onclick="salvarFaseDoModal(\''+esc(c.id)+'\')">Salvar fase</button>':'')
+        +'</div>'
+        +'<div style="margin-top:12px">'+itensTabela(doTrilha)+'</div></div>'
+      +(c.outra?'<div class="bloco leitura"><h4>🔗 '+esc(NOME_TRILHA[outraTrilha])+'<span class="dica">somente leitura · acompanhado por outro ISM</span></h4>'
+        +'<div style="margin-bottom:10px"><span class="selo '+(FASE_COR[c.outra.fase]||'azul')+'">'+esc(FASE_NOME[c.outra.fase]||c.outra.fase)+'</span> <span style="color:var(--muted);font-size:11.5px">'+c.outra.progresso.concluidos+' de '+c.outra.progresso.total+' itens concluídos</span></div>'
+        +itensTabela(daOutra)+'</div>':'')
+      +'<div class="acoes"><a class="btn sec" href="implantacao-waipe.html?projeto='+encodeURIComponent(c.id)+'" target="_blank" rel="noopener">Abrir projeto completo ↗</a>'
+        +(ehGestao?'<button class="btn" type="button" style="margin-left:auto" onclick="voltarAoAntigo(\''+esc(c.id)+'\')">Voltar ao painel antigo</button>':'')
+      +'</div>'
+    +'</div>';
+  document.getElementById('overlay').classList.remove('oculto');
+}
+function fecharCard(){aberto=null;document.getElementById('overlay').classList.add('oculto');}
+async function salvarFaseDoModal(id){
+  const c=cardPorId(id);if(!c)return;
+  const fase=document.getElementById('sel-fase').value;
+  if(fase===c.fase){toast('A fase já é essa.');return;}
+  if(await mudarFase(c,fase)){fecharCard();}
+}
+async function voltarAoAntigo(id){
+  const c=cardPorId(id);if(!c)return;
+  if(!confirm('Devolver «'+c.cliente+'» ao painel antigo? Ele deixa de aparecer nas abas do CS Hub (a fase atual de cada trilha fica gravada).'))return;
+  try{await apiPost('migrar-implantacao-hub',{id,migrar:false});toast('Projeto devolvido ao painel antigo.');fecharCard();await carregar();}
+  catch(e){if(e.message!=='sessao')toast(e.message,true);}
+}
+
+// ── Gestão: projetos que ainda estão só no painel antigo ──
+let buscaAntigos='',antigosAberto=false;
+function antigosHtml(){
+  if(session?.nivel!=='gestao')return '';
+  const lista=(dados.naoMigrados||[]);
+  return '<details class="antigos" id="antigos"'+(antigosAberto?' open':'')+'><summary>Projetos ainda no painel antigo <span class="dica">('+lista.length+' em aberto) · escolha quais passam a ser acompanhados aqui</span></summary>'
+    +'<div style="margin-top:10px"><input type="search" id="busca-antigos" placeholder="Buscar projeto…" style="min-height:32px;padding:5px 10px;border:1px solid var(--border-2);border-radius:7px;width:260px" oninput="buscaAntigos=this.value;renderAntigos()"></div>'
+    +'<div class="antigos-lista" id="antigos-lista"></div></details>';
+}
+function renderAntigos(){
+  const el=document.getElementById('antigos-lista');if(!el)return;
+  const lista=(dados.naoMigrados||[]).filter((p)=>!buscaAntigos||norm(p.cliente).includes(norm(buscaAntigos))).slice(0,60);
+  el.innerHTML=lista.length?lista.map((p)=>'<div class="lin"><div class="nome">'+esc(p.cliente)+'<div class="meta">'
+      +(p.trilhas.map((t)=>NOME_TRILHA[t]).join(' + '))+' · ISM: '+(p.ism.length?esc(p.ism.join(', ')):'—')+' · GC: '+esc(p.csm||'—')+'</div></div>'
+      +'<button class="btn prim peq" type="button" onclick="migrar(\''+esc(p.id)+'\')">Migrar para o novo painel</button></div>').join('')
+    :'<div style="color:var(--muted);padding:8px 0">Nenhum projeto encontrado.</div>';
+}
+document.addEventListener('toggle',(e)=>{if(e.target&&e.target.id==='antigos'){antigosAberto=e.target.open;if(antigosAberto)renderAntigos();}},true);
+async function migrar(id){
+  const p=(dados.naoMigrados||[]).find((x)=>x.id===id);if(!p)return;
+  if(!confirm('Migrar «'+p.cliente+'» para o novo painel?\n\nDepois disso, a fase do projeto só muda pelo CS Hub (a página antiga continua mostrando o projeto, mas não permite mudar a fase). Dá para devolver ao painel antigo a qualquer momento.'))return;
+  try{await apiPost('migrar-implantacao-hub',{id,migrar:true});toast('Projeto migrado.');await carregar();}
+  catch(e){if(e.message!=='sessao')toast(e.message,true);}
+}
+
+// ── Sino ──────────────────────────────────────────────────
+const ICONE={sla:'🔴',whatsapp:'💬',parado:'⏳',nao_compareceu:'📅'};
+const chaveVistos='impl-notif-vistos';
+const vistos=()=>{try{return new Set(JSON.parse(localStorage.getItem(chaveVistos)||'[]'));}catch(_){return new Set();}};
+function carregarNotifs(){
+  const evs=dados?.eventos||[];const v=vistos();
+  const n=evs.filter((e)=>!v.has(e.id)).length;
+  const el=document.getElementById('notif-num');el.textContent=n;el.classList.toggle('oculto',!n);
+}
+function abrirNotifs(){
+  const pop=document.getElementById('notif-pop');
+  if(!pop.classList.contains('oculto')){pop.classList.add('oculto');return;}
+  const evs=dados?.eventos||[];const v=vistos();
+  pop.innerHTML=evs.length?evs.map((e)=>'<div class="it" onclick="abrirNotif(\''+esc(e.id)+'\')"><b>'+(v.has(e.id)?'':'● ')+(ICONE[e.tipo]||'•')+' '+esc(e.titulo)+'</b><span>'+esc(e.cliente||'')+(e.texto?' · '+esc(e.texto):'')+'</span><br><time>'+dataHora(e.data)+'</time></div>').join('')
+    :'<div class="it"><span>Nada de novo por aqui.</span></div>';
+  pop.classList.remove('oculto');
+}
+function abrirNotif(id){
+  const e=(dados?.eventos||[]).find((x)=>x.id===id);if(!e)return;
+  const v=vistos();v.add(id);localStorage.setItem(chaveVistos,JSON.stringify([...v].slice(-500)));
+  carregarNotifs();document.getElementById('notif-pop').classList.add('oculto');
+  if(cardPorId(e.projetoId))abrirCard(e.projetoId);
+  else window.open('implantacao-waipe.html?projeto='+encodeURIComponent(e.projetoId),'_blank','noopener');
+}
+document.addEventListener('keydown',(e)=>{if(e.key==='Escape'&&aberto)fecharCard();});
+document.addEventListener('click',(e)=>{const pop=document.getElementById('notif-pop');if(!pop.classList.contains('oculto')&&!pop.contains(e.target)&&!e.target.closest('.sino'))pop.classList.add('oculto');});
+
+restaurarSessao();
+</script>
+</body>
+</html>
