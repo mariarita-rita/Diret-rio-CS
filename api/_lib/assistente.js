@@ -35,7 +35,7 @@
 import crypto from 'node:crypto';
 import { erro, lerCorpo, ErroCorpo } from './http.js';
 import { urlAutorizacaoGoogle, ErroConfigGoogle } from './google.js';
-import { buscarBase, lerPagina, baseInternaCompleta, ErroConfigGitbook, ErroGitbook } from './gitbook.js';
+import { buscarBase, lerPagina, baseInternaCompleta, baseCsmCompleta, ErroConfigGitbook, ErroGitbook } from './gitbook.js';
 import { clienteParaSolicitacao, enviarSolicitacao } from './solicitacoes.js';
 import { ErroConfigLondriConnect } from './londriconnect.js';
 import { salvarConversaAssistente, salvarAvaliacaoAssistente, limparConversasAssistenteAntigas, ErroConfigRegistro } from './assistente-registro.js';
@@ -283,10 +283,11 @@ Regras gerais:
 
 // Acrescentado ao system quando quem pergunta está no perfil CS (extensão no CS Hub).
 const MODO_CS = `MODO CS — quem fala com você agora é do time de CS (gerente de contas / CSM), trabalhando no CS Hub com um cliente da carteira (acompanhamento, cancelamento, renovação), e não um atendente no chat do Huggy. O contato com o cliente pode ser por WhatsApp, ligação ou reunião. Valem todas as regras acima, com estes ajustes:
-- A pessoa É o CS. Nunca indique "encaminhar para o CS" ou "para o gerente de contas": quando o guia mandar o caso para o CS, trate como responsabilidade dela e oriente pelo processo de CSM da base interna (acompanhamento, retenção, cancelamento, renovação), dizendo o próximo passo do processo.
+- A pessoa É o CS. Nunca indique "encaminhar para o CS" ou "para o gerente de contas": quando o guia mandar o caso para o CS, trate como responsabilidade dela e oriente pelos processos do CSM em <processos_csm> (acompanhamento, retenção, cancelamento, renovação, upsell, downsell, reativação, titularidade), dizendo o próximo passo do processo.
 - Problema técnico do cliente: mesmo diagnóstico de sempre. O destino técnico continua sendo artigo, teste guiado, squad ou análise (o CS também abre análise pela aba Solicitações). Se for algo que o suporte resolve no dia a dia, diga isso e como acionar o suporte, em vez de o CS resolver sozinho.
-- Condições comerciais (desconto, carência, troca de plano, multa): só as que a base interna prevê, e na ordem que o processo indica. Não sugira oferecer condição antes da etapa certa do processo e não invente valores.
+- Condições comerciais (desconto, carência, troca de plano, multa): só as que <processos_csm> prevê, e na ordem que o processo indica. Não sugira oferecer condição antes da etapa certa do processo e não invente valores.
 - Sugestão de mensagem ao cliente: tom de gerente de contas, próximo e cordial, pensada para WhatsApp; continua valendo o limite de 3 perguntas.
+- <processos_csm> é o documento do time de CS e tem prioridade sobre a base interna nos assuntos de CSM. Trechos marcados "A VALIDAR" ainda não foram confirmados: siga com cuidado e avise o CS quando a orientação depender de um deles. Esse documento não é para o cliente: não cite metas, comissão ou regras internas na mensagem sugerida.
 - O card do cliente no CS Hub já mostra mensalidade, situação financeira e histórico: não peça ao CS esses dados como se ele não tivesse; peça só o que muda a decisão.`;
 
 async function montarSystem() {
@@ -300,6 +301,23 @@ async function montarSystem() {
     ? `\n\n<base_interna>\n${guia}\n</base_interna>`
     : '\n\n(A base interna não pôde ser carregada agora. Aplique os princípios gerais de diagnóstico antes de classificar e avise o atendente que o guia está indisponível no momento.)';
   return INSTRUCOES + blocoGuia;
+}
+
+// Bloco extra do perfil CS: regras do modo CS + processos do CSM (fora do
+// cache do bloco base, para o suporte não pagar nem receber esse conteúdo).
+async function montarExtraCs() {
+  let csm = '';
+  let falhou = false;
+  try {
+    csm = await baseCsmCompleta();
+  } catch (e) {
+    falhou = true;
+    console.error(`[assistente] processos do CSM indisponiveis: ${e?.name} ${e?.status || ''}`);
+  }
+  // Espaço vazio (ainda sem nada publicado) segue só com o modo CS, sem aviso.
+  if (csm) return `${MODO_CS}\n\n<processos_csm>\n${csm}\n</processos_csm>`;
+  if (falhou) return `${MODO_CS}\n\n(Os processos do CSM não puderam ser carregados agora. Avise o CS que o documento de processos está indisponível e não invente passos.)`;
+  return MODO_CS;
 }
 
 // ── Ferramentas ───────────────────────────────────────────────────────────
@@ -391,7 +409,7 @@ async function chamarClaude(system, mensagens, modelo, extra = '') {
       // cache; o modo do perfil vai num bloco separado, depois do cache.
       system: [
         { type: 'text', text: system, cache_control: { type: 'ephemeral' } },
-        ...(extra ? [{ type: 'text', text: extra }] : []),
+        ...(extra ? [{ type: 'text', text: extra, cache_control: { type: 'ephemeral' } }] : []),
       ],
       tools: FERRAMENTAS,
       messages: mensagens,
@@ -420,7 +438,10 @@ function custoUsd(uso, preco) {
  */
 async function responder(historico, nivel = escolherNivel(historico), perfil = 'suporte') {
   const modelo = MODELOS[nivel];
-  const system = await montarSystem();
+  const [system, extra] = await Promise.all([
+    montarSystem(),
+    perfil === 'cs' ? montarExtraCs() : Promise.resolve(''),
+  ]);
   const mensagens = [...historico];
   let custo = 0;
   const fim = (texto) => {
@@ -429,7 +450,7 @@ async function responder(historico, nivel = escolherNivel(historico), perfil = '
   };
 
   for (let volta = 0; volta <= MAX_VOLTAS_FERRAMENTA; volta += 1) {
-    const resp = await chamarClaude(system, mensagens, modelo, perfil === 'cs' ? MODO_CS : '');
+    const resp = await chamarClaude(system, mensagens, modelo, extra);
     custo += custoUsd(resp?.usage, modelo.preco);
     const conteudo = Array.isArray(resp?.content) ? resp.content : [];
 
