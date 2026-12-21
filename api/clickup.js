@@ -3660,6 +3660,16 @@ function reservaParaFora(t) {
     inicio: Number(t.start_date) || null,
     fim: Number(t.due_date) || null,
     projetoId: projetoDaDescricaoReserva(t.description) || null,
+/**
+ * A reserva ainda OCUPA o horário? Uma reserva "reagendada" vira só histórico (ver
+ * reagendarReservaAcao): o horário de verdade passou a ser o da reserva nova. Sem este filtro, a
+ * antiga continuava bloqueando o ISM no dia original (grade toda "ocupada" e 409 ao agendar) mesmo
+ * com a agenda do Google livre — bug real de 22/12/2026, reserva reagendada pelo cliente para 26/01.
+ */
+function reservaOcupaHorario(t) {
+  return statusDaDescricaoReserva(t.description) !== 'reagendado';
+}
+
     linkReuniao: linkDaDescricaoReserva(t.description) || '',
     convidados: convidadosDaDescricaoReserva(t.description),
     status: statusDaDescricaoReserva(t.description),
@@ -3760,7 +3770,7 @@ async function listarReservasAcao(res, sessao) {
 async function criarReservaComGoogle({ titulo, ismId, inicio, fim, convidados, projetoId, observacao }) {
   const existentes = await listarReservas();
   const conflito = existentes
-    .filter((t) => responsavelIdDaReserva(t) === ismId)
+    .filter((t) => responsavelIdDaReserva(t) === ismId && reservaOcupaHorario(t))
     .find((t) => Number(t.start_date) < fim && Number(t.due_date) > inicio);
   if (conflito) {
     return {
@@ -4132,7 +4142,7 @@ async function disponibilidadeIsmAcao(req, res, sessao) {
 
   const reservas = await listarReservas();
   const ocupados = reservas
-    .filter((t) => responsavelIdDaReserva(t) === ismId)
+    .filter((t) => responsavelIdDaReserva(t) === ismId && reservaOcupaHorario(t))
     .filter((t) => Number(t.start_date) < fim && Number(t.due_date) > inicio)
     .map((t) => ({ inicio: Number(t.start_date) || null, fim: Number(t.due_date) || null, titulo: texto(t.name, 200) }));
 
@@ -4225,6 +4235,7 @@ async function compromissosHojeAcao(res) {
           projetoId: null,
           linkReuniao: '',
           // Link do próprio evento na agenda do Google (não é o Meet —
+    .filter(reservaOcupaHorario)
           // é a página do compromisso) — só existe pra evento "cru" do
           // Google, reserva interna abre pelo projeto vinculado.
           linkAgenda: texto(ev.htmlLink, 500) || '',
