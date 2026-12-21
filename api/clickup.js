@@ -136,7 +136,7 @@ import { ACOES_PAINEL_CANCELAMENTO, tratarPainelCancelamento } from './_lib/canc
 import { ACOES_PAINEL_ACOMPANHAMENTO, tratarPainelAcompanhamento } from './_lib/acompanhamento-painel.js';
 import { ACOES_PAINEL_RENOVACAO, tratarPainelRenovacao } from './_lib/renovacao-painel.js';
 import { ACOES_PLANEJAR_DIA, tratarPlanejarDia } from './_lib/planejar-dia.js';
-import { ACOES_PAINEL_IMPLANTACOES, tratarPainelImplantacoes } from './_lib/implantacoes-hub.js';
+import { ACOES_PAINEL_IMPLANTACOES, tratarPainelImplantacoes, trilhaDoItem } from './_lib/implantacoes-hub.js';
 import { ACOES_IMPL_ANALISES, tratarImplAnalises } from './_lib/implantacoes-analises.js';
 import { ACOES_IMPL_SITUACAO, tratarImplSituacao } from './_lib/implantacoes-situacao.js';
 import {
@@ -216,6 +216,7 @@ import {
   responsavelDaDescricaoReserva,
   serieDaDescricaoReserva,
   internaDaDescricaoReserva,
+  itemDaDescricaoReserva,
   soDigitos,
   statusDaDescricaoAtividade,
   statusDaDescricaoReserva,
@@ -3629,7 +3630,7 @@ function sanearListaEmails(lista) {
  * preservar um campo ao reescrever a description inteira (foi assim que
  * convidados quase se perdeu num reescrita anterior de atualizar-reserva).
  */
-export function linhasDescricaoReserva({ projetoId, linkReuniao, convidados, status, reagendadoPor, proximaReservaId, responsavelId, googleEventId, serie, interna }) {
+export function linhasDescricaoReserva({ projetoId, linkReuniao, convidados, status, reagendadoPor, proximaReservaId, responsavelId, googleEventId, serie, interna, itemId }) {
   return [
     projetoId ? `**Projeto:** ${projetoId}` : null,
     // Ver responsavelIdDaReserva: gravado sempre, não só como fallback —
@@ -3651,6 +3652,8 @@ export function linhasDescricaoReserva({ projetoId, linkReuniao, convidados, sta
     serie ? `**Serie:** ${serie.id}|${serie.indice}|${serie.total}|${serie.intervaloDias}` : null,
     // Reunião interna (ver internaDaDescricaoReserva) — preservada em toda reescrita.
     interna ? '**Tipo:** interna' : null,
+    // Item a que a reunião pertence (ver itemDaDescricaoReserva) — preservado em toda reescrita.
+    itemId ? `**Item:** ${itemId}` : null,
   ].filter(Boolean).join('\n\n');
 }
 
@@ -3720,6 +3723,7 @@ function reservaParaFora(t) {
     proximaReservaId: proximaReservaIdDaDescricaoReserva(t.description) || null,
     serie: serieDaDescricaoReserva(t.description),
     interna: internaDaDescricaoReserva(t.description),
+    itemId: itemDaDescricaoReserva(t.description) || null,
   };
 }
 
@@ -3896,6 +3900,35 @@ async function autoDefinirFaseAgendado(projetoId) {
   }
 }
 
+/**
+ * Item (subtask) da reunião: tem de existir e ser do MESMO projeto. Devolve {tarefa, projeto} ou null.
+ */
+async function resolverItemDaReserva(itemId, projetoId) {
+  const r = await resolverImplantacao(itemId);
+  if (!r || !r.tarefa.parent || String(r.projeto.id) !== String(projetoId)) return null;
+  return r;
+}
+
+/**
+ * Efeitos de agendar uma reunião ligada a um item (reunião com o cliente; interna não entra aqui).
+ * - Deploy é consultoria recorrente: não muda a fase do item nem do projeto (e portanto não pausa o SLA).
+ * - Demais itens do tipo solução: "Não iniciado" passa a "Agendado" (os que já andam não mudam).
+ * Devolve true quando a fase do PROJETO não deve ser mexida (Deploy, ou item da trilha Waipe num projeto já migrado
+ * pro Hub — lá cada trilha tem a própria fase e a do projeto é a da trilha padrão).
+ */
+async function aplicarRegrasDoItemNaReserva(item) {
+  const estado = parseWaipeState(item.tarefa.description);
+  if (estado.tipo === 'solucao' && /^\s*deploy/i.test(String(estado.produto || ''))) return true;
+  if (estado.tipo === 'solucao' && (estado.fase || FASE_ITEM_PADRAO) === 'nao_iniciado') {
+    try {
+      await atualizarTask(item.tarefa.id, { markdown_description: stringifyWaipeState(item.tarefa.description, { ...estado, fase: 'agendado' }) });
+    } catch (e) {
+      console.error('[clickup] falha ao marcar item como agendado:', e);
+    }
+  }
+  return trilhaDoItem(estado) === 'waipe' && parseWaipeState(item.projeto.description).painelHub === true;
+}
+
 async function criarReservaAcao(req, res, sessao) {
   res.setHeader('Cache-Control', 'no-store');
   if (!podeEscrever(sessao)) {
@@ -3950,6 +3983,14 @@ async function criarReservaAcao(req, res, sessao) {
 
   const interna = corpo.interna === true;
 
+  // Reunião ligada a um item do projeto (opcional): validada ANTES de criar o evento no Google, pra não deixar evento órfão.
+  let item = null;
+  if (corpo.itemId) {
+    if (!taskIdValido(corpo.itemId) || !projetoId) return erro(res, 400, 'item_invalido', 'itemId inválido.');
+    item = await resolverItemDaReserva(corpo.itemId, projetoId);
+    if (!item) return erro(res, 400, 'item_invalido', 'O item não pertence a este projeto.');
+  }
+
   const resultado = await criarReservaComGoogle({ titulo, ismId, inicio, fim, convidados, projetoId, observacao });
   if (resultado.erro) {
     res.setHeader('Cache-Control', 'no-store');
@@ -3964,10 +4005,13 @@ async function criarReservaAcao(req, res, sessao) {
     due_date: fim,
     due_date_time: true,
     assignees: [ismId],
-    markdown_description: linhasDescricaoReserva({ projetoId, linkReuniao, convidados, responsavelId: ismId, googleEventId: resultado.googleEventId, serie, interna }),
+    markdown_description: linhasDescricaoReserva({ projetoId, linkReuniao, convidados, responsavelId: ismId, googleEventId: resultado.googleEventId, serie, interna, itemId: item ? item.tarefa.id : undefined }),
   });
   // Reunião interna não é agendamento com o cliente: não avança a fase do projeto.
-  if (!interna) await autoDefinirFaseAgendado(projetoId);
+  if (!interna) {
+    const pularFaseDoProjeto = item ? await aplicarRegrasDoItemNaReserva(item) : false;
+    if (!pularFaseDoProjeto) await autoDefinirFaseAgendado(projetoId);
+  }
   return res.status(200).json({ ok: true, id: nova.id, linkReuniao, convidados });
 }
 
@@ -4015,6 +4059,7 @@ async function atualizarReservaAcao(req, res, sessao) {
       googleEventId: googleEventIdDaDescricaoReserva(tarefa.description),
       serie: serieDaDescricaoReserva(tarefa.description),
       interna: internaDaDescricaoReserva(tarefa.description),
+      itemId: itemDaDescricaoReserva(tarefa.description),
     }),
   });
   return res.status(200).json({ ok: true });
@@ -4059,6 +4104,7 @@ async function marcarComparecimentoReservaAcao(req, res, sessao) {
       googleEventId: googleEventIdDaDescricaoReserva(tarefa.description),
       serie: serieDaDescricaoReserva(tarefa.description),
       interna: internaDaDescricaoReserva(tarefa.description),
+      itemId: itemDaDescricaoReserva(tarefa.description),
     }),
   });
   return res.status(200).json({ ok: true, status });
@@ -4129,7 +4175,7 @@ async function reagendarReservaAcao(req, res, sessao) {
     due_date: novoFim,
     due_date_time: true,
     assignees: [ismId],
-    markdown_description: linhasDescricaoReserva({ projetoId, linkReuniao: resultado.linkReuniao, convidados, responsavelId: ismId, googleEventId: resultado.googleEventId, serie: serieDaDescricaoReserva(tarefa.description), interna: internaDaDescricaoReserva(tarefa.description) }),
+    markdown_description: linhasDescricaoReserva({ projetoId, linkReuniao: resultado.linkReuniao, convidados, responsavelId: ismId, googleEventId: resultado.googleEventId, serie: serieDaDescricaoReserva(tarefa.description), interna: internaDaDescricaoReserva(tarefa.description), itemId: itemDaDescricaoReserva(tarefa.description) }),
   });
 
   await atualizarTask(corpo.id, {
@@ -4144,6 +4190,7 @@ async function reagendarReservaAcao(req, res, sessao) {
       googleEventId: googleEventIdDaDescricaoReserva(tarefa.description),
       serie: serieDaDescricaoReserva(tarefa.description),
       interna: internaDaDescricaoReserva(tarefa.description),
+      itemId: itemDaDescricaoReserva(tarefa.description),
     }),
   });
 

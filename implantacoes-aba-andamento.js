@@ -165,6 +165,7 @@
     const prox = reservas ? reservas.filter((r) => r.projetoId === p.id && r.status === 'agendado' && r.fim > agora).sort((a, b) => a.inicio - b.inicio).slice(0, 4) : null;
     dir.querySelector('#an-agenda').innerHTML = prox === null ? '<div class="hp-erro">Não foi possível ler a agenda.</div>'
       : prox.length ? '<ul class="hp-item-lista an-prox">' + prox.map((r) => '<li><span class="quando">' + u.dataHora(r.inicio) + '</span><span>' + esc(r.titulo)
+        + (r.itemId && ctx.itens.find((i) => i.id === r.itemId) ? ' <span class="selo" title="Item do projeto">🧩 ' + esc(HP.componentes.agenda ? HP.componentes.agenda.nomeItem(ctx.itens.find((i) => i.id === r.itemId)) : 'Item') + '</span>' : '')
         + (r.interna ? ' <span class="selo roxo">🏢 Interna</span>' : '') + (r.serie ? ' <span class="selo">🔁 Série</span>' : '') + '<br><span class="hp-dica">' + esc(r.ismNome || '') + '</span></span></li>').join('') + '</ul>'
         : '<div class="hp-vazio">Nenhuma reunião agendada.</div>';
 

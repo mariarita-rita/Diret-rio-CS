@@ -1691,6 +1691,15 @@ export function serieDaDescricaoReserva(description) {
 }
 
 /**
+ * Item (subtask: solução ou agente) a que a reunião pertence — gravado como
+ * `**Item:** <taskId>`. Reserva sem a linha é "do projeto" (reunião geral).
+ */
+export function itemDaDescricaoReserva(description) {
+  const m = /\*{0,2}Item:\*{0,2}\s*([A-Za-z0-9]+)/.exec(String(description || ''));
+  return m ? m[1] : '';
+}
+
+/**
  * Id (ISM ou CSM) responsavel pela reserva, gravado no CONTEUDO da task —
  * fallback pro `assignees` nativo do ClickUp, que e descartado em silencio
  * na criacao quando a pessoa nao tem acesso de guest configurado NESSA

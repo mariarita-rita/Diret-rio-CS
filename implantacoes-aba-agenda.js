@@ -68,6 +68,10 @@
   let ativCache = { em: 0, lista: null };
 
   const p2 = (n) => String(n).padStart(2, '0');
+  // Item (solução ou agente) a que uma reunião pertence: o nome vem dos itens do projeto aberto.
+  const nomeItem = (i) => (i.tipo === 'solucao' ? String(i.produto || 'Item') + (i.planoSugerido ? ' — ' + i.planoSugerido : '') : String(i.nome || 'Agente'));
+  const ehDeploy = (i) => !!i && i.tipo === 'solucao' && /^\s*deploy/i.test(String(i.produto || ''));
+  const nomeDoItemId = (id) => { const i = HP.ctx && HP.ctx.itens.find((x) => x.id === id); return i ? nomeItem(i) : 'Item'; };
   const semAspas = (t) => String(t == null ? '' : t).replace(/"/g, "'"); // aspas literais quebram o estado gravado
   const ehPendente = (r) => (r.status || 'agendado') === 'agendado' && !(r.interna && r.fim && r.fim < Date.now());
   const guardarCache = (id, reservas) => { cache = { projetoId: id, pendentes: (reservas || []).filter((r) => r.projetoId === id && ehPendente(r)).length }; };
@@ -179,7 +183,8 @@
   // ── Lista de reservas ───────────────────────────────────────────────────────
   function reservaHtml(r, todas, ed) {
     const st = r.status || 'agendado';
-    const selos = (r.interna ? '<span class="ag-selo int">🏢 Interna</span>' : '')
+    const selos = (r.itemId ? '<span class="ag-selo" title="Reunião ligada a este item do projeto">🧩 ' + esc(nomeDoItemId(r.itemId)) + '</span>' : '')
+      + (r.interna ? '<span class="ag-selo int">🏢 Interna</span>' : '')
       + (r.serie ? '<span class="ag-selo">🔁 ' + esc(FREQ_ROTULO[r.serie.intervaloDias] || 'Recorrente') + ' · ' + r.serie.indice + ' de ' + r.serie.total + '</span>' : '');
     const link = r.linkReuniao
       ? '<div class="ag-meta">Link: <a href="' + esc(r.linkReuniao) + '" target="_blank" rel="noopener">' + esc(r.linkReuniao) + '</a></div>'
@@ -227,12 +232,14 @@
   }
 
   // ── Formulário: agendar novo horário ────────────────────────────────────────
-  function formHtml(ctx) {
+  function formHtml(ctx, item) {
     const emailCliente = ctx.projeto.email || '';
     const ismIds = ctx.projeto.ismIds || [];
     const unico = ismIds.length === 1 && K.ISM_OPCOES.some((o) => o.id === ismIds[0]) ? ismIds[0] : null;
     const opt = (o) => '<option value="' + o.id + '"' + (o.id === unico ? ' selected' : '') + '>' + esc(o.nome) + '</option>';
-    return '<div class="ag-sub">Agendar novo horário</div>'
+    return (item ? '<div class="ag-sub">Agendar reunião do item: <b>' + esc(nomeItem(item)) + '</b></div>'
+        + (ehDeploy(item) ? '<div class="hp-dica" style="margin-bottom:8px">Consultoria do Deploy: use a repetição para as reuniões fixas (semanal, quinzenal, mensal). Reunião de Deploy não muda a fase do projeto nem pausa o SLA.</div>' : '')
+      : '<div class="ag-sub">Agendar novo horário <span class="hp-dica">(reunião geral do projeto — para a entrega de um item, agende pelo próprio item)</span></div>')
       + '<div class="ag-linha"><input class="hp-in" id="ag-titulo" style="flex:1;min-width:180px" placeholder="Título (ex: Camada 1 — Alinhamento)">'
       + '<select class="hp-sel" id="ag-ism">' + (unico ? '' : '<option value="">Selecionar responsável…</option>')
       + '<optgroup label="ISM">' + K.ISM_OPCOES.map(opt).join('') + '</optgroup><optgroup label="CSM">' + CSM_OPCOES.map(opt).join('') + '</optgroup></select></div>'
@@ -249,8 +256,11 @@
       + '<div class="ag-linha"><button type="button" class="btn prim" id="ag-reservar">Registrar reserva</button></div><div class="ag-erro" id="ag-erro"></div>';
   }
 
-  function ligarForm(el, ctx) {
+  function ligarForm(el, ctx, opts) {
+    opts = opts || {};
+    const concluir = () => (opts.aoConcluir ? opts.aoConcluir() : ctx.recarregar({ aba: true }));
     const $ = (s) => el.querySelector(s);
+    if (opts.item) $('#ag-titulo').value = semAspas(nomeItem(opts.item));
     const selIsm = $('#ag-ism');
     const alvo = { data: $('#ag-data'), horaIni: $('#ag-ini'), horaFim: $('#ag-fim') };
     const montarCal = () => calendario($('#ag-cal-novo'), parseInt(selIsm.value, 10) || 0, alvo);
@@ -310,6 +320,7 @@
         const d = { projetoId: ctx.id, titulo, ismId, inicio: oc.inicio, fim: oc.fim, convidados, observacao };
         if (serie.length > 1) d.serie = { id: serieId, indice: i + 1, total: serie.length, intervaloDias: freq };
         if (interna) d.interna = true;
+        if (opts.item) d.itemId = opts.item.id;
         return d;
       };
       btn.disabled = true;
@@ -318,7 +329,7 @@
         try {
           const r = await u.apiPost('criar-reserva', dados(serie[0], 0));
           u.toast(r && r.linkReuniao ? 'Reservado! Meet criado automático' + (r.convidados && r.convidados.length ? ' — convite enviado para ' + r.convidados.length + ' convidado(s).' : '.') : 'Reservado!');
-          await ctx.recarregar({ aba: true });
+          await concluir();
         } catch (e) { if (e.message !== 'sessao') mostrarErro(msgConflito(e)); btn.disabled = false; }
         return;
       }
@@ -350,7 +361,7 @@
       const diaMes = Number(new Date(serie[0].inicio).toLocaleDateString('pt-BR', { day: 'numeric', timeZone: TZ }));
       const freqTxt = freq === 1 ? 'Todos os dias' : freq === 5 ? 'Todos os dias úteis (segunda a sexta)' : freq === 14 ? 'A cada 2 semanas, ' + (fem ? 'na ' : 'no ') + diaSem
         : freq === 30 ? 'Todo mês, no dia ' + diaMes + (diaMes > 28 ? ' (em meses mais curtos, no último dia do mês)' : '') : (fem ? 'Toda ' : 'Todo ') + diaSem;
-      let coment = '🔁 Agendamento recorrente' + (interna ? ' (reunião interna, sem o cliente)' : '') + ': ' + titulo + '\n' + freqTxt + ', das ' + hI + ' às ' + hF
+      let coment = '🔁 Agendamento recorrente' + (interna ? ' (reunião interna, sem o cliente)' : '') + ': ' + titulo + (opts.item ? ' (item: ' + nomeItem(opts.item) + ')' : '') + '\n' + freqTxt + ', das ' + hI + ' às ' + hF
         + ', de ' + u.dataBr(serie[0].inicio) + ' até ' + u.dataBr(serie[serie.length - 1].inicio) + ' (' + serie.length + ' encontros previstos). Responsável: ' + nomeResp + '.';
       const partes = [];
       if (interrompidoEm === null) {
@@ -371,7 +382,9 @@
       resumoSerie = partes.join(' ');
       try { await u.apiPost('comentar-implantacao', { taskId: ctx.id, texto: coment }); }
       catch (_) { u.toast('As reservas foram criadas, mas não deu para postar o resumo nos comentários.', true); }
-      await ctx.recarregar({ aba: true });
+      // Pelo item não há a faixa de resumo da aba Agenda: o resumo vai num aviso.
+      if (opts.item) { u.toast(resumoSerie, interrompidoEm !== null || pulados.length > 0); resumoSerie = null; }
+      await concluir();
     };
   }
 
@@ -545,6 +558,53 @@
     };
   }
 
+  // Filtro da lista por item (só aparece quando alguma reunião está ligada a um item).
+  function montarFiltroItem(esq, reservas, ed) {
+    const ids = [...new Set(reservas.filter((r) => r.itemId).map((r) => r.itemId))];
+    const box = esq.querySelector('#ag-filtro-item'); if (!box || !ids.length) return;
+    box.innerHTML = '<div class="ag-linha" style="margin:8px 0"><label class="hp-dica" for="ag-filtro">Mostrar</label><select class="hp-sel" style="width:auto" id="ag-filtro"><option value="">Todas as reuniões</option><option value="__geral">Gerais (sem item)</option>'
+      + ids.map((id) => '<option value="' + esc(id) + '">' + esc(nomeDoItemId(id)) + '</option>').join('') + '</select></div>';
+    box.querySelector('#ag-filtro').onchange = (ev) => {
+      const v = ev.target.value;
+      esq.querySelector('#ag-lista').innerHTML = listaHtml(v === '' ? reservas : v === '__geral' ? reservas.filter((r) => !r.itemId) : reservas.filter((r) => r.itemId === v), ed);
+    };
+  }
+
+  // ── Componentes oferecidos às outras abas (agendar por item) ────────────────
+  // Uma leitura só serve todos os itens da tela (guarda a promessa, então chamadas simultâneas não repetem a leitura).
+  let reservasCache = { em: 0, id: null, promessa: null };
+  function reservasDoProjeto(ctx) {
+    const agora = Date.now();
+    if (reservasCache.promessa && reservasCache.id === ctx.id && agora - reservasCache.em < 8000) return reservasCache.promessa;
+    const promessa = u.apiGet('listar-reservas').then((r) => {
+      guardarCache(ctx.id, r.reservas);
+      return (r.reservas || []).filter((x) => x.projetoId === ctx.id).sort((a, b) => (a.inicio || 0) - (b.inicio || 0));
+    });
+    reservasCache = { em: agora, id: ctx.id, promessa };
+    promessa.catch(() => { if (reservasCache.promessa === promessa) reservasCache = { em: 0, id: null, promessa: null }; });
+    return promessa;
+  }
+  HP.on('recarregado', () => { reservasCache = { em: 0, id: null, promessa: null }; });
+  HP.on('fechado', () => { reservasCache = { em: 0, id: null, promessa: null }; });
+
+  /** Abre o formulário de agendamento (o mesmo da aba Agenda) já ligado ao item. */
+  function agendarItem(ctx, item) {
+    if (!ctx.podeEditar) { u.toast('Seu perfil só visualiza a agenda.', true); return; }
+    const m = HP.modal({ titulo: '📅 Agendar — ' + nomeItem(item), corpo: '<div class="ag-modal">' + formHtml(ctx, item) + '</div>', largura: 760 });
+    ligarForm(m.el, ctx, { item, aoConcluir: async () => { m.fechar(); await ctx.recarregar({ aba: true }); } });
+  }
+
+  /** Mostra, dentro de `el`, as reuniões do item (3 próximas à vista, resto recolhido) com as mesmas ações da Agenda. Devolve a lista. */
+  async function reunioesDoItem(el, ctx, item, editavel) {
+    const ed = editavel === undefined ? ctx.podeEditar : editavel;
+    const lista = (await reservasDoProjeto(ctx)).filter((r) => r.itemId === item.id);
+    if (HP.ctx !== ctx || !el.isConnected) return lista;
+    el.innerHTML = lista.length ? listaHtml(lista, ed) : '<div class="hp-dica">Nenhuma reunião agendada para este item.</div>';
+    if (lista.length && !el.dataset.ligado) { el.dataset.ligado = '1'; ligarLista(el, ctx); }
+    return lista;
+  }
+  HP.componentes.agenda = { agendarItem, reunioesDoItem, ehPendente, nomeItem };
+
   // ── Render da aba ───────────────────────────────────────────────────────────
   async function render(el, ctx) {
     el.innerHTML = '<div class="hp-carregando">Carregando agenda…</div>';
@@ -563,8 +623,9 @@
     esq.innerHTML = '<div class="hp-card"><h3>📅 Agenda do projeto <span class="dica">' + (pend ? u.plural(pend, 'compromisso pendente', 'compromissos pendentes') : 'nada pendente') + '</span></h3>'
       + (aviso ? '<div class="hp-aviso atencao">' + esc(aviso) + '</div>' : '')
       + '<div class="hp-dica">Horários combinados com o ISM para este projeto. Vale para todas as trilhas do projeto.</div>'
-      + listaHtml(reservas, ed) + (ed ? formHtml(ctx) : '') + '</div>';
+      + '<div id="ag-filtro-item"></div><div id="ag-lista">' + listaHtml(reservas, ed) + '</div>' + (ed ? formHtml(ctx) : '') + '</div>';
     ligarLista(esq, ctx);
+    montarFiltroItem(esq, reservas, ed);
     if (ed) ligarForm(esq, ctx);
     dir.innerHTML = '<div id="ag-ativ"></div><div id="ag-google"></div>' + (ed ? '<div id="ag-soltos-box"></div>' : '');
     montarAtividades(dir.querySelector('#ag-ativ'), ctx, ed);

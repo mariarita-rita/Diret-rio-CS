@@ -40,6 +40,10 @@
 .it-ag-info{flex:1;min-width:220px}
 .it-ag-info .it-nome{display:block;margin-bottom:3px}
 .it-ag-box{background:#fff;border:1px solid var(--border);border-radius:10px}
+.it-ag-botoes{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.it-ag-reun:not(:empty){padding:0 14px 12px;border-bottom:1px solid #F2F4F7}
+.it-ag-reun-t{font-size:11px;font-weight:700;color:var(--muted);margin-bottom:6px}
+.it-ag-box>.it-ag-reun:last-child{border-bottom:0}
 .it-camada{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-bottom:10px}
 `);
 
@@ -110,14 +114,16 @@
       + '<span class="it-nome">' + esc(tituloSolucao(o)) + '</span>'
       + '<span class="selo ' + (FASE_COR[fase] || '') + '" data-selo-fase>' + esc(FASE_ROTULO[fase]) + '</span>'
       + (editavel ? '' : '<span class="selo roxo" title="Este item é acompanhado em «' + esc(nomeTrilha(trilha)) + '» por outro ISM. Aqui você só lê.">🔗 acompanhado por outro ISM</span>')
+      + '<span class="selo azul" data-reun-badge style="display:none"></span>'
       + '<span class="it-meta" data-progresso>' + (total ? '<span class="it-barra"><i style="width:' + Math.round(feitos / total * 100) + '%"></i></span> ' + feitos + '/' + total + ' no checklist' : 'checklist a detalhar') + '</span>'
-      + '<span class="dir">' + (editavel && !FINAIS.includes(fase) ? '<button class="btn peq" type="button" data-entregar title="Marcar este item como entregue">👍 Entregue</button>' : '') + '</span></div>'
+      + '<span class="dir">' + (editavel && !FINAIS.includes(fase) ? '<button class="btn peq" type="button" data-agendar-item title="Agendar uma reunião para este item">📅 Agendar</button><button class="btn peq" type="button" data-entregar title="Marcar este item como entregue">👍 Entregue</button>' : '') + '</span></div>'
       + '<div class="it-corpo">'
       + (editavel ? '<div class="hp-linha" style="margin-top:12px"><label class="hp-dica" for="it-fase-' + esc(o.id) + '">Fase do item</label><select class="hp-sel" style="width:auto" id="it-fase-' + esc(o.id) + '" data-fase>'
         + FASES_ITEM.map((f) => '<option value="' + f + '"' + (f === fase ? ' selected' : '') + '>' + esc(FASE_ROTULO[f]) + '</option>').join('') + '</select></div>' : '')
       + (o.motivo ? '<div class="hp-dica" style="margin-top:10px">' + esc(o.motivo) + '</div>' : '')
       + '<div class="hp-kv" style="margin-top:12px">' + kv.map(([r, v]) => '<div><small>' + esc(r) + '</small><b>' + esc(v) + '</b></div>').join('') + '</div>'
       + (o.observacoes ? '<h4>Observações para a implantação</h4><div style="white-space:pre-wrap;font-size:12.5px">' + esc(o.observacoes) + '</div>' : '')
+      + '<h4>Reuniões deste item</h4><div data-reunioes><div class="hp-dica">Carregando…</div></div>'
       + '<h4>Checklist da jornada</h4><div data-checklist>' + checklistHtml(o, editavel) + '</div>'
       + '<div data-anexos>' + anexosHtml(o, editavel) + '</div>'
       + '</div></div>';
@@ -161,7 +167,9 @@
         + (a.ism && a.ism.length ? ' · ISM: ' + esc(a.ism.join(', ')) : '')
         + (prereq.length ? ' · pré-requisitos ' + prereqFeitos + '/' + prereq.length : '')
         + (etapas.length ? ' · marcados: ' + etapas.map(([r, n]) => r + ' ' + n).join(', ') : '') + '</div></div>'
-        + '<button class="btn peq sec" type="button" data-abrir-agente="' + esc(a.id) + '"' + (pode ? '' : ' disabled') + dica + '>' + (editavel ? 'Abrir no fluxo do agente' : 'Ver no fluxo do agente') + '</button></div>';
+        + '<span class="it-ag-botoes">' + (editavel ? '<button class="btn peq" type="button" data-agendar-agente="' + esc(a.id) + '" title="Agendar uma reunião para este agente">📅 Agendar</button>' : '')
+        + '<button class="btn peq sec" type="button" data-abrir-agente="' + esc(a.id) + '"' + (pode ? '' : ' disabled') + dica + '>' + (editavel ? 'Abrir no fluxo do agente' : 'Ver no fluxo do agente') + '</button></span></div>'
+        + '<div class="it-ag-reun" data-reunioes-agente="' + esc(a.id) + '"></div>';
     }).join('');
     return '<div class="it-camada"><span>Camada 1 — Ativação do Waipe: <b>' + camadaFeitas + '/2</b></span><span>Etapa do fluxo: <b>' + esc(ETAPA_ROTULO[p.etapaAtual] || p.etapaAtual || '—') + '</b></span></div>'
       + '<div class="it-ag-box">' + linhas + '</div>';
@@ -195,6 +203,28 @@
       + grupo(outra, solucoesOutra, false);
 
     ligar(el, ctx);
+    carregarReunioes(el, ctx, aqui);
+  }
+
+  // Reuniões ligadas a cada item (a leitura é uma só para a tela inteira). Não bloqueia o desenho da aba.
+  function carregarReunioes(el, ctx, trilhaAqui) {
+    const A = HP.componentes.agenda; if (!A) return;
+    const edita = ctx.podeEditar;
+    ctx.solucoes.forEach(async (o) => {
+      const card = el.querySelector('[data-item="' + o.id + '"]'); if (!card) return;
+      try {
+        const lista = await A.reunioesDoItem(card.querySelector('[data-reunioes]'), ctx, o, edita && trilhaDe(o) === trilhaAqui);
+        const pend = lista.filter(A.ehPendente).length, selo = card.querySelector('[data-reun-badge]');
+        if (selo && pend) { selo.textContent = '📅 ' + u.plural(pend, 'reunião', 'reuniões'); selo.style.display = ''; }
+      } catch (_) { const b = card.querySelector('[data-reunioes]'); if (b) b.innerHTML = '<div class="hp-dica">Não foi possível ler as reuniões agora.</div>'; }
+    });
+    ctx.agentes.forEach(async (a) => {
+      const box = el.querySelector('[data-reunioes-agente="' + a.id + '"]'); if (!box) return;
+      try {
+        const lista = await A.reunioesDoItem(box, ctx, a, edita && trilhaAqui === 'waipe');
+        if (!lista.length) box.innerHTML = ''; else box.insertAdjacentHTML('afterbegin', '<div class="it-ag-reun-t">📅 Reuniões deste agente</div>');
+      } catch (_) { box.innerHTML = ''; }
+    });
   }
 
   // O núcleo re-renderiza a aba (e zera a rolagem) depois de cada gravação; devolvemos a pessoa ao ponto em que estava.
@@ -221,6 +251,10 @@
       const t = ev.target;
       const botaoAbrir = t.closest('[data-abrir-agente]');
       if (botaoAbrir) { ctx.irParaAba('agentes', { agenteId: botaoAbrir.dataset.abrirAgente }); return; }
+      const agendarItem = t.closest('[data-agendar-item]');
+      if (agendarItem) { const o = itemDe(agendarItem); if (o && HP.componentes.agenda) HP.componentes.agenda.agendarItem(ctx, o); return; }
+      const agendarAgente = t.closest('[data-agendar-agente]');
+      if (agendarAgente) { const a = ctx.agentes.find((x) => x.id === agendarAgente.dataset.agendarAgente); if (a && HP.componentes.agenda) HP.componentes.agenda.agendarItem(ctx, a); return; }
       const entregar = t.closest('[data-entregar]');
       if (entregar) {
         const o = itemDe(entregar); if (!o) return;
