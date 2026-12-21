@@ -3770,7 +3770,7 @@ async function listarReservasAcao(res, sessao) {
 async function criarReservaComGoogle({ titulo, ismId, inicio, fim, convidados, projetoId, observacao }) {
   const existentes = await listarReservas();
   const conflito = existentes
-    .filter((t) => responsavelIdDaReserva(t) === ismId)
+    .filter((t) => responsavelIdDaReserva(t) === ismId && reservaOcupaHorario(t))
     .find((t) => Number(t.start_date) < fim && Number(t.due_date) > inicio);
   if (conflito) {
     return {
@@ -4142,7 +4142,7 @@ async function disponibilidadeIsmAcao(req, res, sessao) {
 
   const reservas = await listarReservas();
   const ocupados = reservas
-    .filter((t) => responsavelIdDaReserva(t) === ismId)
+    .filter((t) => responsavelIdDaReserva(t) === ismId && reservaOcupaHorario(t))
     .filter((t) => Number(t.start_date) < fim && Number(t.due_date) > inicio)
     .map((t) => ({ inicio: Number(t.start_date) || null, fim: Number(t.due_date) || null, titulo: texto(t.name, 200) }));
 
