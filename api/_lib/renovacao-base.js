@@ -183,6 +183,24 @@ export function inadimplenciaDe(boletos, hojeIso) {
   };
 }
 
+/**
+ * Parcelas que valem de fato. Há contratos gravados no LondriConnect como
+ * à vista (1 parcela) ou parcelados, mas o cliente recebe boleto todo mês:
+ * nesses, dividir o boleto pelos meses do contrato dá uma mensalidade errada
+ * (ex.: R$ 260,00 ÷ 17 = R$ 15,29). Mais meses com boleto nos últimos 8 meses
+ * do que parcelas no contrato = paga mensal.
+ */
+export function parcelasEfetivas(parcelas, meses, boletos = [], hojeIso = new Date().toISOString().slice(0, 10)) {
+  const p = Number(parcelas) || meses;
+  if (!meses || p >= meses) return { parcelas: p, corrigido: false };
+  const desde = somarMeses(hojeIso.slice(0, 7), -8);
+  const mesesComBoleto = new Set(boletos
+    .filter((b) => !b.datacancelamento && b.datavencimento && String(b.datavencimento).slice(0, 7) >= desde && String(b.datavencimento).slice(0, 10) <= hojeIso)
+    .map((b) => String(b.datavencimento).slice(0, 7)));
+  if (mesesComBoleto.size >= 2 && mesesComBoleto.size > p) return { parcelas: meses, corrigido: true, original: p };
+  return { parcelas: p, corrigido: false };
+}
+
 export function formaPagamento(parcelas, meses) {
   const p = Number(parcelas) || 0;
   if (!p || !meses || p >= meses) return 'Mensal';
@@ -305,8 +323,9 @@ export async function lerBaseDoMes(mes, { agora = Date.now() } = {}) {
     const doc = String(f.cnpj_cpf || k.cnpj_cpf || '').replace(/\D/g, '');
     const cli = cliPor.get(doc) || null;
     const meses = mesesEntre(k.datainicio, k.datafim) || 12;
-    const parcelas = Number(k.parcelas) || meses;
     const bols = boletosPor.get(k.cliente_id) || [];
+    const efet = parcelasEfetivas(Number(k.parcelas) || meses, meses, bols, hoje);
+    const parcelas = efet.parcelas;
     const forma = formaPagamento(parcelas, meses);
     const itens = itensDoCliente({ boletos: bols, itensContrato: itensPor.get(k.contrato_id) || [], parcelas, meses });
     porCliente.set(k.cliente_id, {
@@ -325,6 +344,7 @@ export async function lerBaseDoMes(mes, { agora = Date.now() } = {}) {
         forma,
         vigencia: vigenciaDe(meses),
         suspeito: !!k.suspeito,
+        ...(efet.corrigido ? { parcelasNoContrato: efet.original, formaCorrigida: true } : {}),
         ativos: contratosAtivosPor.get(k.cliente_id) || 1,
       },
       itens: itens.itens,

@@ -35,6 +35,9 @@ import {
   boletosDaRenovacao,
   boletosDoCliente,
   contagemProximos,
+  formaPagamento,
+  parcelasEfetivas,
+  primeiroVencimento,
   itensDoCliente,
   lerBaseDoMes,
   mesValido,
@@ -493,10 +496,21 @@ async function atualizarItens(req, res) {
     console.error(`[renovacao] LondriConnect itens ${caso.id}: ${e?.message}`);
     return erro(res, 502, 'londriconnect', 'Não foi possível consultar o LondriConnect agora.');
   }
-  const it = itensDoCliente({ boletos, parcelas: p.contrato?.parcelas, meses: p.contrato?.meses });
+  const meses = p.contrato?.meses || 12;
+  const efet = parcelasEfetivas(p.contrato?.parcelasNoContrato || p.contrato?.parcelas, meses, boletos);
+  const it = itensDoCliente({ boletos, parcelas: efet.parcelas, meses });
   if (!it.itens.length) return erro(res, 409, 'sem_itens', 'Nenhum boleto recente fecha com a soma dos itens. Os produtos atuais foram mantidos.');
   const config = await configDoMes(caso.mes, m);
-  const atualizado = await gravarCaso(caso, m, { painel: { ...p, itens: it.itens, itensFonte: it.fonte, itensVencimento: it.vencimento }, config, comentario: 'Produtos relidos do último boleto no LondriConnect.' });
+  let contrato = p.contrato;
+  let primeiroVenc = p.primeiroVencimento;
+  let nota = '';
+  if (efet.corrigido && !p.contrato?.formaCorrigida) {
+    const forma = formaPagamento(efet.parcelas, meses);
+    contrato = { ...p.contrato, parcelas: efet.parcelas, forma, parcelasNoContrato: efet.original, formaCorrigida: true };
+    primeiroVenc = primeiroVencimento({ mes: caso.mes, forma, boletos, meses }) || primeiroVenc;
+    nota = ` O contrato está no LondriConnect com ${efet.original} parcela(s), mas o cliente recebe boleto todo mês: tratado como mensal.`;
+  }
+  const atualizado = await gravarCaso(caso, m, { painel: { ...p, contrato, primeiroVencimento: primeiroVenc, itens: it.itens, itensFonte: it.fonte, itensVencimento: it.vencimento }, config, comentario: `Produtos relidos do último boleto no LondriConnect.${nota}` });
   return res.status(200).json({ ok: true, caso: projetar(atualizado, config) });
 }
 
