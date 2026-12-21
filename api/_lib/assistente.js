@@ -35,7 +35,8 @@
 import crypto from 'node:crypto';
 import { erro, lerCorpo, ErroCorpo } from './http.js';
 import { urlAutorizacaoGoogle, ErroConfigGoogle } from './google.js';
-import { buscarBase, lerPagina, baseInternaCompleta, baseCsmCompleta, ErroConfigGitbook, ErroGitbook } from './gitbook.js';
+import { buscarBase, lerPagina, baseInternaCompleta, ErroConfigGitbook, ErroGitbook } from './gitbook.js';
+import { processosCsmCompletos } from './processos-csm.js';
 import { clienteParaSolicitacao, enviarSolicitacao } from './solicitacoes.js';
 import { ErroConfigLondriConnect } from './londriconnect.js';
 import { salvarConversaAssistente, salvarAvaliacaoAssistente, limparConversasAssistenteAntigas, ErroConfigRegistro } from './assistente-registro.js';
@@ -309,7 +310,7 @@ async function montarExtraCs() {
   let csm = '';
   let falhou = false;
   try {
-    csm = await baseCsmCompleta();
+    csm = await processosCsmCompletos();
   } catch (e) {
     falhou = true;
     console.error(`[assistente] processos do CSM indisponiveis: ${e?.name} ${e?.status || ''}`);
