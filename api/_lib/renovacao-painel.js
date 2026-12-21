@@ -22,6 +22,7 @@ import {
   atribuirSePossivel,
   carteiraPorIdOuDocumento,
   criarComentario,
+  cotaClickUp,
   criarTaskNaLista,
   gravarCampo,
   listarComentarios,
@@ -150,6 +151,21 @@ export function incrementoDoMes(casos, config) {
   return r2(lista.reduce((t, c) => t + valor(c), 0));
 }
 
+/** Casos que entram na conferência de boletos do mês. */
+const conferiveis = (casos) => casos.filter((c) => c.status !== ETAPA.naoAceitou && c.painel?.clienteId);
+
+/**
+ * Conferência começada e não terminada: { feitos, total }. Enquanto existir,
+ * o incremento do mês é parcial e a tela precisa dizer isso.
+ */
+export function conferenciaParcial(casos, config) {
+  if (config.conferencia?.total) return { feitos: config.conferencia.feitos || 0, total: config.conferencia.total };
+  if (config.ultimaConferencia) return null;
+  const alvo = conferiveis(casos);
+  const feitos = alvo.filter((c) => c.painel.boleto && c.painel.boleto.origem !== 'planilha').length;
+  return feitos && feitos < alvo.length ? { feitos, total: alvo.length } : null;
+}
+
 function estadoDoMes(casos, config) {
   if (!casos.length) return 'não iniciado';
   if (casos.some((c) => c.status === ETAPA.efetivado) || config.ultimaConferencia) return 'fechamento';
@@ -171,7 +187,7 @@ async function listar(req, res) {
   const meses = lista.map((x) => {
     const doMes = todos.filter((c) => c.mes === x);
     const incremento = incrementoDoMes(doMes, configs[x] || {});
-    return { mes: x, rotulo: rotuloMes(x), base: doMes.length || contagem[x] || 0, cards: doMes.length, incremento, estado: estadoDoMes(doMes, configs[x] || {}) };
+    return { mes: x, rotulo: rotuloMes(x), base: doMes.length || contagem[x] || 0, cards: doMes.length, incremento, estado: estadoDoMes(doMes, configs[x] || {}), conferencia: conferenciaParcial(doMes, configs[x] || {}) };
   });
 
   const config = configs[mes] || {};
@@ -762,6 +778,87 @@ export function situacaoBoleto(boletos, nova, primeiroVenc, atual) {
   return out;
 }
 
+// A conferência grava de 1 a 5 vezes por cliente, e o ClickUp aceita 100
+// chamadas por minuto para o time inteiro. Por isso cada chamada faz só um
+// lote que cabe na cota e devolve quanto falta; a tela pede o próximo.
+const COTA_RESERVADA = 25; // fica para o resto do CS Hub
+const CHAMADAS_POR_LOTE = 60;
+const LOTE_BOLETOS_MS = 40 * 1000;
+
+/** O que a conferência encontrou e o que falta gravar. Não grava nada. */
+export function planejarConferencia(casos, porCliente, mes, config, agora = Date.now()) {
+  const alvo = conferiveis(casos);
+  const resumo = { verificados: alvo.length, naoVerificados: 0, pagos: 0, pagosSemAceite: 0, pendencias: 0, semBoleto: 0 };
+  const mudancas = [];
+  for (const c of alvo) {
+    const atual = c.painel.boleto || null;
+    // Fechamentos vindos da planilha (OUT e NOV) já foram conferidos à mão.
+    if (c.status === ETAPA.efetivado && atual?.origem === 'planilha') {
+      resumo.pagos++;
+      continue;
+    }
+    const calc = calculoDoCaso(c, config);
+    const s = situacaoBoleto(boletosDoMes(porCliente.get(c.painel.clienteId), mes, calc.final.nova), calc.final.nova, vencimentoNoMes(c.painel.primeiroVencimento, mes), calc.atual);
+    if (s.situacao === 'nao_gerado') resumo.semBoleto++;
+    if (s.situacao === 'gerado_sem_reajuste' || s.situacao === 'pago_sem_reajuste') resumo.pendencias++;
+    const painel = { ...c.painel, boleto: { ...s, verificadoEm: agora } };
+    let status = null;
+    const extra = {};
+    if (s.situacao === 'pago_reajustado') {
+      resumo.pagos++;
+      const foiAoForms = c.status === ETAPA.enviado || c.status === ETAPA.efetivado || /^enviado/i.test(String(c.forms || ''));
+      if (!ETAPAS_ACEITE.has(c.status) && c.status !== ETAPA.efetivado) {
+        painel.aceitePor = painel.aceitePor || 'pagamento';
+        painel.retorno = painel.retorno || { tipo: 'aceite', canal: 'pagamento', em: Date.parse(`${s.pagamento || s.vencimento}T12:00:00-03:00`) };
+        if (!c.assinatura) extra.assinatura = painel.retorno.em;
+      }
+      if (painel.aceitePor === 'pagamento') resumo.pagosSemAceite++;
+      status = foiAoForms ? ETAPA.efetivado : ETAPA.apto;
+      if (status === c.status) status = null;
+    }
+    const igual = atual && JSON.stringify({ ...painel.boleto, verificadoEm: 0 }) === JSON.stringify({ ...atual, verificadoEm: 0 });
+    if (igual && !status) continue;
+    mudancas.push({ caso: c, painel, status, extra, custo: 1 + (status ? 3 : 0) + (extra.assinatura ? 1 : 0) });
+  }
+  return { total: alvo.length, resumo, mudancas };
+}
+
+/** Segundos até a cota do ClickUp renovar (1 a 60). */
+function esperaDaCota(cota) {
+  const s = Math.ceil((cota.reset || 0) - Date.now() / 1000);
+  return s > 0 && s <= 60 ? s + 1 : 60;
+}
+
+/** Grava as mudanças até acabar a cota ou o tempo. `gravar` recebe uma mudança. */
+export async function gravarLoteBoletos(mudancas, gravar, { cota = cotaClickUp, agora = Date.now } = {}) {
+  const inicio = agora();
+  let gravados = 0;
+  let falhas = 0;
+  let gastas = 0;
+  let esperar = 0;
+  for (const x of mudancas) {
+    const { restante } = cota();
+    if (restante !== null && restante - x.custo < COTA_RESERVADA) {
+      esperar = esperaDaCota(cota());
+      break;
+    }
+    if (gastas + x.custo > CHAMADAS_POR_LOTE || agora() - inicio > LOTE_BOLETOS_MS) break;
+    try {
+      await gravar(x);
+      gravados++;
+    } catch (e) {
+      if (e?.status === 429) {
+        esperar = e.esperaSegundos || 60;
+        break;
+      }
+      console.error(`[renovacao] boleto ${x.caso.id}: ${e?.name} ${e?.message}`);
+      falhas++;
+    }
+    gastas += x.custo;
+  }
+  return { gravados, falhas, esperar };
+}
+
 async function atualizarBoletos(req, res, sessao) {
   const corpo = await corpoOuErro(req, res);
   if (!corpo) return undefined;
@@ -769,55 +866,27 @@ async function atualizarBoletos(req, res, sessao) {
   if (!mesValido(mes)) return erro(res, 400, 'mes', 'Mês inválido.');
   const { casos, configs, m } = await carregarLista();
   const config = configs[mes] || {};
-  const alvo = casos.filter((c) => c.mes === mes && c.status !== ETAPA.naoAceitou && c.painel?.clienteId);
+  const doMes = casos.filter((c) => c.mes === mes);
   let porCliente;
   try {
-    porCliente = await boletosDaRenovacao(mes, alvo.map((c) => c.painel.clienteId));
+    porCliente = await boletosDaRenovacao(mes, conferiveis(doMes).map((c) => c.painel.clienteId));
   } catch (e) {
     console.error(`[renovacao] boletos ${mes}: ${e?.message}`);
-    porCliente = null;
+    return res.status(200).json({ ok: true, falhou: true });
   }
   const agora = Date.now();
-  const resumo = { verificados: 0, naoVerificados: 0, efetivados: 0, aceitesPorPagamento: 0, pendencias: [], semBoleto: 0 };
-  let escritas = 0;
-  for (const c of alvo) {
-    if (!porCliente) {
-      resumo.naoVerificados++;
-      continue;
-    }
-    const calc = calculoDoCaso(c, config);
-    const s = situacaoBoleto(boletosDoMes(porCliente.get(c.painel.clienteId), mes, calc.final.nova), calc.final.nova, vencimentoNoMes(c.painel.primeiroVencimento, mes), calc.atual);
-    resumo.verificados++;
-    if (s.situacao === 'nao_gerado') resumo.semBoleto++;
-    if (s.situacao === 'gerado_sem_reajuste' || s.situacao === 'pago_sem_reajuste') {
-      resumo.pendencias.push({ id: c.id, razao: c.razao, gerado: s.valor, esperado: s.esperado, vencimento: s.vencimento });
-    }
-    const antes = JSON.stringify(c.painel.boleto || {});
-    let painel = { ...c.painel, boleto: { ...s, verificadoEm: agora } };
-    let status = null;
-    const extra = {};
-    if (s.situacao === 'pago_reajustado') {
-      const foiAoForms = c.status === ETAPA.enviado || c.status === ETAPA.efetivado || /^enviado/i.test(String(c.forms || ''));
-      if (!ETAPAS_ACEITE.has(c.status) && c.status !== ETAPA.efetivado) {
-        painel.aceitePor = painel.aceitePor || 'pagamento';
-        painel.retorno = painel.retorno || { tipo: 'aceite', canal: 'pagamento', em: Date.parse(`${s.pagamento || s.vencimento}T12:00:00-03:00`) };
-        if (!c.assinatura) extra.assinatura = painel.retorno.em;
-        resumo.aceitesPorPagamento++;
-      }
-      status = foiAoForms ? ETAPA.efetivado : (c.status === ETAPA.efetivado ? null : ETAPA.apto);
-      if (status === ETAPA.efetivado && c.status !== ETAPA.efetivado) resumo.efetivados++;
-    }
-    const mudouStatus = status && status !== c.status;
-    if (JSON.stringify({ ...painel.boleto, verificadoEm: 0 }) === JSON.stringify({ ...(c.painel.boleto || {}), verificadoEm: 0 }) && !mudouStatus && antes !== '{}') continue;
-    if (escritas >= 40) continue;
-    await gravarCaso(c, m, { painel, status: mudouStatus ? status : null, config, extra, autor: `${assinatura(sessao)} (conferência de boletos)` });
-    escritas++;
+  const { total, resumo, mudancas } = planejarConferencia(doMes, porCliente, mes, config, agora);
+  const autor = `${assinatura(sessao)} (conferência de boletos)`;
+  const lote = await gravarLoteBoletos(mudancas, (x) => gravarCaso(x.caso, m, { painel: x.painel, status: x.status, config, extra: x.extra, autor }));
+  const restantes = mudancas.length - lote.gravados;
+  if (config.id) {
+    const { id, conferencia, ...resto } = config;
+    const novo = restantes
+      ? { ...resto, conferencia: { em: agora, feitos: total - restantes, total } }
+      : { ...resto, ultimaConferencia: { em: agora, resumo } };
+    await gravarCampo(id, m.ids.painel, JSON.stringify(novo)).catch((e) => console.error(`[renovacao] andamento ${mes}: ${e?.message}`));
   }
-  if (config.id && porCliente) {
-    const { id, ...resto } = config;
-    await gravarCampo(id, m.ids.painel, JSON.stringify({ ...resto, ultimaConferencia: { em: agora, resumo: { ...resumo, pendencias: resumo.pendencias.length } } })).catch(() => {});
-  }
-  return res.status(200).json({ ok: true, ...resumo, falhou: !porCliente, maisEscritas: escritas >= 40 });
+  return res.status(200).json({ ok: true, falhou: false, total, feitos: total - restantes, restantes, falhas: lote.falhas, esperarSegundos: restantes ? lote.esperar : 0, resumo });
 }
 
 // ── Lista para o e-mail (quem não respondeu) ─────────────────────────────

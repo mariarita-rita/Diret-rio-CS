@@ -276,6 +276,12 @@ body.embutido .topbar{position:static}
 .vista.on{color:var(--primary-dark);border-bottom-color:var(--primary)}
 .estado{padding:40px;text-align:center;color:var(--muted);background:#fff;border:1px dashed var(--border-2);border-radius:10px}
 .aviso{padding:10px 12px;border-radius:8px;background:var(--yellow-bg);color:var(--yellow);font-size:12px;margin-bottom:14px}
+.conferencia{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:150;width:min(560px,calc(100vw - 32px));background:#fff;border:1px solid var(--border-2);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:14px 16px;font-size:12.5px}
+.conferencia[hidden]{display:none}
+.conferencia .topo{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.conferencia .topo b{flex:1}
+.conferencia .progresso{max-width:none;margin-bottom:8px}
+.mes .parcial{display:block;margin-top:4px;font-size:11px;font-weight:600;color:var(--yellow)}
 .aviso.erro{background:var(--red-bg);color:var(--red)}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:200;padding:10px 16px;border-radius:8px;background:#101828;color:#fff;font-size:12.5px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:90vw}
 .toast.erro{background:#B42318}
@@ -320,6 +326,7 @@ textarea.msg{width:100%;min-height:160px;padding:10px 12px;border:1px solid var(
 </div>
 <div class="notif-pop oculto" id="notif-pop"></div>
 
+<div class="conferencia" id="conferencia" role="status" hidden></div>
 <div class="wrap" id="app">
   <div class="estado">Carregando…</div>
 </div>
@@ -352,7 +359,7 @@ async function api(url,opts){
   const r=await fetch(url,{credentials:'same-origin',...opts});
   let data={};try{data=await r.json();}catch(_){}
   if(r.status===401&&data.code==='sessao_invalida'){encerrarSessao('Sua sessão expirou. Entre novamente.');throw new Error('sessao');}
-  if(!r.ok){const e=new Error(data.error||data.mensagem||('Erro '+r.status));e.status=r.status;e.code=data.code;throw e;}
+  if(!r.ok){const e=new Error(data.error||data.mensagem||('Erro '+r.status));e.status=r.status;e.code=data.code;e.espera=Number(data.esperaSegundos)||Number(r.headers.get('Retry-After'))||0;throw e;}
   return data;
 }
 const apiPost=(acao,body)=>api('/api/clickup?action='+acao,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -426,7 +433,7 @@ function render(){
   let avisos='';
   if(m.faltando?.length)avisos+=`<div class="aviso erro">Falta criar na lista Renovações do ClickUp: ${esc(m.faltando.join(', '))}.</div>`;
   if(m.faltandoEtapas?.length)avisos+=`<div class="aviso">Etapas que não existem na lista: ${esc(m.faltandoEtapas.join(', '))}.</div>`;
-  const meses=dados.meses.map((x)=>`<button class="mes ${x.mes===mesSel?'on':''}" type="button" onclick="carregar('${x.mes}')"><span class="inc ${x.incremento?'':'zero'}">${x.incremento?'+'+reais(x.incremento):'—'}</span><b>${esc(x.rotulo)}</b><small>${x.base} cliente${x.base===1?'':'s'}${x.cards?'':' no LondriConnect'}</small><span class="selo ${x.estado==='fluxo rodando'?'azul':x.estado==='em validação'?'amarelo':''}">${esc(x.estado.charAt(0).toUpperCase()+x.estado.slice(1))}</span></button>`).join('');
+  const meses=dados.meses.map((x)=>`<button class="mes ${x.mes===mesSel?'on':''}" type="button" onclick="carregar('${x.mes}')"><span class="inc ${x.incremento?'':'zero'}">${x.incremento?'+'+reais(x.incremento):'—'}</span><b>${esc(x.rotulo)}</b><small>${x.base} cliente${x.base===1?'':'s'}${x.cards?'':' no LondriConnect'}</small>${x.conferencia?`<span class="parcial">valor parcial · ${x.conferencia.feitos} de ${x.conferencia.total} conferidos</span>`:''}<span class="selo ${x.estado==='fluxo rodando'?'azul':x.estado==='em validação'?'amarelo':''}">${esc(x.estado.charAt(0).toUpperCase()+x.estado.slice(1))}</span></button>`).join('');
   const pend=dados.grupos.filter((g)=>!g.ok).length;
   app.innerHTML=`${avisos}<div class="meses">${meses}</div>
   <div class="vistas"><button class="vista ${vista==='painel'?'on':''}" type="button" onclick="trocarVista('painel')">Painel do mês</button><button class="vista ${vista==='validacao'?'on':''}" type="button" onclick="trocarVista('validacao')">Validação e configuração${pend&&!dados.config.fluxoIniciado?` <span class="selo amarelo">${pend}</span>`:''}</button></div>
@@ -448,6 +455,7 @@ function renderPainel(){
   const motivos=Object.entries(k.motivos).sort((a,b)=>b[1].qtd-a[1].qtd);
   const maxM=Math.max(1,...motivos.map((x)=>x[1].qtd));
   const conf=cfg.ultimaConferencia;
+  const parcial=dados.meses.find((x)=>x.mes===mesSel)?.conferencia;
   const lote=cfg.lote||{};
   const filaWaipe=k.aptos;
   const barraFluxo=cfg.fluxoIniciado?'':`<div class="barra-acao"><b>Fluxo automático ainda não iniciado.</b><span>${dados.grupos.filter((g)=>!g.ok).length} grupo(s) de exceção para validar.</span><div class="dir"><button class="btn prim" type="button" onclick="trocarVista('validacao')">Validar e iniciar</button></div></div>`;
@@ -486,7 +494,8 @@ function renderPainel(){
       ${motivos.length?`<div class="motivo-barras">${motivos.map(([n,v])=>`<div><span>${esc(n)}</span><i style="width:${Math.round(v.qtd/maxM*100)}%"></i><b>${v.qtd} · ${reais(v.valor)}</b></div>`).join('')}</div>`:'<div class="mini">Nenhuma recusa até agora.</div>'}
       <div class="leve" style="margin-top:10px;font-size:11px">O valor é a mensalidade atual (o que pode ser perdido). Cada recusa vira um card em Cancelamentos com o gerente de contas, e continua contando aqui.</div>
     </div>
-    <div class="bloco"><h3>Fechamento · boletos <span class="dica">${conf?'conferido em '+dataHora(conf.em):'ainda não conferido'}</span><span class="dir"><button class="btn prim peq" type="button" onclick="atualizarBoletos(this)">Atualizar pelo LondriConnect</button></span></h3>
+    <div class="bloco"><h3>Fechamento · boletos <span class="dica">${conf?'conferido em '+dataHora(conf.em):parcial?'conferência incompleta':'ainda não conferido'}</span><span class="dir"><button class="btn prim peq" type="button" id="btn-conferir" ${conferindo?'disabled':''} onclick="atualizarBoletos()">${conferindo?'Conferindo em lotes…':parcial?'Continuar conferência':'Atualizar pelo LondriConnect'}</button></span></h3>
+      ${parcial?`<div class="aviso">Conferência incompleta: ${parcial.feitos} de ${parcial.total} clientes. Os valores abaixo e o incremento do mês são parciais até ela terminar.</div>`:''}
       ${renderFechamento(casos)}
     </div>
   </div>
@@ -578,13 +587,51 @@ async function dispararLote(btn){
   try{const r=await apiPost('disparar-lote-renovacao',{mes:mesSel,quantidade:5});toast(`${r.enviados.length} enviada(s)${r.falhas.length?`, ${r.falhas.length} com falha`:''}. Restam ${r.restantes} na fila${r.semWhats?` e ${r.semWhats} sem WhatsApp`:''}.`,r.falhas.length>0);await carregar();}
   catch(e){toast(e.message,true);btn.disabled=false;}
 }
-async function atualizarBoletos(btn){
-  btn.disabled=true;btn.textContent='Conferindo…';
-  try{const r=await apiPost('atualizar-boletos-renovacao',{mes:mesSel});
-    if(r.falhou)toast('O LondriConnect não respondeu. Nada foi marcado (fica como "não verificado").',true);
-    else toast(`${r.verificados} conferidos: ${r.efetivados} efetivados, ${r.aceitesPorPagamento} aceites pelo pagamento, ${r.pendencias.length} pendência(s) para o Financeiro.${r.maisEscritas?' Clique de novo para continuar.':''}`);
-    await carregar();}
-  catch(e){toast(e.message,true);btn.disabled=false;btn.textContent='Atualizar pelo LondriConnect';}
+// Conferência de boletos em lotes: o ClickUp limita as gravações por minuto,
+// então a tela pede um lote por vez e mostra o andamento até terminar.
+let conferindo=null;
+const dormir=(ms)=>new Promise((ok)=>setTimeout(ok,ms));
+function mostrarConferencia(texto,fim){
+  const el=document.getElementById('conferencia'),c=conferindo;
+  if(!c){el.hidden=true;return;}
+  const pct=c.total?Math.round(c.feitos/c.total*100):0;
+  el.hidden=false;
+  el.innerHTML=`<div class="topo"><b>Boletos de ${esc(c.rotulo)}: ${c.total?`${c.feitos} de ${c.total} clientes`:'preparando…'}</b><button class="btn sec peq" type="button" ${c.parar&&!fim?'disabled':''} onclick="${fim?'fecharConferencia()':'pausarConferencia()'}">${fim?'Fechar':c.parar?'Pausando…':'Pausar'}</button></div>
+    <div class="progresso"><i style="width:${pct}%"></i></div>
+    <div>${esc(texto)}</div>${fim?'':'<div class="mini" style="margin-top:4px">A atualização é feita por lotes, por causa do limite do ClickUp. Deixe esta página aberta: os valores só ficam completos no final.</div>'}`;
+}
+function fecharConferencia(){document.getElementById('conferencia').hidden=true;}
+function pausarConferencia(){if(conferindo){conferindo.parar=true;mostrarConferencia('Pausando depois do lote atual…');}}
+async function esperarLote(seg){
+  for(let s=seg;s>0&&!conferindo.parar;s--){mostrarConferencia(`Limite do ClickUp atingido. O próximo lote começa em ${s}s.`);await dormir(1000);}
+}
+window.addEventListener('beforeunload',(e)=>{if(conferindo){e.preventDefault();e.returnValue='';}});
+async function atualizarBoletos(){
+  if(conferindo)return;
+  const mes=mesSel;
+  conferindo={mes,rotulo:dados.rotulo,feitos:0,total:0,parar:false};
+  const btn=document.getElementById('btn-conferir');if(btn){btn.disabled=true;btn.textContent='Conferindo em lotes…';}
+  mostrarConferencia('Consultando os boletos no LondriConnect…');
+  let final='',semAvanco=0,anterior=-1;
+  while(!final){
+    if(conferindo.parar){final='Conferência pausada. O que já foi conferido está salvo; clique em "Continuar conferência" para seguir de onde parou.';break;}
+    let r;
+    try{r=await apiPost('atualizar-boletos-renovacao',{mes});}
+    catch(e){
+      if(e.status===429&&++semAvanco<6){await esperarLote(e.espera||60);continue;}
+      final=e.message==='sessao'?'Sua sessão expirou. Entre de novo e clique em "Continuar conferência".':`A conferência parou: ${e.message} O que já foi conferido está salvo.`;break;
+    }
+    if(r.falhou){final='O LondriConnect não respondeu. O que já foi conferido está salvo; tente de novo em alguns minutos.';break;}
+    conferindo.feitos=r.feitos;conferindo.total=r.total;
+    if(!r.restantes){const x=r.resumo;final=`Conferência concluída: ${x.pagos} com reajuste pago, ${x.pagosSemAceite} aceite(s) pelo pagamento, ${x.pendencias} pendência(s) para o Financeiro e ${x.semBoleto} sem boleto gerado.`;break;}
+    semAvanco=r.feitos>anterior?0:semAvanco+1;anterior=r.feitos;
+    if(semAvanco>=6){final=`A conferência parou: ${r.restantes} cliente(s) não puderam ser gravados. O restante está salvo.`;break;}
+    if(r.esperarSegundos)await esperarLote(r.esperarSegundos);
+    else mostrarConferencia('Gravando o próximo lote…');
+  }
+  mostrarConferencia(final,true);
+  conferindo=null;
+  if(session&&mesSel===mes)await carregar();
 }
 async function abrirListaEmail(){
   const md=document.getElementById('modal');
