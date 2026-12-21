@@ -3623,6 +3623,16 @@ function responsavelIdDaReserva(t) {
 }
 
 /**
+ * A reserva ainda OCUPA o horário? Uma reserva "reagendada" vira só histórico (ver
+ * reagendarReservaAcao): o horário de verdade passou a ser o da reserva nova. Sem este filtro, a
+ * antiga continuava bloqueando o ISM no dia original (grade toda "ocupada" e 409 ao agendar) mesmo
+ * com a agenda do Google livre — bug real de 22/12/2026, reserva reagendada pelo cliente para 26/01.
+ */
+function reservaOcupaHorario(t) {
+  return statusDaDescricaoReserva(t.description) !== 'reagendado';
+}
+
+/**
  * Cancela na agenda REAL do Google o evento por trás de uma reserva, se
  * existir (GoogleEventId + ISM com Google conectado) — usado por
  * cancelar-reserva e reagendar-reserva, senão o evento fica "fantasma" na
@@ -3660,16 +3670,6 @@ function reservaParaFora(t) {
     inicio: Number(t.start_date) || null,
     fim: Number(t.due_date) || null,
     projetoId: projetoDaDescricaoReserva(t.description) || null,
-/**
- * A reserva ainda OCUPA o horário? Uma reserva "reagendada" vira só histórico (ver
- * reagendarReservaAcao): o horário de verdade passou a ser o da reserva nova. Sem este filtro, a
- * antiga continuava bloqueando o ISM no dia original (grade toda "ocupada" e 409 ao agendar) mesmo
- * com a agenda do Google livre — bug real de 22/12/2026, reserva reagendada pelo cliente para 26/01.
- */
-function reservaOcupaHorario(t) {
-  return statusDaDescricaoReserva(t.description) !== 'reagendado';
-}
-
     linkReuniao: linkDaDescricaoReserva(t.description) || '',
     convidados: convidadosDaDescricaoReserva(t.description),
     status: statusDaDescricaoReserva(t.description),
@@ -4197,6 +4197,7 @@ async function compromissosHojeAcao(res) {
   const { inicio, fim } = limitesHojeSP();
 
   const reservas = (await listarReservas())
+    .filter(reservaOcupaHorario)
     .filter((t) => {
       const ini = Number(t.start_date);
       return Number.isFinite(ini) && ini >= inicio && ini <= fim;
@@ -4235,7 +4236,6 @@ async function compromissosHojeAcao(res) {
           projetoId: null,
           linkReuniao: '',
           // Link do próprio evento na agenda do Google (não é o Meet —
-    .filter(reservaOcupaHorario)
           // é a página do compromisso) — só existe pra evento "cru" do
           // Google, reserva interna abre pelo projeto vinculado.
           linkAgenda: texto(ev.htmlLink, 500) || '',
