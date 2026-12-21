@@ -154,10 +154,17 @@ td{padding:7px 8px;border-bottom:1px solid #F2F4F7}
 
 <div class="wrap" id="app"><div class="estado">Carregando…</div></div>
 
-<div class="overlay oculto" id="overlay" onclick="if(event.target===this)fecharCard()">
-  <div class="modal" role="dialog" aria-modal="true" id="modal"></div>
-</div>
 
+<script src="implantacoes-projeto.js"></script>
+<script src="implantacoes-aba-andamento.js"></script>
+<script src="implantacoes-aba-itens.js"></script>
+<script src="implantacoes-aba-agentes.js"></script>
+<script src="implantacoes-aba-agenda.js"></script>
+<script src="implantacoes-aba-conversa.js"></script>
+<script src="implantacoes-aba-analises.js"></script>
+<script src="implantacoes-aba-situacao.js"></script>
+<script src="implantacoes-aba-tributarios.js"></script>
+<script src="implantacoes-aba-finalizacao.js"></script>
 <script>
 'use strict';
 const TRILHA=new URLSearchParams(location.search).get('trilha')==='waipe'?'waipe':'padrao';
@@ -174,7 +181,7 @@ const URG_COR={urgente:'vermelho',alta:'amarelo',normal:'azul',baixa:''};
 const VALID_NOME={pendente:'Pendente',validado:'Validado',cancelado:'Cancelado'};
 const FASE_COR={entregue:'verde',cancelado:'vermelho',analise_desistencia:'laranja',aguardando_cliente:'amarelo',aguardando_interno:'amarelo'};
 
-let session=null,dados=null,aberto=null,arrastando=null,timer=null;
+let session=null,dados=null,aberto=null,arrastando=null,timer=null,hashTratado=false;
 let filtro={busca:'',ism:'',csm:'',urg:'',tile:'',meus:null};
 
 const esc=(s)=>String(s??'').replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -187,7 +194,7 @@ async function api(url,opts){
   const r=await fetch(url,{credentials:'same-origin',...opts});
   let data={};try{data=await r.json();}catch(_){}
   if(r.status===401&&data.code==='sessao_invalida'){encerrarSessao('Sua sessão expirou. Entre novamente.');throw new Error('sessao');}
-  if(!r.ok){const e=new Error(data.error||data.mensagem||('Erro '+r.status));e.status=r.status;e.code=data.code;throw e;}
+  if(!r.ok){const e=new Error(data.error||data.mensagem||('Erro '+r.status));e.status=r.status;e.code=data.code;e.conflito=data.conflito;e.dados=data;throw e;}
   return data;
 }
 const apiPost=(acao,body)=>api('/api/clickup?action='+acao,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -223,6 +230,7 @@ async function carregar(avisar){
     dados=await apiGet('implantacoes-hub',{trilha:TRILHA});
     render();carregarNotifs();
     if(avisar)toast('Atualizado.');
+    if(!hashTratado){hashTratado=true;abrirDoHash();}
   }catch(e){if(e.message!=='sessao')document.getElementById('app').innerHTML='<div class="estado">Não foi possível carregar: '+esc(e.message)+'</div>';}
 }
 const cardPorId=(id)=>(dados?.cards||[]).find((c)=>c.id===id);
@@ -338,59 +346,21 @@ async function mudarFase(c,fase){
   }catch(e){if(e.message!=='sessao')toast(e.message||'Não foi possível mudar a fase.',true);return false;}
 }
 
-// ── Detalhe do projeto ────────────────────────────────────
-function itensTabela(itens){
-  if(!itens.length)return '<div style="color:var(--muted)">Sem itens nesta trilha.</div>';
-  return '<table><thead><tr><th>Item</th><th>Situação</th></tr></thead><tbody>'+itens.map((i)=>
-    '<tr><td>'+esc(i.nome)+'</td><td>'+(i.concluido?'✅ ':'')+esc(i.fase?(FASE_NOME[i.fase]||i.fase):(VALID_NOME[i.validacao]||i.validacao||''))+(i.tipo==='agente'?' <span style="color:var(--muted)">(agente)</span>':'')+'</td></tr>').join('')+'</tbody></table>';
-}
+// ── Projeto aberto (tela cheia, em abas — ver implantacoes-projeto.js) ─
 function abrirCard(id){
-  const c=cardPorId(id);if(!c)return;
+  if(!cardPorId(id))return;
   aberto=id;
-  const editavel=podeEditar(c);
-  const doTrilha=c.itens.filter((i)=>i.trilha===TRILHA);
-  const outraTrilha=c.outra?c.outra.trilha:null;
-  const daOutra=outraTrilha?c.itens.filter((i)=>i.trilha===outraTrilha):[];
-  const ehGestao=session?.nivel==='gestao';
-  document.getElementById('modal').innerHTML=
-    '<header><div><h3>'+esc(c.cliente)+'</h3><div style="display:flex;gap:6px;flex-wrap:wrap">'
-      +'<span class="selo '+(FASE_COR[c.fase]||'azul')+'">'+esc(FASE_NOME[c.fase]||c.fase)+'</span>'
-      +'<span class="selo '+(URG_COR[c.urgencia]||'')+'">Urgência '+esc((URG_NOME[c.urgencia]||c.urgencia).toLowerCase())+'</span>'+slaSelo(c)
-      +'</div></div><button class="fechar" type="button" onclick="fecharCard()" aria-label="Fechar">✕</button></header>'
-    +'<div class="corpo">'
-      +(editavel?'':'<div class="aviso">👁️ Somente visualização. Este projeto está '+(c.csm?'na carteira de <b>'+esc(c.csm)+'</b>':'sem gerente de contas definido')+'. Você pode ler tudo; a fase só muda por quem é responsável.</div>')
-      +'<div class="grade">'
-        +'<div class="kv"><small>ISM</small><b>'+(c.ism.length?esc(c.ism.join(', ')):'—')+'</b></div>'
-        +'<div class="kv"><small>Gerente de contas</small><b>'+esc(c.csm||'—')+'</b></div>'
-        +'<div class="kv"><small>Início real</small><b>'+dataBr(c.dataInicioReal)+'</b></div>'
-        +'<div class="kv"><small>Prazo do SLA</small><b>'+(c.sla?dataBr(c.sla.limiteMs):'—')+'</b></div>'
-      +'</div>'
-      +'<div class="bloco"><h4>Fase em '+esc(NOME_TRILHA[TRILHA])+'<span class="dica">'+c.progresso.concluidos+' de '+c.progresso.total+' itens concluídos</span></h4>'
-        +'<div class="linha-fase"><select id="sel-fase" '+(editavel?'':'disabled')+'>'+FASES.map(([f,n])=>'<option value="'+f+'"'+(f===c.fase?' selected':'')+'>'+n+'</option>').join('')+'</select>'
-        +(editavel?'<button class="btn prim" type="button" onclick="salvarFaseDoModal(\''+esc(c.id)+'\')">Salvar fase</button>':'')
-        +'</div>'
-        +'<div style="margin-top:12px">'+itensTabela(doTrilha)+'</div></div>'
-      +(c.outra?'<div class="bloco leitura"><h4>🔗 '+esc(NOME_TRILHA[outraTrilha])+'<span class="dica">somente leitura · acompanhado por outro ISM</span></h4>'
-        +'<div style="margin-bottom:10px"><span class="selo '+(FASE_COR[c.outra.fase]||'azul')+'">'+esc(FASE_NOME[c.outra.fase]||c.outra.fase)+'</span> <span style="color:var(--muted);font-size:11.5px">'+c.outra.progresso.concluidos+' de '+c.outra.progresso.total+' itens concluídos</span></div>'
-        +itensTabela(daOutra)+'</div>':'')
-      +'<div class="acoes"><a class="btn sec" href="implantacao-waipe.html?projeto='+encodeURIComponent(c.id)+'" target="_blank" rel="noopener">Abrir projeto completo ↗</a>'
-        +(ehGestao?'<button class="btn" type="button" style="margin-left:auto" onclick="voltarAoAntigo(\''+esc(c.id)+'\')">Voltar ao painel antigo</button>':'')
-      +'</div>'
-    +'</div>';
-  document.getElementById('overlay').classList.remove('oculto');
-}
-function fecharCard(){aberto=null;document.getElementById('overlay').classList.add('oculto');}
-async function salvarFaseDoModal(id){
-  const c=cardPorId(id);if(!c)return;
-  const fase=document.getElementById('sel-fase').value;
-  if(fase===c.fase){toast('A fase já é essa.');return;}
-  if(await mudarFase(c,fase)){fecharCard();}
+  HubProjeto.abrir(id,{trilha:TRILHA});
 }
 async function voltarAoAntigo(id){
-  const c=cardPorId(id);if(!c)return;
-  if(!confirm('Devolver «'+c.cliente+'» ao painel antigo? Ele deixa de aparecer nas abas do CS Hub (a fase atual de cada trilha fica gravada).'))return;
-  try{await apiPost('migrar-implantacao-hub',{id,migrar:false});toast('Projeto devolvido ao painel antigo.');fecharCard();await carregar();}
-  catch(e){if(e.message!=='sessao')toast(e.message,true);}
+  const c=cardPorId(id);if(!c)return false;
+  if(!confirm('Devolver «'+c.cliente+'» ao painel antigo? Ele deixa de aparecer nas abas do CS Hub (a fase atual de cada trilha fica gravada).'))return false;
+  try{await apiPost('migrar-implantacao-hub',{id,migrar:false});toast('Projeto devolvido ao painel antigo.');aberto=null;await carregar();return true;}
+  catch(e){if(e.message!=='sessao')toast(e.message,true);return false;}
+}
+function abrirDoHash(){
+  const m=/projeto=([^&]+)/.exec(location.hash||'');
+  if(m&&cardPorId(decodeURIComponent(m[1])))abrirCard(decodeURIComponent(m[1]));
 }
 
 // ── Gestão: projetos que ainda estão só no painel antigo ──
@@ -442,9 +412,15 @@ function abrirNotif(id){
   if(cardPorId(e.projetoId))abrirCard(e.projetoId);
   else window.open('implantacao-waipe.html?projeto='+encodeURIComponent(e.projetoId),'_blank','noopener');
 }
-document.addEventListener('keydown',(e)=>{if(e.key==='Escape'&&aberto)fecharCard();});
+document.addEventListener('keydown',(e)=>{if(e.key==='Escape'&&aberto&&!document.querySelector('.hp-modal-fundo')&&!/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||''))HubProjeto.fechar();});
 document.addEventListener('click',(e)=>{const pop=document.getElementById('notif-pop');if(!pop.classList.contains('oculto')&&!pop.contains(e.target)&&!e.target.closest('.sino'))pop.classList.add('oculto');});
 
+HubProjeto.iniciar({
+  api,apiGet,apiPost,toast,session:()=>session,cardPorId,trilha:TRILHA,NOME_TRILHA,FASES,FASE_NOME,slaSelo,
+  recarregarQuadro:()=>carregar(),
+  aoFechar:async()=>{aberto=null;await carregar();},
+  voltarAoAntigo,
+});
 restaurarSessao();
 </script>
 </body>

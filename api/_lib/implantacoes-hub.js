@@ -9,8 +9,9 @@
 //
 // Convivência com a página antiga (implantacao-waipe.html): a fase da trilha PADRÃO continua
 // sendo `faseProjetoManual` (e as datas/pausa de SLA de sempre), então SLA, relatório de
-// finalização e indicadores seguem iguais. Só a trilha Waipe ganha campos novos
-// (`faseWaipeManual`, `pausaSlaDesdeWaipe`, `pausaSlaAcumuladaDiasUteisWaipe`). O projeto só é
+// finalização e indicadores seguem iguais. A trilha Waipe ganha campos novos
+// (`faseWaipeManual`, `pausaSlaDesdeWaipe`, `pausaSlaAcumuladaDiasUteisWaipe`) APENAS quando o projeto
+// também tem itens da trilha padrão; projeto só-Waipe usa os campos de sempre (ver camposDaTrilha). O projeto só é
 // "migrado" para o novo painel quando a gestão marca `painelHub` — os demais não mudam em nada.
 //
 //   GET  ?action=implantacoes-hub&trilha=padrao|waipe -> { cards, eventos, naoMigrados?, ... }
@@ -50,6 +51,17 @@ const CAMPOS = {
   padrao: { manual: 'faseProjetoManual', desde: 'pausaSlaDesde', acumulado: 'pausaSlaAcumuladaDiasUteis' },
   waipe: { manual: 'faseWaipeManual', desde: 'pausaSlaDesdeWaipe', acumulado: 'pausaSlaAcumuladaDiasUteisWaipe' },
 };
+
+/**
+ * Campos de estado de uma trilha NUM projeto. Projeto só-Waipe (sem nenhum item da trilha padrão) tem
+ * UMA fase só, e ela já mora nos campos de sempre (faseProjetoManual e pausa de SLA): é o que a página
+ * antiga, o relatório das 07h e os indicadores leem. Só quando o projeto tem as duas trilhas a Waipe
+ * passa a usar campos próprios, porque os de sempre ficam com a padrão.
+ */
+export function camposDaTrilha(trilha, trilhasDoProjeto) {
+  if (trilha === 'waipe' && !trilhasDoProjeto.includes('padrao')) return CAMPOS.padrao;
+  return CAMPOS[trilha];
+}
 
 // ── Núcleo puro (testável sem rede) ──────────────────────────────────────────
 
@@ -133,7 +145,7 @@ export function analisarProjeto(task, subtasks, deps) {
   const valida = (f) => (deps.FASES_ITEM_VALIDAS.has(f) ? f : null);
   const fases = {
     padrao: valida(estado[CAMPOS.padrao.manual]) || deps.derivarFaseProjeto(solucoes('padrao')),
-    waipe: valida(estado[CAMPOS.waipe.manual])
+    waipe: valida(estado[camposDaTrilha('waipe', trilhas).manual])
       || deps.derivarFaseProjeto(faseWaipeSintetica ? [...solucoes('waipe'), faseWaipeSintetica] : solucoes('waipe')),
   };
   const progresso = {};
@@ -150,7 +162,7 @@ export function analisarProjeto(task, subtasks, deps) {
  * "concluído" + dataFimReal) quando TODAS as trilhas que ele tem estiverem em entregue/cancelado.
  */
 export function transicaoFase({ estado, statusAtual, trilha, novaFase, trilhasDoProjeto, fasesEfetivas, agora, pausadas }) {
-  const c = CAMPOS[trilha];
+  const c = camposDaTrilha(trilha, trilhasDoProjeto);
   const faseAntiga = estado[c.manual] || null;
   const estavaPausado = pausadas.has(faseAntiga);
   const estaPausado = pausadas.has(novaFase);
@@ -217,7 +229,7 @@ export function construirCardsHub({ tasks, trilha, sessao, agora = Date.now(), d
     const fimEm = Number(a.estado.fimTrilha?.[trilha]) || Number(a.estado.dataFimReal) || Number(p.date_updated) || 0;
     if (final && agora - fimEm > JANELA_FINALIZADOS_MS) continue; // fora dos últimos 90 dias
 
-    const c = CAMPOS[trilha];
+    const c = camposDaTrilha(trilha, a.trilhas);
     const urgencia = deps.sanearUrgencia(a.estado.urgencia);
     const sla = slaDaTrilha({
       inicioMs: Number(a.estado.dataInicioReal) || null,
@@ -377,7 +389,7 @@ async function moverFaseHub(req, res, sessao, deps) {
   if (!a.trilhas.includes(corpo.trilha)) {
     return erro(res, 400, 'trilha_sem_itens', 'Este projeto não tem itens nessa trilha.');
   }
-  const faseAtualManual = a.estado[CAMPOS[corpo.trilha].manual] || null;
+  const faseAtualManual = a.estado[camposDaTrilha(corpo.trilha, a.trilhas).manual] || null;
   // Trava de finalização, por trilha: só entra em entregue/cancelado com todos os itens DA TRILHA
   // concluídos (mesmo critério de todosItensConcluidos, que a página antiga aplica ao projeto todo).
   if (FASES_FINAIS.has(corpo.fase) && corpo.fase !== faseAtualManual) {

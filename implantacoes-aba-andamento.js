@@ -1,0 +1,178 @@
+// Aba "Andamento" do projeto aberto: visão geral. Só resume e edita o cabeçalho do projeto; o detalhe de cada assunto
+// mora na aba dele (Itens, Agenda, Conversa e e-mail, Análises…), com um atalho "ver tudo" para lá.
+// Componentes que outras abas podem oferecer e esta usa (todos opcionais):
+//   HubProjeto.componentes.analisesResumo(el, ctx)    → resumo das análises abertas (aba Análises)
+(function () {
+  'use strict';
+  const HP = window.HubProjeto, u = HP.u, esc = u.esc, K = HP.const;
+
+  u.css('andamento', `
+.an-prox li{display:flex;gap:10px;align-items:flex-start}
+.an-prox .quando{min-width:92px;font-weight:800;font-size:12px}
+.an-coment{padding:9px 0;border-bottom:1px solid #F2F4F7;font-size:12px}
+.an-coment:last-child{border-bottom:0}
+.an-coment .cab{color:var(--muted);font-size:11px;margin-bottom:3px}
+.an-coment .txt{max-height:96px;overflow:hidden;position:relative}
+.an-contato{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin-bottom:6px}
+`);
+
+  const FASE_ITEM = Object.fromEntries([['nao_iniciado', 'Não iniciado'], ['em_andamento', 'Em andamento'], ['aguardando_cliente', 'Aguardando cliente'], ['aguardando_interno', 'Aguardando interno'], ['agendado', 'Agendado'], ['entregue', 'Entregue'], ['cancelado', 'Cancelado']]);
+  const faseCor = { entregue: 'verde', cancelado: 'vermelho', aguardando_cliente: 'amarelo', aguardando_interno: 'amarelo' };
+  const ROTULO_RISCO = { baixo: 'Baixo', medio: 'Médio', alto: 'Alto' };
+  const ROTULO_SAT = { positiva: 'Positiva', neutra: 'Neutra', negativa: 'Negativa', indeterminada: 'Indeterminada' };
+
+  function progressoItem(i) {
+    if (i.tipo === 'solucao') {
+      const t = Array.isArray(i.checklist) ? i.checklist.length : 0;
+      const f = t ? i.checklist.filter((_, k) => i.checklistChecks && i.checklistChecks[k]).length : 0;
+      return t ? f + '/' + t : '—';
+    }
+    return '—';
+  }
+
+  async function render(el, ctx) {
+    const p = ctx.projeto;
+    const edita = ctx.podeEditar;
+    const produtos = ctx.solucoes.map((s) => s.produto + (s.planoSugerido ? ' — ' + s.planoSugerido : ''));
+    if (ctx.agentes.length) produtos.push('Waipe — ' + u.plural(ctx.agentes.length, 'agente', 'agentes'));
+    const origem = p.origemMoskitDealId ? 'Moskit · negócio ' + p.origemMoskitDealId : (p.origemMoskitProjetoId ? 'Moskit · projeto ' + p.origemMoskitProjetoId : 'Cadastro manual');
+    const sla = ctx.card && ctx.card.sla;
+    const fin = p.finalizacao || {};
+
+    el.innerHTML =
+      (ctx.somenteLeitura ? '<div class="hp-aviso">👁️ <b>Somente visualização.</b> Este projeto está ' + (p.csm ? 'na carteira de <b>' + esc(p.csm) + '</b>' : 'sem gerente de contas definido')
+        + '. Você pode ler tudo e comentar (o comentário registra o seu nome, e o ISM vê). Só o gerente responsável edita o projeto ou envia mensagens.</div>' : '')
+      + '<div class="hp-grid2"><div id="an-esq"></div><div id="an-dir"></div></div>';
+    const esq = el.querySelector('#an-esq'), dir = el.querySelector('#an-dir');
+
+    // ── Resumo ──────────────────────────────────────────────
+    esq.insertAdjacentHTML('beforeend',
+      '<div class="hp-card"><h3>Resumo do projeto</h3><div class="hp-kv">'
+      + '<div><small>Itens contratados</small><b>' + (produtos.length ? produtos.map(esc).join('<br>') : '—') + '</b></div>'
+      + '<div><small>Origem</small><b>' + esc(origem) + '</b></div>'
+      + '<div><small>Criado em</small><b>' + u.dataBr(p.criadoEm) + '</b></div>'
+      + '<div><small>ID Núcleo</small><b>' + esc(p.idNucleo || '—') + '</b></div>'
+      + '<div><small>Gerente de contas</small><b id="an-gc">' + esc(p.csm || '—') + '</b>'
+      + (!p.csm && edita ? '<div style="margin-top:6px"><button class="btn peq" type="button" id="an-definir-gc" title="Sorteia o próximo gerente de contas no rodízio e cria o cliente na Carteira">🎯 Definir gerente de contas</button></div>' : '') + '</div>'
+      + '<div><small>Vendedor</small><b>' + esc(p.vendedor || '—') + '</b></div>'
+      + '<div><small>Início real</small><b>' + u.dataBr(p.dataInicioReal) + '</b></div>'
+      + '<div><small>Prazo do SLA (' + esc(K.URGENCIAS[p.urgencia] || p.urgencia) + ')</small><b>' + (sla ? u.dataBr(sla.limiteMs) : '—') + '</b></div>'
+      + (p.dataFimReal ? '<div><small>Entregue em</small><b>' + u.dataBr(p.dataFimReal) + '</b></div>' : '')
+      + (p.motivoUrgencia ? '<div style="grid-column:1/-1"><small>Motivo da urgência</small><b>' + esc(p.motivoUrgencia) + '</b></div>' : '')
+      + (fin.riscoPercebido || fin.satisfacaoPercebida ? '<div><small>Risco · satisfação</small><b>' + esc(ROTULO_RISCO[fin.riscoPercebido] || '—') + ' · ' + esc(ROTULO_SAT[fin.satisfacaoPercebida] || '—') + '</b></div>' : '')
+      + '</div></div>');
+
+    // ── Alertas ─────────────────────────────────────────────
+    esq.insertAdjacentHTML('beforeend',
+      '<div class="hp-card"><h3>🚨 Alertas <span class="dica">mesmo campo da Carteira CSM</span></h3><div class="hp-chips" id="an-alertas">'
+      + K.ALERTAS_OPCOES.map((a) => '<button type="button" class="hp-chip' + ((p.alertasIds || []).includes(a.id) ? ' on' : '') + '" data-alerta="' + a.id + '"' + (edita ? '' : ' disabled') + '>' + esc(a.nome) + '</button>').join('')
+      + '</div></div>');
+    esq.querySelectorAll('[data-alerta]').forEach((b) => {
+      b.onclick = async () => {
+        const atuais = (p.alertasIds || []).slice(); const i = atuais.indexOf(b.dataset.alerta);
+        if (i < 0) atuais.push(b.dataset.alerta); else atuais.splice(i, 1);
+        try { await HP.salvarProjeto({ alertas: atuais }); p.alertasIds = atuais; b.classList.toggle('on', i < 0); u.toast('Alertas atualizados.'); }
+        catch (e) { u.toast(u.erro(e), true); }
+      };
+    });
+
+    // ── Contexto ────────────────────────────────────────────
+    esq.insertAdjacentHTML('beforeend',
+      '<div class="hp-card"><h3>Contexto</h3>'
+      + (ctx.ehGestao
+        ? '<textarea class="hp-ta" id="an-contexto" rows="4">' + esc(p.contexto || '') + '</textarea><div style="margin-top:8px"><button class="btn peq prim" type="button" id="an-salvar-contexto">Salvar contexto</button></div>'
+        : '<div style="white-space:pre-wrap">' + esc(p.contexto || '—') + '</div>') + '</div>');
+    const bc = esq.querySelector('#an-salvar-contexto');
+    if (bc) bc.onclick = async () => { try { await HP.salvarProjeto({ contexto: esq.querySelector('#an-contexto').value }); u.toast('Contexto salvo.'); } catch (e) { u.toast(u.erro(e), true); } };
+
+    // ── ISM responsável ─────────────────────────────────────
+    esq.insertAdjacentHTML('beforeend',
+      '<div class="hp-card"><h3>ISM responsável pelo projeto</h3><div class="hp-linha" id="an-ism">'
+      + K.ISM_OPCOES.map((i) => '<label style="display:flex;gap:6px;align-items:center;font-weight:600"><input type="checkbox" value="' + i.id + '"' + ((p.ismIds || []).includes(i.id) ? ' checked' : '') + (edita ? '' : ' disabled') + '> ' + esc(i.nome) + '</label>').join('')
+      + '</div></div>');
+    esq.querySelectorAll('#an-ism input').forEach((cb) => {
+      cb.onchange = async () => {
+        const ids = [...esq.querySelectorAll('#an-ism input:checked')].map((x) => Number(x.value));
+        try { await HP.salvarProjeto({ ism: ids }); p.ismIds = ids; u.toast('ISM do projeto atualizado.'); await HP.recarregar(); }
+        catch (e) { u.toast(u.erro(e), true); cb.checked = !cb.checked; }
+      };
+    });
+
+    // ── Dados do cliente ────────────────────────────────────
+    const contatoHtml = (c) => '<div class="an-contato"><input class="hp-in" data-c="nome" placeholder="Nome" value="' + esc(c.nome || '') + '"' + (edita ? '' : ' disabled') + '><input class="hp-in" data-c="telefone" placeholder="Telefone" value="' + esc(c.telefone || '') + '"' + (edita ? '' : ' disabled') + '>' + (edita ? '<button type="button" class="btn peq" data-remover title="Remover">✕</button>' : '') + '</div>';
+    const d = (campo, rot, tipo) => '<div class="hp-campo"><label>' + rot + '</label><input class="hp-in" id="cli-' + campo + '" ' + (tipo ? 'type="' + tipo + '" ' : '') + 'value="' + esc(p[campo] || '') + '"' + (edita ? '' : ' disabled') + '></div>';
+    esq.insertAdjacentHTML('beforeend',
+      '<div class="hp-card"><h3>Dados do cliente</h3>'
+      + '<div class="hp-form2">' + d('idNucleo', 'ID Núcleo') + d('cnpj', 'CNPJ') + d('nomeContato', 'Nome do contato') + d('telefone', 'Telefone') + '</div>'
+      + d('email', 'E-mail', 'email')
+      + '<div class="hp-campo"><label>Outros contatos <span class="hp-dica">(mesma empresa, outra pessoa)</span></label><div id="cli-extra">' + (p.contatosAdicionais || []).map(contatoHtml).join('') + '</div></div>'
+      + (p.endereco && (p.endereco.logradouro || p.endereco.cidade) ? '<div class="hp-dica" style="margin-bottom:10px">Endereço: ' + esc([p.endereco.logradouro, p.endereco.numero, p.endereco.bairro, p.endereco.cidade, p.endereco.uf].filter(Boolean).join(', ')) + '</div>' : '')
+      + '<div class="hp-acoes">'
+      + (edita ? '<button class="btn peq" type="button" id="cli-add">+ Adicionar contato</button><button class="btn peq prim" type="button" id="cli-salvar">Salvar dados do cliente</button>' : '')
+      + '<button class="btn peq sec" type="button" id="cli-whats">💬 Conversa no uTalk</button><button class="btn peq sec" type="button" id="cli-email">✍️ Escrever e-mail</button>'
+      + '</div></div>');
+    const extra = esq.querySelector('#cli-extra');
+    extra.addEventListener('click', (ev) => { if (ev.target.matches('[data-remover]')) ev.target.closest('.an-contato').remove(); });
+    if (esq.querySelector('#cli-add')) esq.querySelector('#cli-add').onclick = () => extra.insertAdjacentHTML('beforeend', contatoHtml({}));
+    if (esq.querySelector('#cli-salvar')) esq.querySelector('#cli-salvar').onclick = async () => {
+      const dados = {
+        idNucleo: esq.querySelector('#cli-idNucleo').value.trim(), cnpj: esq.querySelector('#cli-cnpj').value.trim(), email: esq.querySelector('#cli-email').value.trim(),
+        telefone: esq.querySelector('#cli-telefone').value.trim(), nomeContato: esq.querySelector('#cli-nomeContato').value.trim(),
+        contatosAdicionais: [...extra.querySelectorAll('.an-contato')].map((r) => ({ nome: r.querySelector('[data-c=nome]').value.trim(), telefone: r.querySelector('[data-c=telefone]').value.trim() })).filter((c) => c.nome || c.telefone),
+      };
+      try { await HP.salvarProjeto(dados); u.toast('Dados do cliente salvos.'); await HP.recarregar(); } catch (e) { u.toast(u.erro(e), true); }
+    };
+    esq.querySelector('#cli-whats').onclick = () => ctx.irParaAba('conversa', { foco: 'whatsapp' });
+    esq.querySelector('#cli-email').onclick = () => ctx.irParaAba('conversa', { foco: 'email' });
+    const dgc = esq.querySelector('#an-definir-gc');
+    if (dgc) dgc.onclick = async () => {
+      if (!u.confirmar('Definir o gerente de contas deste projeto pelo rodízio? Isso também cria o cliente na Carteira.')) return;
+      dgc.disabled = true;
+      try { const r = await u.apiPost('definir-gerente-contas', { id: p.id }); u.toast('Gerente de contas definido' + (r && r.csm ? ': ' + r.csm : '') + '.'); await HP.recarregar({ aba: true }); }
+      catch (e) { u.toast(u.erro(e), true); dgc.disabled = false; }
+    };
+
+    // ── Itens (resumo) ──────────────────────────────────────
+    const linhas = ctx.itens.map((i) => {
+      const fase = i.tipo === 'solucao' ? i.fase : (i.validacao && i.validacao.status) || 'pendente';
+      const rot = i.tipo === 'solucao' ? (FASE_ITEM[fase] || fase) : ({ pendente: 'Pendente', validado: 'Validado', cancelado: 'Cancelado' }[fase] || fase);
+      const trilha = (i.tipo === 'solucao' && !/^\s*(waipe|deploy)/i.test(i.produto || '')) ? 'padrao' : 'waipe';
+      return '<tr><td>' + esc(i.tipo === 'solucao' ? i.produto + (i.planoSugerido ? ' — ' + i.planoSugerido : '') : i.nome) + (i.tipo === 'agente' ? ' <span class="hp-dica">(agente)</span>' : '') + '</td>'
+        + '<td><span class="selo ' + (faseCor[fase] || '') + '">' + esc(rot) + '</span></td><td>' + progressoItem(i) + '</td><td class="hp-dica">' + esc(HP.host.NOME_TRILHA[trilha]) + '</td></tr>';
+    }).join('');
+    esq.insertAdjacentHTML('beforeend',
+      '<div class="hp-card"><h3>Itens do projeto <span class="dica">cada item tem jornada e checklist</span><button class="hp-link" type="button" style="margin-left:auto" id="an-ver-itens">Abrir itens →</button></h3>'
+      + (linhas ? '<table class="hp-tab"><thead><tr><th>Item</th><th>Situação</th><th>Checklist</th><th>Painel</th></tr></thead><tbody>' + linhas + '</tbody></table>' : '<div class="hp-vazio">Este projeto ainda não tem itens.</div>') + '</div>');
+    esq.querySelector('#an-ver-itens').onclick = () => ctx.irParaAba('itens');
+
+    // ── Coluna direita: análises, próximas reuniões, comentários ─
+    dir.insertAdjacentHTML('beforeend', '<div id="an-analises"></div>'
+      + '<div class="hp-card"><h3>Próximas reuniões<button class="hp-link" type="button" style="margin-left:auto" id="an-ver-agenda">Agenda →</button></h3><div id="an-agenda"><div class="hp-dica">Carregando…</div></div></div>'
+      + '<div class="hp-card"><h3>Comentários recentes <span class="dica">sempre no projeto</span><button class="hp-link" type="button" style="margin-left:auto" id="an-ver-conversa">Ver tudo →</button></h3><div id="an-coment"><div class="hp-dica">Carregando…</div></div></div>');
+    dir.querySelector('#an-ver-agenda').onclick = () => ctx.irParaAba('agenda');
+    dir.querySelector('#an-ver-conversa').onclick = () => ctx.irParaAba('conversa');
+    if (HP.componentes.analisesResumo) {
+      try { HP.componentes.analisesResumo(dir.querySelector('#an-analises'), ctx); } catch (e) { console.error(e); }
+    }
+
+    const [reservas, comentarios] = await Promise.all([
+      u.apiGet('listar-reservas').then((r) => r.reservas || []).catch(() => null),
+      u.apiGet('listar-comentarios', { taskId: p.id }).then((r) => r.comentarios || []).catch(() => null),
+    ]);
+    if (HP.ctx !== ctx || !el.isConnected) return;
+
+    const agora = Date.now();
+    const prox = reservas ? reservas.filter((r) => r.projetoId === p.id && r.status === 'agendado' && r.fim > agora).sort((a, b) => a.inicio - b.inicio).slice(0, 4) : null;
+    dir.querySelector('#an-agenda').innerHTML = prox === null ? '<div class="hp-erro">Não foi possível ler a agenda.</div>'
+      : prox.length ? '<ul class="hp-item-lista an-prox">' + prox.map((r) => '<li><span class="quando">' + u.dataHora(r.inicio) + '</span><span>' + esc(r.titulo)
+        + (r.interna ? ' <span class="selo roxo">🏢 Interna</span>' : '') + (r.serie ? ' <span class="selo">🔁 Série</span>' : '') + '<br><span class="hp-dica">' + esc(r.ismNome || '') + '</span></span></li>').join('') + '</ul>'
+        : '<div class="hp-vazio">Nenhuma reunião agendada.</div>';
+
+    const recentes = comentarios ? comentarios.slice().sort((a, b) => Number(b.data) - Number(a.data)).slice(0, 4) : null;
+    dir.querySelector('#an-coment').innerHTML = recentes === null ? '<div class="hp-erro">Não foi possível ler os comentários.</div>'
+      : recentes.length ? recentes.map((c) => '<div class="an-coment"><div class="cab"><b>' + esc(c.autor || '—') + '</b> · ' + u.dataHoraCompleta(c.data) + '</div><div class="txt">' + u.md(String(c.texto || '').replace(/^\[\[(PIN|DESTAQUE)\]\]/g, '').slice(0, 320)) + '</div></div>').join('')
+        : '<div class="hp-vazio">Sem comentários ainda.</div>';
+  }
+
+  HP.registrarAba({ id: 'andamento', titulo: 'Andamento', icone: '📋', ordem: 10, render });
+})();

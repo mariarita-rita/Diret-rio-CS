@@ -1,0 +1,336 @@
+// Aba "Itens e agentes" do projeto aberto: soluções (Gestor, Unique, Simplaz, Treinamento, Deploy…) com fase,
+// checklist da jornada, anexos e valores, mais o resumo dos agentes Waipe. Só a trilha aberta é editável; os itens da
+// outra trilha (projeto espelhado, acompanhado por outro ISM) aparecem em somente leitura.
+// O fluxo profundo de cada agente (escopo, alinhamento, construção, testes, entrega) mora na aba "Agentes" (outro módulo):
+// aqui só há o resumo e o atalho `ctx.irParaAba('agentes', { agenteId })`.
+(function () {
+  'use strict';
+  const HP = window.HubProjeto;
+  if (!HP) return;
+  const u = HP.u, esc = u.esc, K = HP.const;
+
+  u.css('itens', `
+.it-topo{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.it-topo h3{margin:0;font-size:14px}
+.it-topo .dir{margin-left:auto;display:flex;gap:8px}
+.it-grupo{margin-bottom:22px}
+.it-grupo>.it-tit{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px;font-size:13px;font-weight:800}
+.it-grupo>.it-tit .hp-dica{font-weight:500}
+.it-card{background:#fff;border:1px solid var(--border);border-radius:10px;margin-bottom:10px;overflow:hidden}
+.it-card.leitura{background:#F9FAFB;border-style:dashed}
+.it-cab{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:11px 14px;cursor:pointer}
+.it-cab:hover{background:#F9FAFB}
+.it-seta{width:14px;color:var(--muted);font-size:11px;flex:none}
+.it-nome{font-weight:800;font-size:13px}
+.it-meta{font-size:11.5px;color:var(--muted)}
+.it-cab .dir{margin-left:auto;display:flex;align-items:center;gap:8px}
+.it-barra{display:inline-block;width:64px;height:6px;border-radius:3px;background:#E4E7EC;overflow:hidden;vertical-align:middle}
+.it-barra i{display:block;height:100%;background:var(--primary)}
+.it-corpo{display:none;padding:2px 16px 14px;border-top:1px solid #F2F4F7}
+.it-card.aberto .it-corpo{display:block}
+.it-corpo h4{margin:14px 0 6px;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+.it-chk{display:flex;align-items:flex-start;gap:8px;padding:6px 8px;border-radius:7px;font-size:12.5px}
+.it-chk:hover{background:#F9FAFB}
+.it-chk.feito span{color:var(--muted);text-decoration:line-through}
+.it-chk input{margin-top:2px}
+.it-anexo{display:flex;align-items:center;gap:6px;padding:3px 0;font-size:12.5px}
+.it-anexo a{color:inherit}
+.it-ag-linha{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;padding:11px 14px;border-bottom:1px solid #F2F4F7}
+.it-ag-linha:last-child{border-bottom:0}
+.it-ag-info{flex:1;min-width:220px}
+.it-ag-info .it-nome{display:block;margin-bottom:3px}
+.it-ag-box{background:#fff;border:1px solid var(--border);border-radius:10px}
+.it-camada{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-bottom:10px}
+`);
+
+  const FASES_ITEM = ['agendado', 'nao_iniciado', 'em_andamento', 'aguardando_cliente', 'aguardando_interno', 'cancelado', 'entregue'];
+  const FASE_ROTULO = { agendado: 'Agendado', nao_iniciado: 'Não iniciado', em_andamento: 'Em andamento', aguardando_cliente: 'Aguardando cliente', aguardando_interno: 'Aguardando interno (bloqueio)', cancelado: 'Cancelado', entregue: 'Entregue' };
+  const FASE_COR = { agendado: 'roxo', em_andamento: 'azul', aguardando_cliente: 'amarelo', aguardando_interno: 'laranja', cancelado: 'vermelho', entregue: 'verde' };
+  const ETAPA_ROTULO = { escopo: 'Escopo fechado', alinhamento: 'Alinhamento', construcao: 'Construção', testes: 'Testes', entrega: 'Entrega' };
+  const PLANOS_SUGERIDOS = ['Básico Cloud', 'Básico Local', 'NFe Cloud', 'NFe Local', 'Intermediário Cloud', 'Intermediário Local', 'Avançado Cloud', 'Avançado Local', 'Light', 'Plus', 'Premium', 'Bronze', 'Prata', 'Ouro'];
+  const MAX_ANEXO_BYTES = 4 * 1024 * 1024;
+  const FINAIS = K.FASES_FINAIS;
+
+  // Cartões abertos/fechados por projeto: sobrevive ao re-render depois de cada gravação.
+  const abertos = new Map();
+  const estaAberto = (projetoId, itemId, padrao) => { const m = abertos.get(projetoId); return m && m.has(itemId) ? m.get(itemId) : padrao; };
+  const lembrar = (projetoId, itemId, v) => { if (!abertos.has(projetoId)) abertos.set(projetoId, new Map()); abertos.get(projetoId).set(itemId, v); };
+
+  // Mesma regra do servidor (trilhaDoItem em api/_lib/implantacoes-hub.js).
+  const trilhaDe = (i) => (i.tipo === 'solucao' && !/^\s*(waipe|deploy)/i.test(i.produto || '') ? 'padrao' : 'waipe');
+  const nomeTrilha = (t) => HP.host.NOME_TRILHA[t] || t;
+  const semAspas = (s) => String(s || '').replace(/"/g, "'"); // aspas retas corrompem o estado salvo no ClickUp
+
+  const tituloSolucao = (o) => o.produto + (o.planoSugerido ? ' — ' + o.planoSugerido : '') + (o.variante ? ' (' + o.variante + ')' : '');
+  const progressoChecklist = (o) => {
+    const total = Array.isArray(o.checklist) ? o.checklist.length : 0;
+    const feitos = total ? o.checklist.filter((_, k) => o.checklistChecks && o.checklistChecks[k]).length : 0;
+    return { total, feitos };
+  };
+
+  function badge(ctx) {
+    const c = ctx.card && ctx.card.progresso;
+    if (c) return c.total ? c.concluidos + '/' + c.total : null;
+    const doTrilha = ctx.itens.filter((i) => trilhaDe(i) === ctx.trilha);
+    if (!doTrilha.length) return null;
+    const feitos = doTrilha.filter((i) => (i.tipo === 'solucao' ? FINAIS.includes(i.fase) : ['validado', 'cancelado'].includes((i.validacao || {}).status))).length;
+    return feitos + '/' + doTrilha.length;
+  }
+
+  // ── Solução ─────────────────────────────────────────────────────────────────
+  function anexosHtml(o, editavel) {
+    const lista = (o.anexos || []).map((a) => {
+      const icone = /^(png|jpe?g|gif|webp)$/i.test(a.extensao || '') ? '🖼️' : (/^pdf$/i.test(a.extensao || '') ? '📄' : '📎');
+      return '<div class="it-anexo"><span>' + icone + '</span><a href="' + esc(a.url) + '" target="_blank" rel="noopener">' + esc(a.nome) + '</a></div>';
+    }).join('');
+    return '<h4>📎 Anexos deste item</h4>' + (lista || '<div class="hp-dica">Nenhum anexo ainda.</div>')
+      + (editavel ? '<div style="margin-top:8px"><input type="file" data-arquivo style="display:none"><button class="btn peq" type="button" data-anexar>+ Anexar arquivo</button> <span class="hp-dica" data-anexo-status></span></div>' : '');
+  }
+
+  function checklistHtml(o, editavel) {
+    if (!Array.isArray(o.checklist)) return '<div class="hp-aviso atencao">Procedimento técnico a detalhar com a coordenação (envolve troca de ambiente Local ↔ Nuvem).</div>';
+    if (!o.checklist.length) return '<div class="hp-dica">Sem passos no checklist.</div>';
+    const checks = o.checklistChecks || {};
+    return o.checklist.map((passo, k) => '<label class="it-chk' + (checks[k] ? ' feito' : '') + '"><input type="checkbox" data-chk="' + k + '"' + (checks[k] ? ' checked' : '') + (editavel ? '' : ' disabled') + '><span>' + esc(passo) + '</span></label>').join('');
+  }
+
+  function cardSolucao(o, editavel, aberto, projetoId) {
+    const fase = FASES_ITEM.includes(o.fase) ? o.fase : 'nao_iniciado';
+    const { total, feitos } = progressoChecklist(o);
+    const valor = o.valorTabela != null ? o.valorTabela : o.valorManual;
+    const trilha = trilhaDe(o);
+    const kv = [
+      o.planoSugerido ? ['Plano / variação', o.planoSugerido] : null,
+      o.variante ? ['Ambiente', o.variante] : null,
+      ['Valor', u.reais(valor) + (o.quantidade > 1 ? ' × ' + o.quantidade : '') + '/mês'],
+      o.vigenciaMeses ? ['Vigência', o.vigenciaMeses + ' meses' + (o.isencaoSetup ? ' — setup isento' : '')] : null,
+    ].filter(Boolean);
+    return '<div class="it-card' + (editavel ? '' : ' leitura') + (aberto ? ' aberto' : '') + '" data-item="' + esc(o.id) + '">'
+      + '<div class="it-cab" data-alternar><span class="it-seta">' + (aberto ? '▾' : '▸') + '</span>'
+      + '<span class="it-nome">' + esc(tituloSolucao(o)) + '</span>'
+      + '<span class="selo ' + (FASE_COR[fase] || '') + '" data-selo-fase>' + esc(FASE_ROTULO[fase]) + '</span>'
+      + (editavel ? '' : '<span class="selo roxo" title="Este item é acompanhado em «' + esc(nomeTrilha(trilha)) + '» por outro ISM. Aqui você só lê.">🔗 acompanhado por outro ISM</span>')
+      + '<span class="it-meta" data-progresso>' + (total ? '<span class="it-barra"><i style="width:' + Math.round(feitos / total * 100) + '%"></i></span> ' + feitos + '/' + total + ' no checklist' : 'checklist a detalhar') + '</span>'
+      + '<span class="dir">' + (editavel && !FINAIS.includes(fase) ? '<button class="btn peq" type="button" data-entregar title="Marcar este item como entregue">👍 Entregue</button>' : '') + '</span></div>'
+      + '<div class="it-corpo">'
+      + (editavel ? '<div class="hp-linha" style="margin-top:12px"><label class="hp-dica" for="it-fase-' + esc(o.id) + '">Fase do item</label><select class="hp-sel" style="width:auto" id="it-fase-' + esc(o.id) + '" data-fase>'
+        + FASES_ITEM.map((f) => '<option value="' + f + '"' + (f === fase ? ' selected' : '') + '>' + esc(FASE_ROTULO[f]) + '</option>').join('') + '</select></div>' : '')
+      + (o.motivo ? '<div class="hp-dica" style="margin-top:10px">' + esc(o.motivo) + '</div>' : '')
+      + '<div class="hp-kv" style="margin-top:12px">' + kv.map(([r, v]) => '<div><small>' + esc(r) + '</small><b>' + esc(v) + '</b></div>').join('') + '</div>'
+      + (o.observacoes ? '<h4>Observações para a implantação</h4><div style="white-space:pre-wrap;font-size:12.5px">' + esc(o.observacoes) + '</div>' : '')
+      + '<h4>Checklist da jornada</h4><div data-checklist>' + checklistHtml(o, editavel) + '</div>'
+      + '<div data-anexos>' + anexosHtml(o, editavel) + '</div>'
+      + '</div></div>';
+  }
+
+  // ── Agentes Waipe (resumo; o fluxo completo é da aba "Agentes") ────────────
+  function statusAgente(a, p) {
+    const v = a.validacao || { status: 'pendente', motivo: '' };
+    const entregue = (p.concluidos || []).includes(a.id);
+    const fila = (p.prioridade || []).indexOf(a.id);
+    if (entregue) return { texto: '✅ Entregue' + (a.dueDate ? ' em ' + u.dataBr(a.dueDate) : ''), cor: 'verde' };
+    if (p.agenteAtualId === a.id) return { texto: p.etapaAtual === 'testes' ? '🧪 Em testes' : (p.etapaAtual === 'entrega' ? '🚀 Em entrega' : '🛠️ Em construção'), cor: 'azul' };
+    if (v.status === 'validado') return { texto: '☑️ Validado' + (fila >= 0 ? ' — ' + (fila + 1) + 'º na fila' : ''), cor: 'azul' };
+    if (v.status === 'adiado') return { texto: '⏸️ Adiado' + (v.motivo ? ' — ' + v.motivo : ''), cor: 'amarelo' };
+    if (v.status === 'cancelado') return { texto: '🚫 Cancelado' + (v.motivo ? ' — ' + v.motivo : ''), cor: 'vermelho' };
+    return { texto: '🔎 A validar', cor: '' };
+  }
+
+  function abaAgentesDisponivel() {
+    const aba = HP.abas.find((a) => a.id === 'agentes');
+    if (!aba) return false;
+    try { return !aba.visivel || !!aba.visivel(HP.ctx); } catch (_) { return false; }
+  }
+
+  function agentesHtml(ctx, editavel) {
+    const p = ctx.projeto;
+    const camada = p.camada1Checks || {};
+    const camadaFeitas = [camada['0'], camada['1']].filter(Boolean).length;
+    const pode = abaAgentesDisponivel();
+    const dica = pode ? '' : ' title="O fluxo dos agentes fica na aba Agentes; ela não está disponível nesta tela."';
+    const linhas = ctx.agentes.map((a) => {
+      const e = a.estrutura || {};
+      const st = statusAgente(a, p);
+      const prereq = Array.isArray(e.prereq) ? e.prereq : [];
+      const prereqFeitos = prereq.filter((_, k) => a.prereqChecks && a.prereqChecks[k]).length;
+      const marcadas = (m) => Object.values(m || {}).filter(Boolean).length;
+      const etapas = [['construção', marcadas(a.buildChecks)], ['testes', marcadas(a.testChecks)], ['entrega', marcadas(a.entregaChecks)]].filter(([, n]) => n);
+      return '<div class="it-ag-linha" data-agente="' + esc(a.id) + '"><div class="it-ag-info"><span class="it-nome">' + esc(a.nome) + '</span>'
+        + '<span class="selo ' + st.cor + '">' + esc(st.texto) + '</span>'
+        + '<div class="it-meta" style="margin-top:5px">' + esc([e.frente, e.canal].filter(Boolean).join(' · ') || 'Estrutura ainda não preenchida')
+        + (a.ism && a.ism.length ? ' · ISM: ' + esc(a.ism.join(', ')) : '')
+        + (prereq.length ? ' · pré-requisitos ' + prereqFeitos + '/' + prereq.length : '')
+        + (etapas.length ? ' · marcados: ' + etapas.map(([r, n]) => r + ' ' + n).join(', ') : '') + '</div></div>'
+        + '<button class="btn peq sec" type="button" data-abrir-agente="' + esc(a.id) + '"' + (pode ? '' : ' disabled') + dica + '>' + (editavel ? 'Abrir no fluxo do agente' : 'Ver no fluxo do agente') + '</button></div>';
+    }).join('');
+    return '<div class="it-camada"><span>Camada 1 — Ativação do Waipe: <b>' + camadaFeitas + '/2</b></span><span>Etapa do fluxo: <b>' + esc(ETAPA_ROTULO[p.etapaAtual] || p.etapaAtual || '—') + '</b></span></div>'
+      + '<div class="it-ag-box">' + linhas + '</div>';
+  }
+
+  // ── Aba ─────────────────────────────────────────────────────────────────────
+  // Monta o HTML sem nenhum await: assim o núcleo consegue restaurar a rolagem logo depois de recarregar.
+  function render(el, ctx) {
+    const edita = ctx.podeEditar;
+    const aqui = ctx.trilha, outra = aqui === 'padrao' ? 'waipe' : 'padrao';
+    const solucoesAqui = ctx.solucoes.filter((i) => trilhaDe(i) === aqui);
+    const solucoesOutra = ctx.solucoes.filter((i) => trilhaDe(i) === outra);
+    const abrirPorPadrao = solucoesAqui.length <= 3;
+
+    const grupo = (trilha, solucoes, editavel) => {
+      const comAgentes = trilha === 'waipe' && ctx.agentes.length > 0;
+      if (!solucoes.length && !comAgentes && !editavel) return '';
+      return '<div class="it-grupo" data-trilha="' + trilha + '"><h3 class="it-tit">' + (editavel ? '' : '🔗 ') + esc(nomeTrilha(trilha))
+        + '<span class="hp-dica">' + (editavel ? 'itens desta trilha — você acompanha e edita' : 'acompanhado por outro ISM — somente leitura') + '</span></h3>'
+        + (solucoes.length ? solucoes.map((o) => cardSolucao(o, editavel && edita, estaAberto(ctx.id, o.id, editavel ? abrirPorPadrao : false), ctx.id)).join('')
+          : (comAgentes ? '' : '<div class="hp-vazio">Nenhum item nesta trilha ainda.' + (edita ? ' Use «+ Adicionar item».' : '') + '</div>'))
+        + (comAgentes ? '<h3 class="it-tit" style="margin-top:14px">Agentes Waipe <span class="hp-dica">' + u.plural(ctx.agentes.length, 'agente', 'agentes') + '</span></h3>' + agentesHtml(ctx, editavel && edita) : '')
+        + '</div>';
+    };
+
+    el.innerHTML =
+      (!edita ? '<div class="hp-aviso">👁️ <b>Somente visualização.</b> ' + (ctx.somenteLeitura ? 'Este projeto está ' + (ctx.projeto.csm ? 'na carteira de <b>' + esc(ctx.projeto.csm) + '</b>' : 'sem gerente de contas definido') + '. Só o gerente responsável edita os itens.' : 'O seu perfil só consulta os itens.') + '</div>' : '')
+      + '<div class="it-topo"><h3>Itens e agentes do projeto</h3><span class="hp-dica">cada item tem a própria jornada e checklist</span>'
+      + '<span class="dir">' + (edita ? '<button class="btn prim" type="button" id="it-add">+ Adicionar item</button>' : '') + '</span></div>'
+      + grupo(aqui, solucoesAqui, true)
+      + grupo(outra, solucoesOutra, false);
+
+    ligar(el, ctx);
+  }
+
+  // O núcleo re-renderiza a aba (e zera a rolagem) depois de cada gravação; devolvemos a pessoa ao ponto em que estava.
+  async function manterRolagem(fn) {
+    const corpo = document.getElementById('hp-corpo');
+    const topo = corpo ? corpo.scrollTop : 0;
+    await fn();
+    const novo = document.getElementById('hp-corpo');
+    if (novo) novo.scrollTop = topo;
+  }
+
+  function ligar(el, ctx) {
+    const itemDe = (nodo) => { const c = nodo.closest('[data-item]'); return c ? ctx.solucoes.find((s) => s.id === c.dataset.item) : null; };
+    const gravarFase = async (o, fase, voltar) => {
+      if (fase === 'cancelado' && !u.confirmar('Marcar «' + tituloSolucao(o) + '» como cancelado?')) { if (voltar) voltar(); return; }
+      try {
+        await u.apiPost('atualizar-agente', { taskId: o.id, fase });
+        u.toast(fase === 'entregue' ? 'Item marcado como entregue.' : 'Fase do item atualizada.');
+        await manterRolagem(() => ctx.recarregar({ aba: true }));
+      } catch (e) { if (e.message !== 'sessao') u.toast(u.erro(e), true); if (voltar) voltar(); }
+    };
+
+    el.addEventListener('click', async (ev) => {
+      const t = ev.target;
+      const botaoAbrir = t.closest('[data-abrir-agente]');
+      if (botaoAbrir) { ctx.irParaAba('agentes', { agenteId: botaoAbrir.dataset.abrirAgente }); return; }
+      const entregar = t.closest('[data-entregar]');
+      if (entregar) {
+        const o = itemDe(entregar); if (!o) return;
+        entregar.disabled = true; entregar.textContent = 'Salvando…';
+        await gravarFase(o, 'entregue', () => { entregar.disabled = false; entregar.textContent = '👍 Entregue'; });
+        return;
+      }
+      const anexar = t.closest('[data-anexar]');
+      if (anexar) { anexar.closest('[data-anexos]').querySelector('[data-arquivo]').click(); return; }
+      const cab = t.closest('[data-alternar]');
+      if (cab && !t.closest('button,select,input,a')) {
+        const card = cab.closest('.it-card');
+        const aberto = card.classList.toggle('aberto');
+        cab.querySelector('.it-seta').textContent = aberto ? '▾' : '▸';
+        lembrar(ctx.id, card.dataset.item, aberto);
+      }
+    });
+
+    el.addEventListener('change', async (ev) => {
+      const t = ev.target;
+      const o = itemDe(t); if (!o && !t.matches('[data-arquivo]')) return;
+      if (t.matches('select[data-fase]')) {
+        const anterior = o.fase;
+        await gravarFase(o, t.value, () => { t.value = anterior; });
+        return;
+      }
+      if (t.matches('input[data-chk]')) {
+        const k = t.dataset.chk, antes = !!(o.checklistChecks || {})[k];
+        o.checklistChecks = { ...(o.checklistChecks || {}), [k]: t.checked };
+        t.closest('.it-chk').classList.toggle('feito', t.checked);
+        const { total, feitos } = progressoChecklist(o);
+        const prog = t.closest('.it-card').querySelector('[data-progresso]');
+        prog.innerHTML = '<span class="it-barra"><i style="width:' + Math.round(feitos / total * 100) + '%"></i></span> ' + feitos + '/' + total + ' no checklist';
+        try { await u.apiPost('atualizar-agente', { taskId: o.id, checklistChecks: o.checklistChecks }); }
+        catch (e) {
+          if (e.message !== 'sessao') u.toast('Não deu para salvar o checklist. ' + u.erro(e), true);
+          o.checklistChecks = { ...o.checklistChecks, [k]: antes }; t.checked = antes; t.closest('.it-chk').classList.toggle('feito', antes);
+          const r = progressoChecklist(o);
+          prog.innerHTML = '<span class="it-barra"><i style="width:' + Math.round(r.feitos / r.total * 100) + '%"></i></span> ' + r.feitos + '/' + r.total + ' no checklist';
+        }
+        return;
+      }
+      if (t.matches('[data-arquivo]')) {
+        const arq = t.files && t.files[0]; if (!arq) return;
+        const card = t.closest('[data-item]'), alvo = ctx.solucoes.find((s) => s.id === card.dataset.item), status = card.querySelector('[data-anexo-status]'), botao = card.querySelector('[data-anexar]');
+        if (arq.size > MAX_ANEXO_BYTES) { u.toast('Arquivo maior que 4 MB — não deu para anexar.', true); t.value = ''; return; }
+        status.textContent = 'Enviando…'; botao.disabled = true;
+        try {
+          const dados = await u.lerArquivo(arq);
+          const r = await u.apiPost('anexar-arquivo-implantacao', { id: alvo.id, ...dados });
+          alvo.anexos = (alvo.anexos || []).concat([r.anexo]);
+          card.querySelector('[data-anexos]').innerHTML = anexosHtml(alvo, true);
+          u.toast('Arquivo anexado.');
+        } catch (e) {
+          if (e.message !== 'sessao') u.toast(u.erro(e), true);
+          status.textContent = ''; botao.disabled = false; t.value = '';
+        }
+      }
+    });
+
+    const add = el.querySelector('#it-add');
+    if (add) add.onclick = () => abrirModalAdicionar(ctx);
+  }
+
+  // ── Adicionar item ──────────────────────────────────────────────────────────
+  function abrirModalAdicionar(ctx) {
+    const padrao = ctx.trilha === 'waipe' ? 'Deploy' : 'Gestor';
+    const m = HP.modal({
+      titulo: 'Adicionar item ao projeto', largura: 560,
+      corpo: '<div class="hp-form2"><div class="hp-campo"><label>Produto</label><select class="hp-sel" id="it-n-produto">'
+        + K.PRODUTOS_SOLUCAO.map((p) => '<option value="' + esc(p) + '"' + (p === padrao ? ' selected' : '') + '>' + esc(p) + '</option>').join('') + '</select></div>'
+        + '<div class="hp-campo"><label>Plano / variação (opcional)</label><input class="hp-in" id="it-n-plano" list="it-n-planos" maxlength="80" placeholder="ex.: Básico, NFe Cloud, Sicoob"><datalist id="it-n-planos">'
+        + PLANOS_SUGERIDOS.map((p) => '<option value="' + esc(p) + '">').join('') + '</datalist></div></div>'
+        + '<div class="hp-campo"><label>Ambiente (opcional)</label><select class="hp-sel" id="it-n-variante"><option value="">—</option><option value="Nuvem">Nuvem</option><option value="Local">Local</option></select></div>'
+        + '<div class="hp-campo"><label>Observações (opcional)</label><textarea class="hp-ta" id="it-n-obs" maxlength="500" rows="3"></textarea></div>'
+        + '<div class="hp-dica" id="it-n-dica"></div>',
+      botoes: [
+        { texto: 'Cancelar', aoClicar: ({ fechar }) => fechar() },
+        {
+          texto: 'Salvar item', classe: 'prim',
+          aoClicar: async ({ el: fundo, fechar, botao }) => {
+            const g = (id) => fundo.querySelector(id);
+            const produto = g('#it-n-produto').value;
+            botao.disabled = true; botao.textContent = 'Salvando…';
+            try {
+              await u.apiPost('adicionar-item-implantacao', {
+                id: ctx.projeto.id, produto, planoSugerido: semAspas(g('#it-n-plano').value).trim(),
+                variante: g('#it-n-variante').value || null, observacoes: semAspas(g('#it-n-obs').value).trim(),
+              });
+              fechar();
+              const destino = trilhaDe({ tipo: 'solucao', produto });
+              u.toast('Item adicionado' + (destino !== ctx.trilha ? ' (aparece em ' + nomeTrilha(destino) + ').' : '.'));
+              await manterRolagem(() => ctx.recarregar({ aba: true }));
+            } catch (e) {
+              if (e.message !== 'sessao') u.toast(u.erro(e), true);
+              botao.disabled = false; botao.textContent = 'Salvar item';
+            }
+          },
+        },
+      ],
+    });
+    const raiz = m.el;
+    const dica = () => {
+      const destino = trilhaDe({ tipo: 'solucao', produto: raiz.querySelector('#it-n-produto').value });
+      raiz.querySelector('#it-n-dica').textContent = destino === ctx.trilha ? '' : 'Este item será acompanhado em «' + nomeTrilha(destino) + '», não nesta trilha.';
+    };
+    raiz.querySelector('#it-n-produto').onchange = dica; dica();
+    // aspas retas corrompem o estado do projeto no ClickUp: trocadas por aspas simples enquanto digita
+    raiz.querySelectorAll('#it-n-plano,#it-n-obs').forEach((c) => c.addEventListener('input', () => { if (c.value.includes('"')) c.value = semAspas(c.value); }));
+  }
+
+  HP.registrarAba({ id: 'itens', titulo: 'Itens e agentes', icone: '🧩', ordem: 20, badge, render });
+})();

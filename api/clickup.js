@@ -137,6 +137,8 @@ import { ACOES_PAINEL_ACOMPANHAMENTO, tratarPainelAcompanhamento } from './_lib/
 import { ACOES_PAINEL_RENOVACAO, tratarPainelRenovacao } from './_lib/renovacao-painel.js';
 import { ACOES_PLANEJAR_DIA, tratarPlanejarDia } from './_lib/planejar-dia.js';
 import { ACOES_PAINEL_IMPLANTACOES, tratarPainelImplantacoes } from './_lib/implantacoes-hub.js';
+import { ACOES_IMPL_ANALISES, tratarImplAnalises } from './_lib/implantacoes-analises.js';
+import { ACOES_IMPL_SITUACAO, tratarImplSituacao } from './_lib/implantacoes-situacao.js';
 import {
   alertasDaTask,
   alvoDaDescricaoAtividade,
@@ -409,6 +411,9 @@ export default async function handler(req, res) {
     // Painel de Implantações no CS Hub (duas trilhas: padrão e Waipe/Deploy), em _lib/implantacoes-hub.js.
     // Vendedor não entra aqui (a allowlist ACOES_VENDEDOR acima já o barra).
     if (ACOES_PAINEL_IMPLANTACOES.has(acao)) return await tratarPainelImplantacoes(req, res, sessao, acao, depsPainelImplantacoes());
+    // Abas Análises e Situação do cliente do projeto aberto (módulos próprios; ver implantacoes-analises.js / implantacoes-situacao.js).
+    if (ACOES_IMPL_ANALISES.has(acao)) return await tratarImplAnalises(req, res, sessao, acao);
+    if (ACOES_IMPL_SITUACAO.has(acao)) return await tratarImplSituacao(req, res, sessao, acao);
 
     if (req.method === 'GET' && acao === 'carteira') return await lerCarteira(res, sessao);
     if (req.method === 'GET' && acao === 'busca') return await lerBusca(res, sessao);
