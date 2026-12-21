@@ -208,6 +208,18 @@ function docsRenovados(casos, antesDe = null) {
   return s;
 }
 
+/** Diz se o cliente da base já tem card no mês ou já renovou em outro mês. */
+function jaTemRenovacao(casos, mes) {
+  const doMes = casos.filter((c) => c.mes === mes);
+  const ids = new Set(doMes.map((c) => c.painel?.clienteId).filter(Boolean));
+  const docs = new Set(doMes.map((c) => c.cnpj).filter(Boolean));
+  const renovados = docsRenovados(casos, mes);
+  return {
+    noMes: (b) => ids.has(b.clienteId) || !!(b.doc && docs.has(b.doc)),
+    emOutroMes: (b) => !!(b.doc && renovados.has(b.doc)),
+  };
+}
+
 async function garantirConfig(mes, m, config) {
   if (config.id) return config;
   const painel = { tipo: 'config', validacaoIniciada: Date.now() };
@@ -297,10 +309,9 @@ async function iniciarValidacao(req, res) {
   if (config.fluxoIniciado) return erro(res, 409, 'fluxo_iniciado', 'O fluxo automático deste mês já foi iniciado.');
   const [{ base, suspeitos }, { casos }] = await Promise.all([lerBaseDoMes(mes), carregarLista()]);
   config = await garantirConfig(mes, m, config);
-  const existentes = new Set(casos.filter((c) => c.mes === mes).map((c) => c.painel?.clienteId || c.cnpj));
-  const renovados = docsRenovados(casos, mes);
-  const jaRenovados = base.filter((b) => b.doc && renovados.has(b.doc)).length;
-  const faltam = base.filter((b) => !existentes.has(b.clienteId) && !existentes.has(b.doc) && !(b.doc && renovados.has(b.doc)));
+  const ja = jaTemRenovacao(casos, mes);
+  const jaRenovados = base.filter((b) => ja.emOutroMes(b)).length;
+  const faltam = base.filter((b) => !ja.noMes(b) && !ja.emOutroMes(b));
   const gerentes = new Set();
   let criados = 0;
   for (const b of faltam.slice(0, CRIAR_POR_CHAMADA)) {
@@ -308,7 +319,7 @@ async function iniciarValidacao(req, res) {
     criados++;
   }
   // Contratos para conferir ficam guardados na configuração (não viram card sozinhos).
-  const lista = suspeitos.filter((s) => !existentes.has(s.clienteId)).map((s) => ({
+  const lista = suspeitos.filter((s) => !ja.noMes(s) && !ja.emOutroMes(s)).map((s) => ({
     clienteId: s.clienteId, razao: s.razao, doc: s.doc, inicio: s.contrato.inicio, fim: s.contrato.fim, forma: s.contrato.forma, meses: s.contrato.meses,
     mensalidade: r2(s.itens.reduce((t, i) => t + i.valor, 0)),
   }));
@@ -326,9 +337,12 @@ async function incluirSuspeito(req, res) {
   if (!mesValido(mes)) return erro(res, 400, 'mes', 'Mês inválido.');
   const m = await meta();
   const config = await configDoMes(mes, m);
-  const { suspeitos } = await lerBaseDoMes(mes);
+  const [{ suspeitos }, { casos }] = await Promise.all([lerBaseDoMes(mes), carregarLista()]);
   const b = suspeitos.find((s) => s.clienteId === String(corpo.clienteId || ''));
   if (!b) return erro(res, 404, 'nao_encontrado', 'Contrato não encontrado na lista para conferir.');
+  const ja = jaTemRenovacao(casos, mes);
+  if (ja.noMes(b)) return erro(res, 409, 'ja_no_mes', 'Este cliente já tem card neste mês.');
+  if (ja.emOutroMes(b)) return erro(res, 409, 'ja_renovado', 'Este cliente já tem renovação registrada em outro mês.');
   const id = await criarCard(mes, b, m, config, new Set());
   if (config.id) {
     const { id: cid, ...resto } = config;
@@ -720,6 +734,24 @@ async function huggy(req, res) {
 // ── Conferência dos boletos (fechamento) ─────────────────────────────────
 
 /** Situação do boleto da renovação frente à nova mensalidade. */
+/**
+ * Boletos que valem para a conferência do mês. Um boleto que vence antes do
+ * mês de renovação e ainda está no valor antigo é a mensalidade anterior, não
+ * a renovação: sem este corte, clientes adiantados na base de DEZ/26 (que
+ * renovam em JAN e FEV) apareceriam como "boleto sem reajuste".
+ */
+export function boletosDoMes(boletos, mes, nova) {
+  return (boletos || []).filter((b) => b.vencimento >= `${mes}-01` || b.valor >= nova - 0.05);
+}
+
+/** 1º vencimento usado como referência: nunca antes do mês de renovação. */
+export function vencimentoNoMes(primeiroVenc, mes) {
+  if (!primeiroVenc || primeiroVenc >= `${mes}-01`) return primeiroVenc;
+  const [a, m] = mes.split('-').map(Number);
+  const ultimo = new Date(Date.UTC(a, m, 0)).getUTCDate();
+  return `${mes}-${String(Math.min(Number(primeiroVenc.slice(8, 10)), ultimo)).padStart(2, '0')}`;
+}
+
 export function situacaoBoleto(boletos, nova, primeiroVenc, atual) {
   if (!boletos?.length) return { situacao: 'nao_gerado' };
   const alvo = primeiroVenc ? boletos.slice().sort((a, b) => Math.abs(Date.parse(a.vencimento) - Date.parse(primeiroVenc)) - Math.abs(Date.parse(b.vencimento) - Date.parse(primeiroVenc)))[0] : boletos[0];
@@ -754,7 +786,7 @@ async function atualizarBoletos(req, res, sessao) {
       continue;
     }
     const calc = calculoDoCaso(c, config);
-    const s = situacaoBoleto(porCliente.get(c.painel.clienteId) || [], calc.final.nova, c.painel.primeiroVencimento, calc.atual);
+    const s = situacaoBoleto(boletosDoMes(porCliente.get(c.painel.clienteId), mes, calc.final.nova), calc.final.nova, vencimentoNoMes(c.painel.primeiroVencimento, mes), calc.atual);
     resumo.verificados++;
     if (s.situacao === 'nao_gerado') resumo.semBoleto++;
     if (s.situacao === 'gerado_sem_reajuste' || s.situacao === 'pago_sem_reajuste') {
