@@ -37,7 +37,7 @@ import { erro, lerCorpo, ErroCorpo } from './http.js';
 import { urlAutorizacaoGoogle, ErroConfigGoogle } from './google.js';
 import { buscarBase, lerPagina, baseInternaCompleta, ErroConfigGitbook, ErroGitbook } from './gitbook.js';
 import { processosCsmCompletos } from './processos-csm.js';
-import { clienteParaSolicitacao, enviarSolicitacao } from './solicitacoes.js';
+import { clienteParaSolicitacao, enviarSolicitacao, situacaoParaAssistente } from './solicitacoes.js';
 import { ErroConfigLondriConnect } from './londriconnect.js';
 import { salvarConversaAssistente, salvarAvaliacaoAssistente, limparConversasAssistenteAntigas, ErroConfigRegistro } from './assistente-registro.js';
 
@@ -592,6 +592,16 @@ export async function tratarAssistente(req, res, acao) {
       const sessao = exigirToken(req, res);
       if (!sessao) return undefined;
       return await clienteParaSolicitacao(req, res, sessao);
+    }
+    // Abas "Situação do cliente" e "Análises": só no perfil suporte (o CS já
+    // vê esses dados no card do CS Hub). A regra vale aqui, no servidor.
+    if (acao === 'assistente-situacao' && req.method === 'GET') {
+      const sessao = exigirToken(req, res);
+      if (!sessao) return undefined;
+      if (!sessao.perfis.includes('suporte')) {
+        return erro(res, 403, 'perfil_nao_permitido', 'A situação do cliente é do perfil suporte. No CS Hub, veja no card do cliente.');
+      }
+      return await situacaoParaAssistente(req, res, sessao);
     }
     if (acao === 'assistente-solicitar' && req.method === 'POST') {
       const sessao = exigirToken(req, res);

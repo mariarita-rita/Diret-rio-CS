@@ -23,6 +23,8 @@
 <nav class="abas" id="abas" role="tablist" hidden>
   <button type="button" role="tab" class="aba ativa" id="aba-assistente" aria-selected="true" aria-controls="conversa" data-perfis="suporte cs">Assistente</button>
   <button type="button" role="tab" class="aba" id="aba-solicitacoes" aria-selected="false" aria-controls="solicitacoes" data-perfis="suporte cs">Solicitações</button>
+  <button type="button" role="tab" class="aba" id="aba-situacao" aria-selected="false" aria-controls="situacao" data-perfis="suporte">Situação</button>
+  <button type="button" role="tab" class="aba" id="aba-analises" aria-selected="false" aria-controls="analises" data-perfis="suporte">Análises</button>
 </nav>
 
 <section id="tela-login" class="tela-login" hidden>
@@ -83,7 +85,12 @@
   </form>
 </main>
 
+<!-- Situação do cliente e Análises: só perfil suporte (o CS vê no card do CS Hub). -->
+<main id="situacao" class="solicitacoes" role="tabpanel" hidden></main>
+<main id="analises" class="solicitacoes" role="tabpanel" hidden></main>
+
 <script src="sidepanel.js"></script>
 <script src="solicitacoes.js"></script>
+<script src="situacao.js"></script>
 </body>
 </html>

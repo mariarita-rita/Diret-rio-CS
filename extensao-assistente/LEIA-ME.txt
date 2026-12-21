@@ -72,6 +72,19 @@ ABA "SOLICITAÇÕES"
 - Cada atendimento tem o seu rascunho. Trocar de aba ou de atendimento não
   perde o que foi escrito (os anexos, sim, se o painel for fechado).
 
+ABAS "SITUAÇÃO" E "ANÁLISES" (SÓ NO PERFIL SUPORTE)
+- O cliente vem do contato do Huggy ou do CPF/CNPJ usado em Solicitações. Para
+  outro cliente, digite o CPF/CNPJ e clique em Buscar.
+- Situação: cadastro (serviços, plano, versão, gerente de contas, contrato),
+  boletos com a situação de cada um (pago, a vencer, vencido) e os produtos do
+  último boleto. Boleto vencido aparece em destaque; para 2ª via ou desbloqueio,
+  use Solicitações > Financeiro. Não passe ao cliente condições de contrato,
+  multa ou negociação: isso é com o gerente de contas.
+- Análises: as análises do cliente no ClickUp, abertas primeiro (há quantos
+  dias, se está parada, chave do Jira) e as encerradas recentes. Antes de abrir
+  uma análise nova, confira se o problema não é o mesmo de uma aberta.
+- No CS Hub essas abas não aparecem: o card do cliente já mostra esses dados.
+
 PRIVACIDADE
 - Não cole senhas, senha de certificado digital, dados de cartão nem
   documentos completos do cliente.

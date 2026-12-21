@@ -4,6 +4,8 @@
 //        -> dados do cliente para preencher os formulários
 //   POST /api/ia?action=assistente-solicitar   { tipo, doc, chat?, huggyUrl?, ... }
 //        tipo: analise | cancelamento | financeiro | cs
+//   GET  /api/ia?action=assistente-situacao&chat=<id Huggy>  (ou &doc=)
+//        -> abas "Situação do cliente" e "Análises" (só perfil suporte)
 //
 // Login e CORS: os mesmos do Assistente (token Google da extensão, só e-mails
 // liberados) — ver api/_lib/assistente.js, que chama as funções daqui.
@@ -12,6 +14,9 @@
 // O que vai para o navegador é o que o atendente precisa para preencher:
 // razão social, documento, serviços, plano, gerente e dados técnicos do
 // sistema. Mensalidade, telefone e e-mail de contato do cliente não saem.
+// A aba "Situação do cliente" (só perfil suporte, decidido pela Maria em
+// 21/12/2026) mostra também os boletos (vencimento, valor e situação) e os
+// produtos do último boleto, para o atendente orientar pendência e acesso.
 
 import { erro, lerCorpo, texto, ErroCorpo } from './http.js';
 import {
@@ -22,11 +27,13 @@ import {
   anexarArquivoTask,
   gravarCampo,
   membroPorEmail,
+  analisesDoCliente,
 } from './clickup.js';
 import { dadosClientePorDocumento, documentoValido, ErroConfigLondriConnect } from './londriconnect.js';
 import { clienteDoChat, ErroConfigHuggy, ErroHuggy } from './huggy.js';
 import { postarSlack, usuarioSlackPorEmail, escaparSlack, ErroConfigSlack, ErroSlack } from './slack.js';
-import { servicosDoCliente, planoGestorRotulo, registrarMencaoCancelamento, formatarDoc, categoriaServico } from './cancelamento.js';
+import { servicosDoCliente, planoGestorRotulo, registrarMencaoCancelamento, formatarDoc, categoriaServico, partesBrasilia } from './cancelamento.js';
+import { _interno as interCancelamento } from './cancelamento-painel.js';
 
 // ── Campos da lista "🚨 Análises - ISSUE" ─────────────────────────────────
 
@@ -106,13 +113,16 @@ function produtoPrincipal(servicos) {
   return '';
 }
 
-export async function clienteParaSolicitacao(req, res) {
+/**
+ * Documento do cliente: o digitado (&doc=) ou o do contato do chat no Huggy.
+ * Devolve { doc, contato, fonte, aviso }; doc vazio quando não deu para achar.
+ */
+async function documentoDoPedido(req) {
   let doc = String(req.query?.doc || '').replace(/\D/g, '');
   const chat = String(req.query?.chat || '');
   let contato = '';
   let fonte = 'digitado';
-  let avisoHuggy = null;
-
+  let aviso = null;
   if (!doc && chat) {
     try {
       const r = await clienteDoChat(chat);
@@ -121,14 +131,19 @@ export async function clienteParaSolicitacao(req, res) {
         fonte = 'huggy';
       }
       contato = r?.contato || '';
-      if (r && !r.documento) avisoHuggy = 'O contato deste atendimento não tem CPF/CNPJ no Huggy. Digite o documento.';
+      if (r && !r.documento) aviso = 'O contato deste atendimento não tem CPF/CNPJ no Huggy. Digite o documento.';
     } catch (e) {
-      if (e instanceof ErroConfigHuggy) avisoHuggy = 'Integração com o Huggy não configurada. Digite o documento.';
-      else if (e instanceof ErroHuggy && e.status === 401) avisoHuggy = 'O acesso ao Huggy expirou (avise a gestão do CS). Digite o documento.';
-      else avisoHuggy = 'Não foi possível consultar o Huggy agora. Digite o documento.';
+      if (e instanceof ErroConfigHuggy) aviso = 'Integração com o Huggy não configurada. Digite o documento.';
+      else if (e instanceof ErroHuggy && e.status === 401) aviso = 'O acesso ao Huggy expirou (avise a gestão do CS). Digite o documento.';
+      else aviso = 'Não foi possível consultar o Huggy agora. Digite o documento.';
       console.error(`[solicitacoes] huggy: ${e?.name} ${e?.status || ''}`);
     }
   }
+  return { doc, contato, fonte, aviso };
+}
+
+export async function clienteParaSolicitacao(req, res) {
+  const { doc, contato, fonte, aviso: avisoHuggy } = await documentoDoPedido(req);
   if (!doc) return res.status(200).json({ encontrado: false, aviso: avisoHuggy, contato });
   if (!documentoValido(doc)) return erro(res, 400, 'documento_invalido', 'CPF ou CNPJ inválido.');
 
@@ -160,6 +175,78 @@ export async function clienteParaSolicitacao(req, res) {
     emailLogin: info?.email || '',
     contato,
     cancelamentoAberto: abertos[0] ? { etapa: String(abertos[0].status?.status || '') } : null,
+  });
+}
+
+// ── Situação do cliente e análises (abas do perfil suporte) ───────────────
+
+const DIA_MS = 86400000;
+
+/** Boletos com a situação do dia (Pago, A vencer, Vencido, Cancelado). */
+export function boletosComSituacao(boletos, agora = Date.now()) {
+  const hoje = partesBrasilia(agora).iso;
+  return boletos.map((b) => {
+    const situacao = b.cancelado ? 'Cancelado' : b.pago ? 'Pago' : b.vencimento < hoje ? 'Vencido' : 'A vencer';
+    const diasAtraso = situacao === 'Vencido'
+      ? Math.round((Date.parse(`${hoje}T12:00:00Z`) - Date.parse(`${b.vencimento}T12:00:00Z`)) / DIA_MS)
+      : 0;
+    return { vencimento: b.vencimento, valor: b.valor, situacao, diasAtraso };
+  });
+}
+
+export async function situacaoParaAssistente(req, res) {
+  const { doc, fonte, aviso } = await documentoDoPedido(req);
+  res.setHeader('Cache-Control', 'no-store');
+  if (!doc) return res.status(200).json({ encontrado: false, aviso });
+  if (!documentoValido(doc)) return erro(res, 400, 'documento_invalido', 'CPF ou CNPJ inválido.');
+
+  let info;
+  try {
+    info = await dadosClientePorDocumento(doc);
+  } catch (e) {
+    if (e instanceof ErroConfigLondriConnect) return erro(res, 503, 'londriconnect_config', 'A consulta ao LondriConnect não está configurada.');
+    console.error(`[solicitacoes] situacao: LondriConnect falhou: ${e?.name} ${e?.message}`);
+    return erro(res, 502, 'londriconnect', 'Não foi possível consultar o LondriConnect agora. Tente de novo em instantes.');
+  }
+  if (!info) return res.status(200).json({ encontrado: false, documentoFormatado: formatarDoc(doc), aviso: 'Documento não encontrado no LondriConnect.' });
+
+  const [carteira, analises] = await Promise.all([
+    info.idNucleo ? carteiraPorIdNucleoFiltrada(info.idNucleo).catch(() => null) : null,
+    analisesDoCliente({ idNucleo: info.idNucleo, cnpj: doc }).catch((e) => {
+      console.error(`[solicitacoes] situacao: analises falharam: ${e?.name} ${e?.status || ''}`);
+      return null;
+    }),
+  ]);
+  const agora = Date.now();
+  const boletos = boletosComSituacao(info.boletos, agora);
+  const atuais = interCancelamento.itensAtuais(info.boletos);
+  const servicos = servicosDoCliente(info.aplicativos);
+  return res.status(200).json({
+    encontrado: true,
+    fonte,
+    aviso,
+    atualizadoEm: agora,
+    documentoFormatado: formatarDoc(doc),
+    razao: info.razao,
+    situacao: info.status,
+    cidadeUf: info.cidadeUf,
+    servicos,
+    plano: planoGestorRotulo(info.aplicativos) || '',
+    gerente: carteira?.gerente || '',
+    versao: info.versaoSistema || '',
+    clienteDesde: info.clienteDesde,
+    contrato: info.contrato,
+    boletos,
+    pendentes: boletos.filter((b) => b.situacao === 'Vencido').length,
+    itens: atuais ? atuais.itens.map((i) => ({ nome: i.nome, valor: i.valor })) : [],
+    itensDoBoleto: atuais?.vencimento || null,
+    analises: analises
+      ? analises.slice(0, 30).map((a) => ({
+          url: a.url, nome: a.nome, status: a.status, cor: a.cor, encerrada: a.encerrada, cancelada: a.cancelada,
+          criadaEm: a.criadaEm, fechadaEm: a.fechadaEm, dias: a.dias, paradaHa: a.paradaHa,
+          jira: a.jira, jiraStatus: a.jiraStatus, produto: a.produto, tipo: a.tipo,
+        }))
+      : null,
   });
 }
 

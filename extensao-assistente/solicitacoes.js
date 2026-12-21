@@ -53,21 +53,21 @@ function formatarDoc(d) {
 }
 
 // ── Abas ──────────────────────────────────────────────────────────────────
+// Aba -> elementos que ela mostra. Situação e Análises são desenhadas por situacao.js.
+const ABAS = { assistente: ['conversa', 'form', 'nova'], solicitacoes: ['solicitacoes'], situacao: ['situacao'], analises: ['analises'] };
 function mostrarAba(aba) {
+  if (!ABAS[aba]) aba = 'assistente';
   abaAtual = aba;
-  const sol = aba === 'solicitacoes';
-  $('aba-assistente').classList.toggle('ativa', !sol);
-  $('aba-solicitacoes').classList.toggle('ativa', sol);
-  $('aba-assistente').setAttribute('aria-selected', String(!sol));
-  $('aba-solicitacoes').setAttribute('aria-selected', String(sol));
-  $('conversa').hidden = sol;
-  $('form').hidden = sol;
-  $('nova').hidden = sol;
-  $('solicitacoes').hidden = !sol;
-  if (sol) desenharSolicitacao();
+  for (const [nome, ids] of Object.entries(ABAS)) {
+    const ativa = nome === aba;
+    $(`aba-${nome}`).classList.toggle('ativa', ativa);
+    $(`aba-${nome}`).setAttribute('aria-selected', String(ativa));
+    for (const id of ids) $(id).hidden = !ativa;
+  }
+  if (aba === 'solicitacoes') desenharSolicitacao();
+  if (aba === 'situacao' || aba === 'analises') window.situacaoMostrar?.(aba);
 }
-$('aba-assistente').addEventListener('click', () => mostrarAba('assistente'));
-$('aba-solicitacoes').addEventListener('click', () => mostrarAba('solicitacoes'));
+for (const nome of Object.keys(ABAS)) $(`aba-${nome}`).addEventListener('click', () => mostrarAba(nome));
 
 // Chamados por sidepanel.js
 window.solicitacoesLogado = async function () {
@@ -79,6 +79,9 @@ window.solicitacoesLogado = async function () {
 window.solicitacoesDeslogado = function () {
   $('abas').hidden = true;
   $('solicitacoes').hidden = true;
+  $('situacao').hidden = true;
+  $('analises').hidden = true;
+  window.situacaoDeslogado?.();
   rascunhos = {};
   clientes = {};
   anexos = {};
@@ -86,7 +89,10 @@ window.solicitacoesDeslogado = function () {
 };
 window.solicitacoesTrocouAtendimento = function () {
   if (abaAtual === 'solicitacoes') desenharSolicitacao();
+  if (abaAtual === 'situacao' || abaAtual === 'analises') window.situacaoMostrar?.(abaAtual);
 };
+/** Documento do cliente deste atendimento já conhecido pela aba Solicitações. */
+window.docDoAtendimento = () => soDigitos(clientes[chaveAtual]?.documento || rascunhos[chaveAtual]?.doc || '');
 /** Perfil mudou (Huggy x CS Hub): aba ou tipo que saiu do perfil volta ao padrão. */
 window.solicitacoesTrocouPerfil = function () {
   const r = rascunhos[chaveAtual];

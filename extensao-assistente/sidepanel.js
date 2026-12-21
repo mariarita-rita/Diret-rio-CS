@@ -144,6 +144,8 @@ function mostrarLogin() {
   $('quem').textContent = '';
   $('abas').hidden = true;
   $('solicitacoes').hidden = true;
+  $('situacao').hidden = true;
+  $('analises').hidden = true;
 }
 function mostrarConversa() {
   $('tela-login').hidden = true;

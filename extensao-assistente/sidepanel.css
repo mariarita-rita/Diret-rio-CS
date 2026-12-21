@@ -105,3 +105,22 @@ button { font: inherit; cursor: pointer; }
 
 /* Elementos de outro perfil (suporte/CS): ver aplicarPerfil() em sidepanel.js. */
 .fora-do-perfil { display: none !important; }
+
+/* Abas Situação e Análises (perfil suporte) */
+.bloco .alerta { margin: 0 0 8px; padding: 6px 8px; border-radius: 6px; background: #fff7ed; color: #9a3412; font-size: 12px; }
+.ok-linha { margin: 0 0 8px; padding: 6px 8px; border-radius: 6px; background: #ecfdf5; color: #065f46; font-size: 12px; }
+.dado { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 3px 0; border-bottom: 1px dashed var(--borda); }
+.dado:last-child { border-bottom: none; }
+.dado .rotulo { color: var(--suave); }
+.dado span:last-child { text-align: right; }
+.boletos { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
+.boleto { display: grid; grid-template-columns: 80px 1fr auto; align-items: center; gap: 8px; font-size: 13px; padding: 3px 0; }
+.boleto .valor { text-align: right; }
+.selo { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; white-space: nowrap; background: var(--fundo); color: var(--suave); }
+.selo.pago { background: #ecfdf5; color: #065f46; }
+.selo.vencido { background: #fef2f2; color: #b91c1c; }
+.selo.a-vencer { background: #eff6ff; color: #1d4ed8; }
+.analise { border-left: 3px solid var(--borda); padding: 4px 0 6px 8px; margin-bottom: 8px; font-size: 13px; }
+.analise a { color: var(--azul); font-weight: 600; text-decoration: none; }
+.analise .meta { color: var(--suave); font-size: 12px; margin-top: 2px; }
+.solicitacoes .link { background: none; border: none; padding: 0; color: var(--azul); cursor: pointer; font-size: 12px; }
