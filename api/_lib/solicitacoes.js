@@ -34,6 +34,8 @@ import { clienteDoChat, ErroConfigHuggy, ErroHuggy } from './huggy.js';
 import { postarSlack, usuarioSlackPorEmail, escaparSlack, ErroConfigSlack, ErroSlack } from './slack.js';
 import { servicosDoCliente, planoGestorRotulo, registrarMencaoCancelamento, formatarDoc, categoriaServico, partesBrasilia } from './cancelamento.js';
 import { _interno as interCancelamento } from './cancelamento-painel.js';
+import { abrirEnvioDrive, arquivosDoFormulario, ErroConfigDrive, MAX_BYTES_DRIVE } from './drive.js';
+import { ErroGoogle } from './google.js';
 
 // ── Campos da lista "🚨 Análises - ISSUE" ─────────────────────────────────
 
@@ -293,6 +295,48 @@ export async function enviarSolicitacao(req, res, sessao) {
   }
 }
 
+/** Abre o envio de um arquivo grande direto para o Drive (ver drive.js). */
+export async function abrirEnvioParaDrive(req, res, sessao) {
+  let corpo;
+  try {
+    corpo = await lerCorpo(req, { limiteBytes: 8 * 1024 });
+  } catch (e) {
+    if (e instanceof ErroCorpo) return erro(res, 400, 'corpo_invalido', e.message);
+    throw e;
+  }
+  const doc = String(corpo?.doc || '').replace(/\D/g, '');
+  if (!documentoValido(doc)) return erro(res, 400, 'documento_invalido', 'Informe o CPF ou CNPJ do cliente antes de enviar o arquivo.');
+  const nome = texto(corpo?.nome, 400);
+  if (!nome) return erro(res, 400, 'nome', 'Arquivo sem nome.');
+  const tamanho = Number(corpo?.tamanho);
+  if (!Number.isSafeInteger(tamanho) || tamanho < 1) return erro(res, 400, 'tamanho', 'O arquivo está vazio.');
+  if (tamanho > MAX_BYTES_DRIVE) return erro(res, 400, 'tamanho', 'O arquivo passa de 5 GB.');
+  if (muitosEnvios(`drive:${sessao.email}`)) return erro(res, 429, 'muitos_envios', 'Muitos envios em pouco tempo. Aguarde alguns minutos.');
+  try {
+    const url = await abrirEnvioDrive({
+      doc,
+      razao: texto(corpo?.razao, 160),
+      nome,
+      mime: texto(corpo?.mime, 120),
+      tamanho,
+      autor: { nome: texto(sessao.nome, 80) || sessao.email, email: sessao.email },
+    });
+    return res.status(200).json({ url });
+  } catch (e) {
+    if (e instanceof ErroConfigDrive) {
+      console.error(`[solicitacoes] drive: ${e.message}`);
+      return erro(res, 503, 'drive_nao_conectado', 'O Google Drive não está conectado. Avise a gestão do CS.');
+    }
+    if (e instanceof ErroGoogle) {
+      const motivo = e.corpo?.error?.errors?.[0]?.reason || '';
+      console.error(`[solicitacoes] drive=${e.status} ${motivo}`);
+      if (motivo === 'storageQuotaExceeded') return erro(res, 502, 'drive_cheio', 'O Google Drive está sem espaço. Avise a gestão do CS.');
+      return erro(res, 502, 'erro_drive', 'Falha ao falar com o Google Drive. Tente de novo.');
+    }
+    throw e;
+  }
+}
+
 async function enviarAnalise(res, c, doc, huggyUrl, autor) {
   const produto = OPCOES_ANALISE.produtos[c.produto] ? c.produto : null;
   if (!produto) return erro(res, 400, 'produto', 'Escolha o produto.');
@@ -330,8 +374,10 @@ async function enviarAnalise(res, c, doc, huggyUrl, autor) {
   const quando = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
 
   // Descrição primeiro (é o que vai para o Jira); dados de origem no fim.
+  const arquivos = arquivosDoFormulario(c.arquivosDrive);
   const linhas = [
     descricao,
+    ...(arquivos.length ? ['', 'Arquivos no Google Drive:', ...arquivos.map((a) => `• [${a.nome}](${a.link})`)] : []),
     '',
     'Contato do cliente (confirmado no atendimento):',
     `• Nome: ${quemRelatou}`,

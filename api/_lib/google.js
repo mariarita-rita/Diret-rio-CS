@@ -37,6 +37,10 @@ const ESCOPOS_EMAIL = [
 // só LÊ os eventos do dia. Nada de criar evento nem de ler o Drive.
 const ESCOPOS_AGENDA = 'https://www.googleapis.com/auth/calendar.events.readonly';
 
+// Arquivos das análises (finalidade "drive"): drive.file só alcança o que o
+// próprio app criou, nunca o resto do Drive (ver _lib/drive.js).
+const ESCOPOS_DRIVE = 'https://www.googleapis.com/auth/drive.file';
+
 // Login (finalidade "login"): só identidade, sem acesso a dado nenhum do Google
 // — nada de refresh token, nada guardado. Usado pelo perfil "vendedor".
 const ESCOPOS_LOGIN = 'openid email profile';
@@ -114,7 +118,7 @@ export function verificarEstadoGoogle(token) {
   } catch {
     return null;
   }
-  if (!p || !['calendar', 'email', 'login', 'assistente', 'agenda'].includes(p.finalidade)) return null;
+  if (!p || !['calendar', 'email', 'login', 'assistente', 'agenda', 'drive'].includes(p.finalidade)) return null;
   if (p.alvo === undefined || p.alvo === null || typeof p.iat !== 'number') return null;
   if (Date.now() - p.iat > ESTADO_TTL_MS) return null;
   return { finalidade: p.finalidade, alvo: p.alvo };
@@ -127,7 +131,7 @@ export function urlAutorizacaoGoogle(finalidade, alvo) {
     client_id: clientId,
     redirect_uri: redirectUri,
     response_type: 'code',
-    scope: finalidade === 'login' || finalidade === 'assistente' ? ESCOPOS_LOGIN : finalidade === 'email' ? ESCOPOS_EMAIL : finalidade === 'agenda' ? ESCOPOS_AGENDA : ESCOPOS_CALENDAR,
+    scope: finalidade === 'login' || finalidade === 'assistente' ? ESCOPOS_LOGIN : finalidade === 'email' ? ESCOPOS_EMAIL : finalidade === 'agenda' ? ESCOPOS_AGENDA : finalidade === 'drive' ? ESCOPOS_DRIVE : ESCOPOS_CALENDAR,
     state: assinarEstadoGoogle(finalidade, alvo),
   });
   if (finalidade === 'assistente') {

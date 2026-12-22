@@ -58,6 +58,10 @@ ABA "SOLICITAÇÕES"
   escreve o título e a descrição e confirma com o cliente nome, e-mail e
   WhatsApp do contato (obrigatórios pela IT-SUP-002). O ID da conversa do
   Huggy entra no título sozinho. Aceita até 3 prints (1,5 MB cada).
+- Arquivo grande (backup, vídeo, TXT, XML): em Abrir análise, clique em
+  "Enviar arquivo grande". Até 5 GB cada. Ele vai para o Google Drive e o link
+  entra na análise sozinho. Não feche o painel até terminar. "Tirar" remove só
+  o link; o arquivo continua no Drive.
 - Pedido de cancelamento: quando o cliente menciona cancelar (ou outro setor
   avisa), registre aqui. O caso vai para o gerente de contas no Painel de
   Cancelamentos. NÃO envie o formulário de cancelamento ao cliente: o gerente

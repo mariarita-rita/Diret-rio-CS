@@ -124,3 +124,10 @@ button { font: inherit; cursor: pointer; }
 .analise a { color: var(--azul); font-weight: 600; text-decoration: none; }
 .analise .meta { color: var(--suave); font-size: 12px; margin-top: 2px; }
 .solicitacoes .link { background: none; border: none; padding: 0; color: var(--azul); cursor: pointer; font-size: 12px; }
+
+/* Envio de arquivo grande para o Drive (análise) */
+.drive-lista { font-size: 12px; }
+.drive-item { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+.drive-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drive-lista progress { width: 100%; height: 6px; accent-color: var(--azul); }
+.drive-erro { color: var(--erro); margin-bottom: 4px; }

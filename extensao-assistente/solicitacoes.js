@@ -82,6 +82,7 @@ window.solicitacoesDeslogado = function () {
   $('situacao').hidden = true;
   $('analises').hidden = true;
   window.situacaoDeslogado?.();
+  window.driveLimpar?.();
   rascunhos = {};
   clientes = {};
   anexos = {};
@@ -320,7 +321,7 @@ function camposAnalise(caixa, c) {
     const a = anexos[chaveAtual] || [];
     lista.textContent = a.length
       ? a.map((x) => x.nome).join(', ')
-      : 'Prints do caminho, dos filtros e do erro (até 3, imagem ou PDF, 1,5 MB cada). Sem print, justifique na descrição. Backup, TXT, XML ou vídeo: anexe no card do ClickUp ou mande o link do Drive na descrição.';
+      : 'Prints do caminho, dos filtros e do erro (até 3, imagem ou PDF, 1,5 MB cada). Sem print, justifique na descrição. Backup, TXT, XML ou vídeo: use "Enviar arquivo grande", abaixo.';
   };
   const input = el('input', { type: 'file', multiple: true, accept: 'image/png,image/jpeg,image/webp,image/gif,application/pdf' });
   input.addEventListener('change', async () => {
@@ -348,6 +349,7 @@ function camposAnalise(caixa, c) {
   rot.append(el('span', { className: 'opcional', textContent: '(opcional)' }));
   caixa.append(el('div', { className: 'campo' }, [rot, input, lista, limpar]));
   desenharLista();
+  window.campoArquivoGrande(caixa);
 }
 
 function camposCancelamento(caixa, c) {
@@ -429,6 +431,7 @@ function desenharSolicitacao() {
   if (r.tipo === 'analise') camposAnalise(caixa, dados);
   else if (r.tipo === 'cancelamento') camposCancelamento(caixa, dados);
   else camposSlack(caixa, r.tipo, dados);
+  if (r.tipo === 'analise') driveDesenhar(chaveAtual);
   if (r.resultado) mostrarOk(r.resultado);
   else $('sol-ok').hidden = true;
 }
@@ -475,6 +478,7 @@ async function enviarSolicitacao(ev) {
   const chave = chaveAtual;
   const problema = validar(r);
   if (problema) return mostrarErroSol(problema);
+  if (r.tipo === 'analise' && window.driveEmAndamento(chave)) return mostrarErroSol('Espere o arquivo terminar de subir para o Drive ou cancele o envio.');
   mostrarErroSol('');
   // Link e nº do chat só quando a solicitação sai de um atendimento do Huggy.
   const ctx = window.contextoDoPainel?.();
@@ -549,6 +553,7 @@ $('sol-doc').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.
 $('sol-form').addEventListener('submit', enviarSolicitacao);
 $('sol-limpar').addEventListener('click', () => {
   const r = rascunhoAtual();
+  window.driveLimpar(chaveAtual);
   rascunhos[chaveAtual] = { tipo: r.tipo, doc: r.doc, c: {} };
   anexos[chaveAtual] = [];
   salvarRascunhos();

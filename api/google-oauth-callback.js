@@ -24,9 +24,10 @@ import {
 import { assinarSessao, cookieSessao } from './_lib/auth.js';
 import { assinarTokenAssistente, emailAssistentePermitido } from './_lib/assistente.js';
 import { salvarTokenGoogle, salvarTokenEmail, salvarTokenAgenda } from './_lib/clickup.js';
+import { concluirConexaoDrive } from './_lib/drive.js';
 
-const DESTINOS_OK = { calendar: '/implantacao-waipe.html?googleConectado=1', email: '/implantacao-waipe.html?emailConectado=1', agenda: '/agenda-conectada.html' };
-const DESTINOS_ERRO = { calendar: '/implantacao-waipe.html?googleErro=1', email: '/implantacao-waipe.html?emailErro=1', agenda: '/agenda-conectada.html#erro' };
+const DESTINOS_OK = { calendar: '/implantacao-waipe.html?googleConectado=1', email: '/implantacao-waipe.html?emailConectado=1', agenda: '/agenda-conectada.html', drive: '/drive-conectado.html' };
+const DESTINOS_ERRO = { calendar: '/implantacao-waipe.html?googleErro=1', email: '/implantacao-waipe.html?emailErro=1', agenda: '/agenda-conectada.html#erro', drive: '/drive-conectado.html#erro' };
 const DESTINO_LOGIN_ERRO = '/implantacao-waipe.html?loginGoogleErro=1';
 const DESTINO_ERRO = '/implantacao-waipe.html?googleErro=1';
 const DESTINO_ASSISTENTE_ERRO = '/assistente-conectado.html#erro=falha'; // fallback quando nem o `state` deu pra validar (nao sabemos a finalidade)
@@ -116,6 +117,8 @@ export default async function handler(req, res) {
 
     if (estado.finalidade === 'agenda') {
       await salvarTokenAgenda(estado.alvo, tokens.refresh_token);
+    } else if (estado.finalidade === 'drive') {
+      await concluirConexaoDrive({ refreshToken: tokens.refresh_token, accessToken: tokens.access_token });
     } else if (estado.finalidade === 'email') {
       const emailConectado = await obterEmailConectado(tokens.access_token);
       if (!emailConectado) return redirecionar(res, destinoErro);
