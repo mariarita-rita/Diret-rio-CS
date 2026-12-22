@@ -274,7 +274,7 @@ export function textoRetorno(p) {
   const r = p.retorno;
   if (!r) return '';
   const quando = r.em ? new Date(r.em).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '';
-  const canal = { link: 'pela página de renovação', whatsapp: 'pelo WhatsApp', manual: 'registrado pelo CS', pagamento: 'pelo pagamento do boleto reajustado' }[r.canal] || '';
+  const canal = { link: 'pela página de renovação', email: 'pelo e-mail, na página de renovação', whatsapp: 'pelo WhatsApp', manual: 'registrado pelo CS', pagamento: 'pelo pagamento do boleto reajustado' }[r.canal] || '';
   if (r.tipo === 'aceite') return `Retorno: cliente ACEITOU a renovação ${canal}${quando ? ` em ${quando}` : ''}.`;
   if (r.tipo === 'proposta') return `Retorno: renovação negociada ${canal}, valor de ${brl(r.valor)}${quando ? ` em ${quando}` : ''}.`;
   return '';

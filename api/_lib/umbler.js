@@ -91,6 +91,15 @@ export async function garantirConversa(contactId) {
   };
 }
 
+/** Telefone (E.164) e nome do contato de uma conversa do uTalk, ou null. */
+export async function celularDoChatUtalk(chatId) {
+  if (!/^[\w-]{6,40}$/.test(String(chatId || ''))) return null;
+  const { organizationId } = credenciais();
+  const chat = await request(`/v1/chats/${chatId}/?${new URLSearchParams({ organizationId })}`);
+  const celular = telefoneParaE164(chat?.contact?.phoneNumber);
+  return celular ? { celular, nome: String(chat.contact.name || '').trim() } : null;
+}
+
 /** Manda uma mensagem de texto livre na conversa. Devolve o id da mensagem enviada. */
 export async function enviarMensagem(chatId, mensagem) {
   const { organizationId } = credenciais();

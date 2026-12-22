@@ -6,7 +6,10 @@
 //        { t, acao: 'aceitar' }
 //        { t, acao: 'propor', valor, comentario? }                  (motivo = preço)
 //        { t, acao: 'recusar', motivo, comentario? }                (outros motivos)
+//        { t, acao: 'diagnostico', quer }                           (pede o diagnóstico gratuito; não é resposta)
 //        { t, acao: 'aceitar-contra' } | { t, acao: 'nao-renovar' } (resposta à contraproposta)
+//        o=email no link/corpo -> conta como clique e aceite vindos do e-mail
+//   GET  /api/formulario-tributario?form=renovacao-abertura&t=<token> -> imagem de 1px do e-mail
 //
 // Rotina do Waipe (chave de máquina no cabeçalho x-chave-renovacao, igual a
 // RENOVACAO_CHAVE_WAIPE na Vercel):
@@ -35,10 +38,12 @@ import {
   contatosComWhats,
   gravarCaso,
   mandarWhats,
+  meta,
   modelosMensagem,
   opcaoPorNome,
   verificarTokenRenovacao,
 } from './renovacao-nucleo.js';
+import { gravarCampo } from './clickup.js';
 import { dispararLote } from './renovacao-painel.js';
 
 const { brl, r2 } = formatar;
@@ -105,6 +110,24 @@ function estadoParaCliente(caso, calc) {
   return { estado: 'aberto' };
 }
 
+/**
+ * Produtos que o cliente já usa (itens do boleto e aplicativos do
+ * LondriConnect) e o perfil da apresentação: quem tem Unique é contador.
+ */
+export function ecossistema(caso, calc) {
+  const txt = [...calc.linhas.map((l) => `${l.nome} ${l.produto || ''}`), String(caso.painel?.aplicativos || '')]
+    .join(' | ').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const usa = [];
+  if (calc.linhas.some((l) => String(l.chave || '').startsWith('gestor-') && !l.usuario) || /gestor/.test(txt)) usa.push('gestor');
+  if (/bime app|bime mob|vendedor externo/.test(txt)) usa.push('app');
+  if (/\bbime\b(?! (app|mob))/.test(txt)) usa.push('bime');
+  if (/simplaz/.test(txt)) usa.push('simplaz');
+  if (/waipe/.test(txt)) usa.push('waipe');
+  if (/\bhub\b|marketplace/.test(txt)) usa.push('hub');
+  if (/unique/.test(txt)) usa.push('unique');
+  return { usa, perfil: usa.includes('unique') ? 'contador' : 'empresario' };
+}
+
 async function ver(req, res) {
   if (estourou(ipCliente(req), 60, 10 * 60 * 1000)) return erro(res, 429, 'muitas_tentativas', 'Muitos acessos seguidos. Aguarde alguns minutos.');
   const r = await casoDoToken(res, req.query?.t);
@@ -112,8 +135,12 @@ async function ver(req, res) {
   const { caso, m } = r;
   const config = await configDoMes(caso.mes, m);
   const calc = calculoDoCaso(caso, config);
-  if (!caso.painel?.abriuEm) {
-    await gravarCaso(caso, m, { painel: { ...caso.painel, abriuEm: Date.now() }, config }).catch(() => {});
+  const p = caso.painel || {};
+  const agora = Date.now();
+  const clicouAgora = req.query?.o === 'email' && p.email?.em && !p.email.clicouEm;
+  if (!p.abriuEm || clicouAgora) {
+    const email = clicouAgora ? { ...p.email, clicouEm: agora, abriuEm: p.email.abriuEm || agora } : p.email;
+    await gravarCaso(caso, m, { painel: { ...p, abriuEm: p.abriuEm || agora, ...(email ? { email } : {}) }, config }).catch(() => {});
   }
   return res.status(200).json({
     razao: caso.razao,
@@ -123,6 +150,8 @@ async function ver(req, res) {
     nova: calc.final.nova,
     itens: calc.linhas.map((l) => ({ nome: l.produto || l.nome, atual: l.valor, novo: l.novo, reajustado: r2(l.novo - l.valor) > 0 })),
     motivos: Object.entries(MOTIVOS).map(([id, nome]) => ({ id, nome })),
+    ...ecossistema(caso, calc),
+    diagnostico: !!p.diagnostico,
     ...estadoParaCliente(caso, calc),
   });
 }
@@ -155,6 +184,7 @@ async function responder(req, res) {
   const calc = calculoDoCaso(caso, config);
   const est = estadoParaCliente(caso, calc);
   const acao = String(corpo.acao || '');
+  const canal = corpo.o === 'email' && caso.painel?.email?.em ? 'email' : 'link';
   const comentario = texto(corpo.comentario, 1000);
   const agora = Date.now();
   const autor = 'Cliente (página de renovação)';
@@ -164,12 +194,21 @@ async function responder(req, res) {
   let registro = '';
   let resposta = {};
 
+  if (acao === 'diagnostico') {
+    const quer = corpo.quer === true;
+    if (quer !== !!painel.diagnostico) {
+      painel.diagnostico = quer ? { em: agora } : null;
+      await gravarCaso(caso, m, { painel, config, autor, comentario: quer ? 'Cliente pediu o DIAGNÓSTICO GRATUITO com o gerente de contas pela página de renovação.' : 'Cliente desmarcou o pedido de diagnóstico gratuito.' });
+    }
+    return res.status(200).json({ ok: true });
+  }
+
   const aberto = est.estado === 'aberto';
   const contra = est.estado === 'contraproposta';
   if (!aberto && !contra) return erro(res, 409, 'ja_respondido', 'Esta renovação já foi respondida. Obrigado!');
 
   if (acao === 'aceitar' && aberto) {
-    painel = { ...painel, aceitePor: 'link', retorno: { tipo: 'aceite', canal: 'link', em: agora } };
+    painel = { ...painel, aceitePor: 'link', retorno: { tipo: 'aceite', canal, em: agora } };
     status = ETAPA.apto;
     extra.assinatura = agora;
     registro = `Cliente ACEITOU a renovação pela página (${brl(calc.final.nova)}).`;
@@ -184,7 +223,7 @@ async function responder(req, res) {
     if (motivoOp) extra.motivoId = motivoOp.id;
     if (valor >= calc.minimo || valor >= calc.final.nova) {
       const final = Math.min(valor, calc.final.nova);
-      painel = { ...painel, negociado: { valor: final, origem: 'proposta', em: agora }, aceitePor: 'proposta', retorno: { tipo: 'proposta', canal: 'link', valor: final, em: agora } };
+      painel = { ...painel, negociado: { valor: final, origem: 'proposta', em: agora }, aceitePor: 'proposta', retorno: { tipo: 'proposta', canal, valor: final, em: agora } };
       status = ETAPA.apto;
       extra.assinatura = agora;
       registro = `Cliente propôs ${brl(valor)} e a proposta foi aceita automaticamente (igual ou acima do mínimo).${comentario ? `\nComentário: ${comentario}` : ''}`;
@@ -214,7 +253,7 @@ async function responder(req, res) {
     resposta = { resultado: 'nao_aceitou' };
   } else if (acao === 'aceitar-contra' && contra) {
     const valor = r2(painel.contra.valor);
-    painel = { ...painel, negociado: { valor, origem: 'contraproposta', em: agora }, aceitePor: 'proposta', retorno: { tipo: 'proposta', canal: 'link', valor, em: agora } };
+    painel = { ...painel, negociado: { valor, origem: 'contraproposta', em: agora }, aceitePor: 'proposta', retorno: { tipo: 'proposta', canal, valor, em: agora } };
     status = ETAPA.apto;
     extra.assinatura = agora;
     registro = `Cliente ACEITOU a contraproposta de ${brl(valor)}.`;
@@ -233,6 +272,33 @@ async function responder(req, res) {
   }
   await gravarCaso(caso, m, { painel, status, config, extra, autor, comentario: registro });
   return res.status(200).json({ ok: true, ...resposta });
+}
+
+const PIXEL = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+const aberturas = new Set();
+
+/** Imagem do e-mail: marca a primeira abertura e sempre devolve o GIF. */
+export async function tratarAberturaEmail(req, res) {
+  const tk = verificarTokenRenovacao(req.query?.t);
+  const chave = tk && `${tk.taskId}.${tk.emitidoEm}`;
+  if (tk && !tk.expirado && !aberturas.has(chave) && !estourou(ipCliente(req), 120, 10 * 60 * 1000)) {
+    try {
+      const [r, m] = await Promise.all([carregarCaso(tk.taskId), meta()]);
+      const p = r?.caso.painel;
+      if (p?.email?.em && !p.email.abriuEm && Number(p.linkEmitidoEm) === tk.emitidoEm) {
+        await gravarCampo(tk.taskId, m.ids.painel, JSON.stringify({ ...p, email: { ...p.email, abriuEm: Date.now() } }));
+      }
+      if (p?.email?.em) {
+        if (aberturas.size > 5000) aberturas.clear();
+        aberturas.add(chave);
+      }
+    } catch (e) {
+      console.error(`[renovacao] abertura de e-mail: ${e?.name} ${e?.status || ''}`);
+    }
+  }
+  res.setHeader('Content-Type', 'image/gif');
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  return res.status(200).end(PIXEL);
 }
 
 export async function tratarPaginaRenovacao(req, res) {
