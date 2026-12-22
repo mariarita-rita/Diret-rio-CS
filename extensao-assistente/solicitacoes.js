@@ -13,13 +13,17 @@ const TIPOS = {
   analise: { ajuda: 'Cria a tarefa em "Análises - ISSUE" (status novo pedido) no ClickUp.', botao: 'Abrir análise' },
   cancelamento: { ajuda: 'Cria o caso no Painel de Cancelamentos para o gerente de contas falar com o cliente. O cliente não recebe formulário agora.', botao: 'Registrar pedido' },
   financeiro: { ajuda: 'Envia para o canal #atend-financeiro no Slack. As respostas chegam na thread.', botao: 'Enviar ao financeiro' },
+  squad: { ajuda: 'Envia a dúvida para o canal do squad no Slack: Gestor e Bime em #squad-gestor1, Unique em #squad-tech-unique. O CPF/CNPJ é opcional.', botao: 'Enviar para o squad' },
+  comercial: { ajuda: 'Envia para o canal #sales-cs no Slack. Só para venda nova: não tem outro CNPJ contratado, ou tem e vai manter todos ativos. Troca, upgrade ou cancelamento de um CNPJ é com o gerente de contas. O CPF/CNPJ é opcional.', botao: 'Enviar para o Comercial' },
   cs: { ajuda: 'Envia para o canal #cs-e-atendimento no Slack. As respostas chegam na thread.', botao: 'Enviar ao CS' },
 };
 const PRODUTOS = ['Gestor', 'Unique', 'Simplaz', 'Bime', 'Analytics', 'IA', 'Workspace', 'Núcleo', 'Infra'];
 const ASSUNTOS = {
-  financeiro: [['boleto', '2ª via de boleto'], ['desbloqueio', 'Desbloqueio de acesso'], ['outro', 'Outro assunto financeiro']],
+  financeiro: [['boleto', '2ª via de boleto'], ['desbloqueio', 'Desbloqueio de acesso'], ['comprovante', 'Comprovante de pagamento para desbloqueio'], ['outro', 'Outro assunto financeiro']],
   cs: [['treinamento', 'Treinamento'], ['contato', 'Contato do gerente de contas'], ['negociacao', 'Negociação']],
 };
+const PRODUTOS_SQUAD = ['Gestor', 'Bime', 'Unique'];
+const DOC_OPCIONAL = ['squad', 'comercial'];
 const MODELO_ANALISE = '1. O que o usuário pretendia fazer? (A Jornada)\n\n2. O que ocorreu de errado? (O Sintoma)\n\n3. Como deveria ser o resultado? (A Regra)\n\n4. Abrangência:\n\n5. Testes realizados:\n\n6. Evidências e arquivos:';
 // Campos que vêm do cadastro do cliente (trocam quando se busca outro CPF/CNPJ).
 const CAMPOS_DO_CLIENTE = ['razao', 'idNucleo', 'versao', 'nrSerie', 'emailLogin', 'ambiente', 'produto', 'servicos'];
@@ -33,7 +37,8 @@ const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 let rascunhos = {}; // chave do atendimento -> rascunho
 let clientes = {}; // chave do atendimento -> dados do cliente (só na memória do painel)
-let anexos = {}; // chave -> [{ nome, mime, base64 }]
+let anexos = {}; // "chave|tipo" -> [{ nome, mime, base64 }] (o print da análise não vai junto para o financeiro)
+const chaveAnexos = (chave, tipo) => `${chave}|${tipo}`;
 let abaAtual = 'assistente';
 let enviandoSol = false;
 
@@ -111,9 +116,28 @@ function docDoCsHub() {
   return ctx?.origem === 'cshub' && ctx.id === chaveAtual ? String(ctx.doc || '') : null;
 }
 
+/** 'squad' ou 'comercial' quando o bloco do assistente começa com a linha de destino. */
+window.destinoDoTexto = (texto) => {
+  if (/^\s*d[úu]vida para o squad\s*:/i.test(texto)) return 'squad';
+  if (/^\s*venda nova para o comercial/i.test(texto)) return 'comercial';
+  return null;
+};
+
 /** Botão "Usar no formulário" das respostas do assistente. */
 window.usarNoFormulario = function (texto) {
   const r = rascunhoAtual();
+  // Dúvida para o squad e venda nova: a primeira linha diz o destino.
+  const destino = window.destinoDoTexto(texto);
+  if (destino) {
+    const [primeira, ...resto] = texto.trim().split('\n');
+    r.tipo = destino;
+    delete r.resultado;
+    r.c[destino === 'squad' ? 'duvida' : 'interesse'] = resto.join('\n').trim();
+    if (destino === 'squad') r.c.produtoSquad = PRODUTOS_SQUAD.find((p) => new RegExp(`\\b${p}\\b`, 'i').test(primeira)) || '';
+    salvarRascunhos();
+    mostrarAba('solicitacoes');
+    return;
+  }
   // Texto com a estrutura de análise vai sempre para "Abrir análise"; o resto, para o tipo escolhido.
   if (/\(a jornada\)|\(o sintoma\)|\(a regra\)|abrang[êe]ncia|passo a passo|resultado esperado/i.test(texto)) r.tipo = 'analise';
   else if (!r.tipo) r.tipo = 'cancelamento';
@@ -316,16 +340,21 @@ function camposAnalise(caixa, c) {
     el('p', { className: 'pequeno', textContent: `Solicitante da análise: ${nomeUsuario || 'você'} (quem está logado na extensão).` }),
   );
 
+  campoAnexos(caixa, 'analise', 'Prints do caminho, dos filtros e do erro (até 3, imagem ou PDF, 1,5 MB cada). Sem print, justifique na descrição. Backup, TXT, XML ou vídeo: use "Enviar arquivo grande", abaixo.');
+  window.campoArquivoGrande(caixa);
+}
+
+/** Anexos pequenos (imagem ou PDF), guardados só enquanto o painel está aberto. */
+function campoAnexos(caixa, tipo, ajuda, obrigatorio) {
+  const chave = chaveAnexos(chaveAtual, tipo);
   const lista = el('div', { className: 'anexos-lista' });
   const desenharLista = () => {
-    const a = anexos[chaveAtual] || [];
-    lista.textContent = a.length
-      ? a.map((x) => x.nome).join(', ')
-      : 'Prints do caminho, dos filtros e do erro (até 3, imagem ou PDF, 1,5 MB cada). Sem print, justifique na descrição. Backup, TXT, XML ou vídeo: use "Enviar arquivo grande", abaixo.';
+    const a = anexos[chave] || [];
+    lista.textContent = a.length ? a.map((x) => x.nome).join(', ') : ajuda;
   };
   const input = el('input', { type: 'file', multiple: true, accept: 'image/png,image/jpeg,image/webp,image/gif,application/pdf' });
   input.addEventListener('change', async () => {
-    const lst = (anexos[chaveAtual] ||= []);
+    const lst = (anexos[chave] ||= []);
     for (const f of input.files) {
       if (lst.length >= MAX_ANEXOS) break;
       if (f.size > MAX_BYTES_ANEXO) {
@@ -344,12 +373,11 @@ function camposAnalise(caixa, c) {
     desenharLista();
   });
   const limpar = el('button', { type: 'button', className: 'link', textContent: 'Remover anexos' });
-  limpar.addEventListener('click', () => { anexos[chaveAtual] = []; desenharLista(); });
-  const rot = el('div', { className: 'rotulo', textContent: 'Anexos ' });
-  rot.append(el('span', { className: 'opcional', textContent: '(opcional)' }));
+  limpar.addEventListener('click', () => { anexos[chave] = []; desenharLista(); });
+  const rot = el('div', { className: 'rotulo', textContent: obrigatorio ? 'Anexos *' : 'Anexos ' });
+  if (!obrigatorio) rot.append(el('span', { className: 'opcional', textContent: '(opcional)' }));
   caixa.append(el('div', { className: 'campo' }, [rot, input, lista, limpar]));
   desenharLista();
-  window.campoArquivoGrande(caixa);
 }
 
 function camposCancelamento(caixa, c) {
@@ -385,11 +413,36 @@ function camposCancelamento(caixa, c) {
   caixa.append(el('p', { className: 'pequeno', textContent: 'O gerente de contas recebe o caso e entra em contato. Se o cliente quiser formalizar, ele confirma depois por um link, sem refazer o formulário.' }));
 }
 
-function camposSlack(caixa, tipo, c) {
+function camposSquad(caixa) {
   caixa.append(
-    campo('Assunto *', selecao([['', 'Escolha…'], ...ASSUNTOS[tipo]], 'assunto', '')),
+    campo('Produto *', selecao([['', 'Escolha…'], ...PRODUTOS_SQUAD], 'produtoSquad', '')),
+    campo('Dúvida *', area('duvida', { className: 'grande', maxLength: 3000, placeholder: 'A pergunta em uma frase. Depois: tela e caminho, o que o cliente precisa fazer, o que você já verificou e a mensagem de erro, se houver.' })),
+    el('p', { className: 'pequeno', textContent: 'Quer ajuda para escrever? Peça ao assistente: "escreve a dúvida para o squad". Erro já confirmado no sistema vai por análise.' }),
+  );
+}
+
+function camposComercial(caixa, c) {
+  caixa.append(
+    campo('Nome de quem quer contratar *', texto('leadNome', c?.contato || '', { maxLength: 120 })),
+    el('div', { className: 'dupla' }, [
+      campo('WhatsApp com DDD *', texto('leadWhats', '', { inputMode: 'tel', maxLength: 20, placeholder: '(43) 99999-9999' })),
+      campo('Empresa', texto('leadEmpresa', '', { maxLength: 160 })),
+    ]),
+    campo('O que quer contratar *', area('interesse', { maxLength: 3000, placeholder: 'Ex.: abriu uma segunda loja e quer o Gestor para o CNPJ novo, mantendo o atual.' })),
+  );
+}
+
+function camposSlack(caixa, tipo, c) {
+  const selAssunto = selecao([['', 'Escolha…'], ...ASSUNTOS[tipo]], 'assunto', '');
+  if (tipo === 'financeiro') selAssunto.addEventListener('change', () => desenharSolicitacao());
+  caixa.append(
+    campo('Assunto *', selAssunto),
     campo('Detalhe *', area('detalhe', { maxLength: 3000, placeholder: tipo === 'financeiro' ? 'Ex.: cliente pediu 2ª via do boleto de dezembro com novo vencimento.' : 'Ex.: cliente quer treinamento do módulo fiscal para 2 usuários.' })),
   );
+  if (tipo === 'financeiro') {
+    const comprovante = rascunhoAtual().c.assunto === 'comprovante';
+    campoAnexos(caixa, 'financeiro', comprovante ? 'Comprovante em imagem ou PDF (até 3, 1,5 MB cada). Vai na thread da mensagem.' : 'Imagem ou PDF (até 3, 1,5 MB cada). Vai na thread da mensagem.', comprovante);
+  }
   const u = ligar(el('input', { type: 'checkbox' }), 'urgente', false);
   caixa.append(el('label', { className: 'campo', style: 'flex-direction:row;align-items:center;gap:6px;font-size:12px' }, [u, 'Urgente']));
   if (tipo === 'cs' && c?.gerente) caixa.append(el('p', { className: 'pequeno', textContent: `Gerente de contas: ${c.gerente}.` }));
@@ -430,6 +483,8 @@ function desenharSolicitacao() {
   const dados = c && c.encontrado ? c : null;
   if (r.tipo === 'analise') camposAnalise(caixa, dados);
   else if (r.tipo === 'cancelamento') camposCancelamento(caixa, dados);
+  else if (r.tipo === 'squad') camposSquad(caixa);
+  else if (r.tipo === 'comercial') camposComercial(caixa, dados);
   else camposSlack(caixa, r.tipo, dados);
   if (r.tipo === 'analise') driveDesenhar(chaveAtual);
   if (r.resultado) mostrarOk(r.resultado);
@@ -451,7 +506,18 @@ function mostrarOk(res) {
 // ── Envio ─────────────────────────────────────────────────────────────────
 function validar(r) {
   const c = r.c;
-  if (soDigitos(r.doc).length !== 11 && soDigitos(r.doc).length !== 14) return 'Informe e busque o CPF/CNPJ do cliente.';
+  const nDoc = soDigitos(r.doc).length;
+  if (nDoc !== 11 && nDoc !== 14 && !(DOC_OPCIONAL.includes(r.tipo) && !nDoc)) return 'Informe e busque o CPF/CNPJ do cliente.';
+  if (r.tipo === 'squad') {
+    if (!c.produtoSquad) return 'Escolha o produto da dúvida.';
+    if (String(c.duvida || '').trim().length < 15) return 'Escreva a dúvida com mais detalhes.';
+  }
+  if (r.tipo === 'comercial') {
+    if (String(c.leadNome || '').trim().length < 2) return 'Informe o nome de quem quer contratar.';
+    const f = soDigitos(c.leadWhats).length;
+    if (f < 10 || f > 13) return 'Informe o WhatsApp com DDD.';
+    if (String(c.interesse || '').trim().length < 5) return 'Conte o que a pessoa quer contratar.';
+  }
   if (r.tipo === 'analise') {
     if (!String(c.razao || clienteAtual()?.razao || '').trim()) return 'Informe a razão social.';
     if (String(c.titulo || '').trim().length < 5) return 'Escreva o assunto (título do problema).';
@@ -468,6 +534,7 @@ function validar(r) {
   if (r.tipo === 'cancelamento' && c.origem === 'interno' && !String(c.setor || '').trim()) return 'Informe de qual setor veio o pedido.';
   if ((r.tipo === 'financeiro' || r.tipo === 'cs') && !c.assunto) return 'Escolha o assunto.';
   if ((r.tipo === 'financeiro' || r.tipo === 'cs') && String(c.detalhe || '').trim().length < 5) return 'Descreva a solicitação.';
+  if (r.tipo === 'financeiro' && c.assunto === 'comprovante' && !anexos[chaveAnexos(chaveAtual, 'financeiro')]?.length) return 'Anexe o comprovante de pagamento.';
   return null;
 }
 
@@ -486,9 +553,9 @@ async function enviarSolicitacao(ev) {
   const huggyUrl = doHuggy ? ctx.url || '' : '';
   const corpo = { tipo: r.tipo, doc: soDigitos(r.doc), huggyUrl, ...r.c };
   if (r.tipo === 'analise') {
-    corpo.anexos = anexos[chave] || [];
     if (doHuggy) corpo.huggyId = String(chave);
   }
+  if (r.tipo === 'analise' || r.tipo === 'financeiro') corpo.anexos = anexos[chaveAnexos(chave, r.tipo)] || [];
   if (r.tipo === 'cancelamento') corpo.servicos = r.c.servicos || [];
   if (r.tipo === 'financeiro' || r.tipo === 'cs') corpo.urgente = r.c.urgente === true;
 
@@ -516,11 +583,11 @@ async function enviarSolicitacao(ev) {
     } else if (j.tipo === 'cancelamento') {
       res = { texto: j.existente ? 'O cliente já tinha caso aberto: o pedido foi registrado como comentário nele.' : `Caso criado no Painel de Cancelamentos${j.gerente ? ` para ${j.gerente}` : ''}.`, link: 'https://diretoriocs.vercel.app/cancelamentos.html', rotuloLink: 'Abrir o painel' };
     } else {
-      res = { texto: `Enviado ao Slack.${j.marcado ? ' Você foi marcado na mensagem e será avisado das respostas.' : ''}`, link: j.link, rotuloLink: 'Abrir no Slack' };
+      res = { texto: `Enviado ao Slack${j.canal ? ` (${j.canal})` : ''}.${j.anexosFalharam ? ` ${j.anexosFalharam} anexo(s) não subiram: abra a mensagem no Slack e anexe na thread.` : ''}${j.marcado ? ' Você foi marcado na mensagem e será avisado das respostas.' : ''}`, link: j.link, rotuloLink: 'Abrir no Slack' };
     }
     // Rascunho limpo; o resultado fica visível até a próxima solicitação.
     rascunhos[chave] = { tipo: r.tipo, doc: r.doc, c: {}, resultado: res };
-    anexos[chave] = [];
+    anexos[chaveAnexos(chave, r.tipo)] = [];
     salvarRascunhos();
     if (chave === chaveAtual) desenharSolicitacao();
   } catch (e) {
@@ -555,7 +622,7 @@ $('sol-limpar').addEventListener('click', () => {
   const r = rascunhoAtual();
   window.driveLimpar(chaveAtual);
   rascunhos[chaveAtual] = { tipo: r.tipo, doc: r.doc, c: {} };
-  anexos[chaveAtual] = [];
+  if (r.tipo) anexos[chaveAnexos(chaveAtual, r.tipo)] = [];
   salvarRascunhos();
   desenharSolicitacao();
 });

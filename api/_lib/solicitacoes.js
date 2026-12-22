@@ -3,7 +3,8 @@
 //   GET  /api/ia?action=assistente-cliente&chat=<id Huggy>   (ou &doc=<CPF/CNPJ>)
 //        -> dados do cliente para preencher os formulários
 //   POST /api/ia?action=assistente-solicitar   { tipo, doc, chat?, huggyUrl?, ... }
-//        tipo: analise | cancelamento | financeiro | cs
+//        tipo: analise | cancelamento | financeiro | cs | squad | comercial
+//        (squad e comercial aceitam ficar sem CPF/CNPJ)
 //   GET  /api/ia?action=assistente-situacao&chat=<id Huggy>  (ou &doc=)
 //        -> abas "Situação do cliente" e "Análises" (só perfil suporte)
 //
@@ -31,7 +32,7 @@ import {
 } from './clickup.js';
 import { dadosClientePorDocumento, documentoValido, ErroConfigLondriConnect } from './londriconnect.js';
 import { clienteDoChat, ErroConfigHuggy, ErroHuggy } from './huggy.js';
-import { postarSlack, usuarioSlackPorEmail, escaparSlack, ErroConfigSlack, ErroSlack } from './slack.js';
+import { postarSlack, anexarNaThread, canalSlack, usuarioSlackPorEmail, escaparSlack, ErroConfigSlack, ErroSlack } from './slack.js';
 import { servicosDoCliente, planoGestorRotulo, registrarMencaoCancelamento, formatarDoc, categoriaServico, partesBrasilia } from './cancelamento.js';
 import { _interno as interCancelamento } from './cancelamento-painel.js';
 import { abrirEnvioDrive, arquivosDoFormulario, ErroConfigDrive, MAX_BYTES_DRIVE } from './drive.js';
@@ -82,8 +83,16 @@ export const OPCOES_ANALISE = {
 };
 
 const ASSUNTOS = {
-  financeiro: { boleto: '2ª via de boleto', desbloqueio: 'Desbloqueio de acesso', outro: 'Outro assunto financeiro' },
+  financeiro: { boleto: '2ª via de boleto', desbloqueio: 'Desbloqueio de acesso', comprovante: 'Comprovante de pagamento para desbloqueio', outro: 'Outro assunto financeiro' },
   cs: { treinamento: 'Treinamento', contato: 'Contato do gerente de contas', negociacao: 'Negociação' },
+};
+
+// Canais de dúvida dos squads (base interna, "Canais do Slack"). Produto fora
+// daqui não tem canal definido: a dúvida vai para a supervisão.
+const SQUADS = {
+  Gestor: { destino: 'squad-gestor', canal: '#squad-gestor1' },
+  Bime: { destino: 'squad-gestor', canal: '#squad-gestor1' },
+  Unique: { destino: 'squad-unique', canal: '#squad-tech-unique' },
 };
 
 const MIME_ANEXO = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf']);
@@ -269,7 +278,10 @@ export async function enviarSolicitacao(req, res, sessao) {
     throw e;
   }
   const doc = String(corpo?.doc || '').replace(/\D/g, '');
-  if (!documentoValido(doc)) return erro(res, 400, 'documento_invalido', 'Informe o CPF ou CNPJ do cliente.');
+  const docOpcional = corpo?.tipo === 'squad' || corpo?.tipo === 'comercial';
+  if (!documentoValido(doc) && !(docOpcional && !doc)) {
+    return erro(res, 400, 'documento_invalido', docOpcional ? 'CPF ou CNPJ inválido. Corrija ou deixe em branco.' : 'Informe o CPF ou CNPJ do cliente.');
+  }
   const huggyUrl = huggyUrlSegura(corpo.huggyUrl);
   const autor = { nome: texto(sessao.nome, 80) || sessao.email, email: sessao.email };
 
@@ -277,6 +289,8 @@ export async function enviarSolicitacao(req, res, sessao) {
     if (corpo.tipo === 'analise') return await enviarAnalise(res, corpo, doc, huggyUrl, autor);
     if (corpo.tipo === 'cancelamento') return await enviarCancelamento(res, corpo, doc, huggyUrl, autor);
     if (corpo.tipo === 'financeiro' || corpo.tipo === 'cs') return await enviarSlack(res, corpo, doc, huggyUrl, autor);
+    if (corpo.tipo === 'squad') return await enviarSquad(res, corpo, doc, huggyUrl, autor);
+    if (corpo.tipo === 'comercial') return await enviarComercial(res, corpo, doc, huggyUrl, autor);
     return erro(res, 400, 'tipo_invalido', 'Tipo de solicitação inválido.');
   } catch (e) {
     if (e instanceof ErroConfigSlack) {
@@ -337,6 +351,17 @@ export async function abrirEnvioParaDrive(req, res, sessao) {
   }
 }
 
+/** Anexos do formulário (imagem ou PDF). Devolve { anexos } ou { problema }. */
+function anexosDoFormulario(c) {
+  const anexos = Array.isArray(c.anexos) ? c.anexos.slice(0, MAX_ANEXOS) : [];
+  for (const a of anexos) {
+    if (!MIME_ANEXO.has(a?.mime) || typeof a.base64 !== 'string') return { problema: 'Anexo inválido (use imagem ou PDF).' };
+    if (a.base64.length * 0.75 > MAX_BYTES_ANEXO) return { problema: 'Cada anexo pode ter no máximo 1,5 MB.' };
+  }
+  return { anexos };
+}
+const nomeAnexo = (a, i) => texto(a.nome, 100).replace(/[^\w.\- ]/g, '_') || `anexo-${i + 1}`;
+
 async function enviarAnalise(res, c, doc, huggyUrl, autor) {
   const produto = OPCOES_ANALISE.produtos[c.produto] ? c.produto : null;
   if (!produto) return erro(res, 400, 'produto', 'Escolha o produto.');
@@ -351,11 +376,8 @@ async function enviarAnalise(res, c, doc, huggyUrl, autor) {
   const prioridade = OPCOES_ANALISE.prioridades[c.prioridade] ? c.prioridade : null;
   if (!prioridade) return erro(res, 400, 'prioridade', 'Escolha a prioridade.');
   const origem = OPCOES_ANALISE.origens[c.origemAnalise] ? c.origemAnalise : 'Atendimento';
-  const anexos = Array.isArray(c.anexos) ? c.anexos.slice(0, MAX_ANEXOS) : [];
-  for (const a of anexos) {
-    if (!MIME_ANEXO.has(a?.mime) || typeof a.base64 !== 'string') return erro(res, 400, 'anexo', 'Anexo inválido (use imagem ou PDF).');
-    if (a.base64.length * 0.75 > MAX_BYTES_ANEXO) return erro(res, 400, 'anexo', 'Cada anexo pode ter no máximo 1,5 MB.');
-  }
+  const { anexos, problema } = anexosDoFormulario(c);
+  if (problema) return erro(res, 400, 'anexo', problema);
 
   const info = await dadosClientePorDocumento(doc).catch(() => null);
   // O atendente pode corrigir razão social e ID Núcleo (vêm do cadastro, editáveis).
@@ -426,9 +448,8 @@ async function enviarAnalise(res, c, doc, huggyUrl, autor) {
   }
   let anexados = 0;
   for (const [i, a] of anexos.entries()) {
-    const nome = texto(a.nome, 100).replace(/[^\w.\- ]/g, '_') || `anexo-${i + 1}`;
     try {
-      await anexarArquivoTask(criada.id, { nomeArquivo: nome, mimeType: a.mime, base64: a.base64 });
+      await anexarArquivoTask(criada.id, { nomeArquivo: nomeAnexo(a, i), mimeType: a.mime, base64: a.base64 });
       anexados += 1;
     } catch (e) {
       console.error(`[solicitacoes] anexo falhou em ${criada.id}: ${e?.status || e?.name}`);
@@ -462,6 +483,9 @@ async function enviarSlack(res, c, doc, huggyUrl, autor) {
   const detalhe = texto(c.detalhe, 3000);
   if (detalhe.length < 5) return erro(res, 400, 'detalhe', 'Descreva a solicitação.');
   const urgente = c.urgente === true;
+  const { anexos, problema } = destino === 'financeiro' ? anexosDoFormulario(c) : { anexos: [] };
+  if (problema) return erro(res, 400, 'anexo', problema);
+  if (c.assunto === 'comprovante' && !anexos.length) return erro(res, 400, 'anexo', 'Anexe o comprovante de pagamento (imagem ou PDF).');
 
   const info = await dadosClientePorDocumento(doc).catch(() => null);
   const carteira = destino === 'cs' && info?.idNucleo ? await carteiraPorIdNucleoFiltrada(info.idNucleo).catch(() => null) : null;
@@ -480,5 +504,70 @@ async function enviarSlack(res, c, doc, huggyUrl, autor) {
   linhas.push('_Respondam nesta thread para quem abriu ser notificado._');
 
   const r = await postarSlack({ destino, texto: linhas.join('\n'), nomeAutor: autor.nome });
-  return res.status(200).json({ ok: true, tipo: destino, link: r.link, marcado: !!slackId });
+  // A mensagem já foi: anexo que falhar é avisado no painel, sem reenviar tudo.
+  let falharam = 0;
+  for (const [i, a] of anexos.entries()) {
+    try {
+      await anexarNaThread({ canal: r.canal, ts: r.ts, nome: nomeAnexo(a, i), mime: a.mime, base64: a.base64 });
+    } catch (e) {
+      falharam += 1;
+      console.error(`[solicitacoes] anexo slack falhou: ${e?.codigo || e?.name}`);
+    }
+  }
+  return res.status(200).json({ ok: true, tipo: destino, link: r.link, marcado: !!slackId, anexosFalharam: falharam });
+}
+
+/** Quem abriu, para a linha "Aberto por": @ do Slack quando a pessoa está lá. */
+async function autorNoSlack(autor) {
+  const id = await usuarioSlackPorEmail(autor.email).catch(() => null);
+  return { marcado: !!id, quem: id ? `<@${id}>` : escaparSlack(autor.nome) };
+}
+
+/** Dúvida para o canal do squad. O cliente é opcional (dúvida geral de uso). */
+async function enviarSquad(res, c, doc, huggyUrl, autor) {
+  const squad = Object.hasOwn(SQUADS, String(c.produtoSquad)) ? SQUADS[c.produtoSquad] : null;
+  if (!squad) return erro(res, 400, 'produto', 'Escolha o produto da dúvida.');
+  const duvida = texto(c.duvida, 3000);
+  if (duvida.length < 15) return erro(res, 400, 'duvida', 'Escreva a dúvida com mais detalhes.');
+  canalSlack(squad.destino); // canal não configurado: avisa antes das consultas
+
+  const [info, { quem, marcado }] = await Promise.all([
+    doc ? dadosClientePorDocumento(doc).catch(() => null) : null,
+    autorNoSlack(autor),
+  ]);
+  const linhas = [`*Dúvida do atendimento: ${c.produtoSquad}*`];
+  if (doc) linhas.push(`*Cliente:* ${escaparSlack(info?.razao || 'Não localizado')} — ${formatarDoc(doc)}${info?.versaoSistema ? ` · versão ${escaparSlack(info.versaoSistema)}` : ''}`);
+  linhas.push(`*Aberto por:* ${quem}`);
+  if (huggyUrl) linhas.push(`*Atendimento:* <${huggyUrl}|abrir no Huggy>`);
+  linhas.push('', escaparSlack(duvida), '', '_Respondam nesta thread para quem abriu ser notificado._');
+  const r = await postarSlack({ destino: squad.destino, texto: linhas.join('\n'), nomeAutor: autor.nome });
+  return res.status(200).json({ ok: true, tipo: 'squad', canal: squad.canal, link: r.link, marcado });
+}
+
+/** Venda nova para o comercial. Quem ainda não é cliente pode não ter CNPJ. */
+async function enviarComercial(res, c, doc, huggyUrl, autor) {
+  const nome = texto(c.leadNome, 120);
+  if (nome.length < 2) return erro(res, 400, 'nome', 'Informe o nome de quem quer contratar.');
+  const fone = String(c.leadWhats ?? '').replace(/\D/g, '');
+  if (fone.length < 10 || fone.length > 13) return erro(res, 400, 'whats', 'Informe o WhatsApp com DDD.');
+  const interesse = texto(c.interesse, 3000);
+  if (interesse.length < 5) return erro(res, 400, 'interesse', 'Conte o que a pessoa quer contratar.');
+  canalSlack('comercial');
+
+  const [info, { quem, marcado }] = await Promise.all([
+    doc ? dadosClientePorDocumento(doc).catch(() => null) : null,
+    autorNoSlack(autor),
+  ]);
+  const empresa = texto(c.leadEmpresa, 160) || info?.razao || '';
+  const linhas = [
+    '*Venda nova: contato vindo do atendimento*',
+    `*Contato:* ${escaparSlack(nome)} · WhatsApp ${escaparSlack(texto(c.leadWhats, 20))}`,
+  ];
+  if (empresa || doc) linhas.push(`*Empresa:* ${[escaparSlack(empresa), doc && formatarDoc(doc)].filter(Boolean).join(' — ')}`);
+  linhas.push(`*Já é cliente:* ${info ? 'sim, com este CPF/CNPJ no cadastro' : doc ? 'este CPF/CNPJ não está no cadastro' : 'não verificado (sem CPF/CNPJ)'}`);
+  linhas.push(`*Aberto por:* ${quem}`);
+  if (huggyUrl) linhas.push(`*Atendimento:* <${huggyUrl}|abrir no Huggy>`);
+  linhas.push(`*Interesse:*\n${escaparSlack(interesse)}`, '_Respondam nesta thread para quem abriu ser notificado._');
+  const r = await postarSlack({ destino: 'comercial', texto: linhas.join('\n'), nomeAutor: autor.nome });
+  return res.status(200).json({ ok: true, tipo: 'comercial', link: r.link, marcado });
 }
