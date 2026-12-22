@@ -497,7 +497,7 @@ async function enviarSlack(res, c, doc, huggyUrl, autor) {
     `${urgente ? '*URGENTE* · ' : ''}*Solicitação ${destino === 'cs' ? 'ao CS' : 'ao financeiro'}: ${rotulo}*`,
     `*Cliente:* ${cliente}`,
   ];
-  if (carteira?.gerente) linhas.push(`*Gerente de contas:* ${escaparSlack(carteira.gerente)}`);
+  if (carteira?.gerente) linhas.push(`*Gerente de contas:* ${await gerenteNoSlack(carteira.gerente)}`);
   linhas.push(`*Aberto por:* ${quem}`);
   if (huggyUrl) linhas.push(`*Atendimento:* <${huggyUrl}|abrir no Huggy>`);
   linhas.push(`*Detalhe:*\n${escaparSlack(detalhe)}`);
@@ -516,6 +516,24 @@ async function enviarSlack(res, c, doc, huggyUrl, autor) {
   }
   return res.status(200).json({ ok: true, tipo: destino, link: r.link, marcado: !!slackId, anexosFalharam: falharam });
 }
+
+/**
+ * E-mail do Slack de cada gerente de contas (nomes de GERENTE_OPCOES, em
+ * clickup.js). Gerente novo entra aqui para ser mencionado; sem isso, a
+ * mensagem sai só com o nome.
+ */
+const EMAIL_GERENTE = new Map([
+  ['gian luca', 'gianluca@londrisoft.londrina.br'],
+  ['patricia carvalho', 'patriciacarvalho@londrisoft.londrina.br'],
+]);
+
+/** Gerente para a mensagem: @ do Slack quando der, senão o nome. */
+async function gerenteNoSlack(nome) {
+  const chave = String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const id = await usuarioSlackPorEmail(EMAIL_GERENTE.get(chave)).catch(() => null);
+  return id ? `<@${id}>` : escaparSlack(nome);
+}
+export const _testesGerente = gerenteNoSlack;
 
 /** Quem abriu, para a linha "Aberto por": @ do Slack quando a pessoa está lá. */
 async function autorNoSlack(autor) {
