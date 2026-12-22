@@ -7,7 +7,7 @@
 //   POST ?action=config-renovacao                  { mes, parametros?, minimos?, grupos?, iniciarFluxo?, lote? }
 //   POST ?action=incluir-suspeito-renovacao        { mes, clienteId } -> cria o card de um contrato para conferir
 //   GET  ?action=obter-renovacao&id=               -> { caso, descricao, comentarios, modelos, link }
-//   POST ?action=salvar-renovacao                  { id, status?, registro?, painel?: { escolha, contatos }, negociado? }
+//   POST ?action=salvar-renovacao                  { id, status?, registro?, painel?: { escolha, contatos }, negociado?, forms?: { [coluna]: valor | null } }
 //   POST ?action=atualizar-itens-renovacao         { id }             -> relê os produtos no LondriConnect
 //   POST ?action=link-renovacao                    { id }             -> link da página do cliente
 //   POST ?action=whatsapp-renovacao                { id, telefone, mensagem, tipo }
@@ -58,6 +58,8 @@ import {
   calculoDoCaso,
   carregarCaso,
   colunasForms,
+  NOMES_FORMS,
+  validarCampoForms,
   carregarLista,
   comComunicacao,
   configDoMes,
@@ -473,7 +475,7 @@ async function obter(req, res) {
     emails: emailsDoCaso(r.caso),
     modeloEmail: modeloEmail(r.caso, emailsDoCaso(r.caso)[0]?.nome),
     link: r.caso.painel?.linkEmitidoEm ? urlDoLink(r.caso.id, r.caso.painel.linkEmitidoEm) : null,
-    forms: colunasForms(r.caso, calculoDoCaso(r.caso, config)),
+    forms: { ...colunasForms(r.caso, calculoDoCaso(r.caso, config)), nomes: NOMES_FORMS },
   });
 }
 
@@ -521,6 +523,36 @@ async function salvar(req, res, sessao) {
   if (corpo.negociado === null) delete painel.negociado;
   else if (Number(corpo.negociado?.valor) > 0) painel.negociado = { valor: r2(corpo.negociado.valor), origem: 'manual', em: Date.now() };
 
+  // Correção do Forms Financeiro. null devolve o campo ao cálculo automático.
+  let notaForms = '';
+  if (corpo.forms && typeof corpo.forms === 'object') {
+    const antes = colunasForms(caso, calculoDoCaso(caso, config)).colunas;
+    const edit = { ...(painel.formsEditado || {}) };
+    const mudou = [];
+    for (const [col, bruto] of Object.entries(corpo.forms).slice(0, 23)) {
+      if (!Object.hasOwn(NOMES_FORMS, col)) return erro(res, 400, 'forms', 'Campo do Forms inválido.');
+      if (bruto === null) {
+        delete edit[col];
+        if (col === 'N' && painel.negociado?.origem === 'forms') {
+          if (painel.negociado.antes) painel.negociado = painel.negociado.antes;
+          else delete painel.negociado;
+        }
+        mudou.push(`${NOMES_FORMS[col]}: voltou ao automático`);
+        continue;
+      }
+      const v = validarCampoForms(col, bruto);
+      if (v.erro) return erro(res, 400, 'forms', v.erro);
+      if (col === 'N') {
+        const anterior = painel.negociado?.origem === 'forms' ? painel.negociado.antes : painel.negociado;
+        painel.negociado = { valor: v.valor, origem: 'forms', em: Date.now(), ...(anterior ? { antes: anterior } : {}) };
+      } else edit[col] = v.valor;
+      mudou.push(`${NOMES_FORMS[col]}: ${antes[col] === '' ? 'vazio' : antes[col]} → ${v.valor === '' ? 'vazio' : v.valor}`);
+    }
+    if (Object.keys(edit).length) painel.formsEditado = edit;
+    else delete painel.formsEditado;
+    if (mudou.length) notaForms = `${assinatura(sessao)} (painel) editou o Forms Financeiro:\n${mudou.join('\n')}`.slice(0, 4000);
+  }
+
   let status = corpo.status ? String(corpo.status).toLowerCase() : null;
   if (status && !m.etapas.some((e) => e.nome === status)) return erro(res, 400, 'etapa_invalida', 'Etapa inválida.');
   const extra = {};
@@ -532,7 +564,7 @@ async function salvar(req, res, sessao) {
   const registro = texto(corpo.registro, 4000);
   const atualizado = await gravarCaso(caso, m, {
     painel, status, config, extra,
-    comentario: registro ? `${assinatura(sessao)} (painel): ${registro}` : '',
+    comentario: [registro ? `${assinatura(sessao)} (painel): ${registro}` : '', notaForms].filter(Boolean).join('\n'),
     autor: `${assinatura(sessao)} (painel)`,
   });
   return res.status(200).json({ ok: true, caso: projetar(atualizado, config) });
@@ -626,6 +658,8 @@ async function whatsapp(req, res, sessao) {
   const r = await carregarOuErro(res, corpo.id);
   if (!r) return undefined;
   const { caso, m } = r;
+  const tipo = ['renovacao', 'lembrete', 'livre', 'resposta-aceitar', 'resposta-contra'].includes(corpo.tipo) ? corpo.tipo : 'livre';
+  if (tipo === 'resposta-contra' && !(caso.status === ETAPA.proposta && caso.painel?.contra?.valor)) return erro(res, 409, 'sem_contra', 'Registre a contraproposta na aba Proposta antes de reenviar.');
   let mensagem = texto(corpo.mensagem, 4096);
   if (!mensagem) return erro(res, 400, 'texto_vazio', 'Escreva a mensagem.');
   const destino = destinoDoCaso(caso, corpo.telefone);
@@ -637,9 +671,8 @@ async function whatsapp(req, res, sessao) {
     mensagem = mensagem.replaceAll('{link}', l.url);
   }
   await mandarWhats(caso, destino, mensagem);
-  const tipo = ['renovacao', 'lembrete', 'livre'].includes(corpo.tipo) ? corpo.tipo : 'livre';
   painel = comComunicacao(painel, { canal: 'whatsapp', tipo, para: destino.e164.slice(-4), por: assinatura(sessao) });
-  const status = tipo !== 'livre' && (caso.status === ETAPA.validacao || caso.status === ETAPA.pronto) ? ETAPA.whatsapp : null;
+  const status = (tipo === 'renovacao' || tipo === 'lembrete') && (caso.status === ETAPA.validacao || caso.status === ETAPA.pronto) ? ETAPA.whatsapp : null;
   const config = await configDoMes(caso.mes, m);
   const atualizado = await gravarCaso(caso, m, {
     painel, status, config,

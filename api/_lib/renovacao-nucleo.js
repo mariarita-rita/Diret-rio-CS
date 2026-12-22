@@ -247,7 +247,7 @@ export function calculoDoCaso(caso, config = {}) {
   const nova = negociado ?? calc.nova;
   const retorno = textoRetorno(p);
   const observacao = negociado
-    ? `Valor negociado com o cliente: mensalidade atual ${brl(calc.atual)} → nova mensalidade ${brl(nova)} (+${brl(nova - calc.atual)}/mês). Reajuste calculado antes da negociação: +${brl(calc.reajuste)}/mês.${retorno ? ` | ${retorno}` : ''}`
+    ? `Valor negociado com o cliente: mensalidade atual ${brl(calc.atual)} → nova mensalidade ${brl(nova)} (${nova < calc.atual ? '-' : '+'}${brl(Math.abs(nova - calc.atual))}/mês). Reajuste calculado antes da negociação: +${brl(calc.reajuste)}/mês.${retorno ? ` | ${retorno}` : ''}`
     : observacaoFinanceiro(calc, retorno);
   return { ...calc, excecoes, negociado, final: { nova, reajuste: r2(nova - calc.atual) }, param, observacao };
 }
@@ -420,14 +420,23 @@ export function modelosMensagem(caso, calc, contatoNome = '') {
   const razao = caso.razao;
   const mes = caso.mes ? mesPorExtenso(caso.mes) : 'a renovação';
   const proposto = Number(caso.painel?.proposta?.valor) || 0;
-  return {
-    renovacao: `${s} Tudo bem? 😊\nAqui é do time de Sucesso do Cliente da Londrisoft.\n\nO contrato da ${razao} está chegando na data de renovação, e já deixamos tudo preparado para você seguir com a gente: a mensalidade passa de ${brl(calc.atual)} para ${brl(calc.final.nova)} a partir de ${mes}.\n\nVocê pode conferir os detalhes e responder por este link:\n{link}\n\nSe ficar alguma dúvida, é só responder por aqui. Obrigado pela parceria!`,
-    lembrete: `${s} Passando para lembrar da renovação da ${razao}. 😊\n\nA nova mensalidade, a partir de ${mes}, fica em ${brl(calc.final.nova)}. Você pode conferir e responder por aqui:\n{link}\n\nQualquer dúvida, estamos à disposição.`,
+  const neg = caso.painel?.negociado;
+  const contra = Number(caso.painel?.contra?.valor) || 0;
+  const m = {
+    renovacao: `${s} Tudo bem? 😊\nAqui é do time de Sucesso do Cliente da Londrisoft.\n\nO contrato da *${razao}* renova em ${mes}, e a sua nova mensalidade já está disponível para confirmação.\n\n👉 *Confira a sua nova mensalidade e confirme a renovação:*\n{link}\n\nLeva cerca de 2 minutos. Se ficar alguma dúvida, é só responder por aqui. Obrigado pela parceria!`,
+    // Segundo envio, para quem ainda não respondeu.
+    lembrete: `${s} Tudo bem?\n\nO contrato da *${razao}* renova em ${mes}, e *ainda não recebemos a sua confirmação*.\n\nPara manter o contrato ativo e o seu sistema em operação, sem imprevistos, pedimos que você confira a nova mensalidade e confirme a renovação o quanto antes:\n{link}\n\nLeva cerca de 2 minutos. Se precisar de ajuda, é só responder por aqui. 😊`,
     aceitarProposta: `${s} Obrigado por nos enviar a sua proposta para a renovação da ${razao}. 😊\n\nAnalisamos com carinho e conseguimos aceitar o valor de ${brl(proposto)} por mês. A sua renovação já está confirmada, e o nosso Financeiro segue com os próximos passos.\n\nObrigado por continuar com a gente!`,
     contraproposta: `${s} Obrigado por nos enviar a sua proposta para a renovação da ${razao}. 😊\n\nAnalisamos com carinho o valor que você sugeriu (${brl(proposto)}) e conseguimos chegar a {valor} por mês.\n\nVocê pode conferir e responder por aqui:\n{link}`,
     gerente: `${s} Obrigado por nos enviar a sua proposta para a renovação da ${razao}. 😊\n\nPara chegarmos juntos ao melhor formato, o nosso time de gerentes de contas vai entrar em contato com você nos próximos dias.`,
     confirmacao: `${s} Recebemos a sua confirmação da renovação da ${razao}. 😊\n\nA nova mensalidade fica em {valor}, e o nosso Financeiro segue com os próximos passos. Obrigado por continuar com a gente!`,
   };
+  // Reenvio das respostas: só existe depois que a proposta foi respondida.
+  const origem = neg?.origem === 'forms' ? neg.antes?.origem : neg?.origem;
+  m.reenvioAceite = origem === 'proposta' ? m.aceitarProposta.replace(brl(proposto), brl(neg.valor))
+    : origem === 'contraproposta' ? m.confirmacao.replaceAll('{valor}', brl(neg.valor)) : null;
+  m.reenvioContra = caso.status === ETAPA.proposta && contra ? m.contraproposta.replaceAll('{valor}', brl(contra)) : null;
+  return m;
 }
 
 /** Contatos do card com WhatsApp válido (só eles recebem mensagem). */
@@ -466,6 +475,42 @@ const dataBr = (v) => {
   return iso.split('-').reverse().join('/');
 };
 
+export const NOMES_FORMS = {
+  A: 'MD Cliente (ID Núcleo)', B: 'Nome do Consultor', C: 'Valor do reajuste', D: 'CPF/CNPJ', E: 'Razão Social', F: 'Nome contato e Telefone/Whats', G: 'E-mail',
+  H: 'Produto Contratado', I: 'Planos Unique', J: 'Planos Gestor', K: 'Qtd de usuários (Gestor MOB)', L: 'Qtd usuários (Gestor, Unique, Analytics)', M: 'Data 1º vencimento',
+  N: 'MRR (mensalidade)', O: 'ARR (valor anual)', P: 'Data de assinatura', Q: 'Já é da base?', R: 'Valor do onboarding', S: 'Prazo / periodicidade', T: 'Forma de pagamento',
+  U: 'Observação', V: 'Observação do onboarding', W: 'Número de série',
+};
+const FORMS_VALOR = new Set(['C', 'N', 'O', 'R']);
+const FORMS_INTEIRO = new Set(['K', 'L']);
+const FORMS_DATA = new Set(['M', 'P']);
+
+/** Valida um campo editado do Forms: { valor } ou { erro }. */
+export function validarCampoForms(col, bruto) {
+  const nome = NOMES_FORMS[col];
+  if (!nome) return { erro: 'Campo do Forms inválido.' };
+  if (FORMS_VALOR.has(col) || FORMS_INTEIRO.has(col)) {
+    const n = typeof bruto === 'number' ? bruto : NaN;
+    const minimo = col === 'C' ? -1000000 : 0;
+    if (!Number.isFinite(n) || n < minimo || n > 10000000 || (col === 'N' && n <= 0) || (FORMS_INTEIRO.has(col) && !Number.isInteger(n))) return { erro: `${nome}: número inválido.` };
+    return { valor: r2(n) };
+  }
+  const t = String(bruto ?? '').trim().slice(0, col === 'U' || col === 'V' ? 3000 : 200);
+  if (FORMS_DATA.has(col)) {
+    const [, d, m, a] = t.match(/^(\d{2})\/(\d{2})\/(\d{4})$/) || [];
+    const dt = new Date(Date.UTC(+a, +m - 1, +d));
+    if (!a || dt.getUTCDate() !== +d || dt.getUTCMonth() !== +m - 1) return { erro: `${nome}: use o formato dd/mm/aaaa.` };
+  }
+  if (col === 'D') {
+    const doc = t.replace(/\D/g, '');
+    if (doc.length !== 11 && doc.length !== 14) return { erro: `${nome}: informe 11 ou 14 números.` };
+    return { valor: doc };
+  }
+  if (col === 'G' && t && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t)) return { erro: `${nome}: e-mail inválido.` };
+  if (['E', 'H', 'S', 'T'].includes(col) && !t) return { erro: `${nome}: não pode ficar vazio.` };
+  return { valor: t };
+}
+
 /** Linha do Forms "Comercial - Financeiro - CS" (colunas A a W) e o que falta. */
 export function colunasForms(caso, calc) {
   const p = caso.painel || {};
@@ -503,12 +548,21 @@ export function colunasForms(caso, calc) {
     V: '-',
     W: 0,
   };
+  // Correções da gestão na aba Financeiro. A mensalidade (N) não fica aqui: ela
+  // vira o valor negociado do card, para a conferência do boleto bater.
+  const editados = [];
+  for (const [col, valor] of Object.entries(p.formsEditado || {})) {
+    if (!(col in colunas) || col === 'N') continue;
+    colunas[col] = valor;
+    editados.push(col);
+  }
+  if (p.negociado?.origem === 'forms') editados.push('N');
   const falta = [];
-  if (!tel) falta.push('telefone');
+  if (String(colunas.F).replace(/\D/g, '').length < 10) falta.push('telefone');
   if (!colunas.P) falta.push('data de assinatura');
-  if (!linhas.some((l) => !l.usuario)) falta.push('produto');
+  if (!linhas.some((l) => !l.usuario) && !editados.includes('H')) falta.push('produto');
   if (!colunas.M) falta.push('1º vencimento');
-  return { colunas, falta };
+  return { colunas, falta, editados };
 }
 
 export { rotuloMes, brl, r2 };
