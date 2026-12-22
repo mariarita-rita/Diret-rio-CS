@@ -46,12 +46,18 @@ function conversaAtual() {
 }
 function selecionar(chave) {
   chaveAtual = chave || LIVRE;
+  window.printsDesenhar?.();
   mensagens = conversaAtual().mensagens;
 }
 async function salvarConversas() {
   const chaves = Object.keys(conversas).sort((a, b) => conversas[b].ultima - conversas[a].ultima);
   for (const k of chaves.slice(MAX_CONVERSAS)) delete conversas[k];
-  await chrome.storage.session.set({ assistenteConversas: conversas }).catch(() => {});
+  // As imagens ficam só na memória do painel (o armazenamento tem limite de 10 MB).
+  const semImagens = Object.fromEntries(Object.entries(conversas).map(([k, c]) => [k, {
+    ...c,
+    mensagens: c.mensagens.map(({ imagens, ...m }) => (imagens?.length ? { ...m, prints: imagens.length } : m)),
+  }]));
+  await chrome.storage.session.set({ assistenteConversas: semImagens }).catch(() => {});
 }
 function atualizarCabecalho() {
   let onde;
@@ -167,6 +173,7 @@ function desenhar() {
     div.className = `msg ${m.papel === 'usuario' ? 'usuario' : 'assistente'}`;
     if (m.papel === 'usuario') {
       div.textContent = m.texto;
+      window.printsNaMensagem(div, m);
     } else {
       div.innerHTML = markdown(m.texto);
       // Mensagem sugerida ao cliente (bloco de citação): botão próprio para copiar só ela.
@@ -187,7 +194,7 @@ function desenhar() {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'link usar-form';
-        b.textContent = 'Usar no formulário';
+        b.textContent = { squad: 'Enviar para o squad', comercial: 'Enviar para o Comercial' }[window.destinoDoTexto?.(pre.textContent)] || 'Usar no formulário';
         b.addEventListener('click', () => window.usarNoFormulario?.(pre.textContent));
         pre.after(b);
       });
@@ -327,10 +334,12 @@ async function conferirSessao() {
 // ── Envio ─────────────────────────────────────────────────────────────────
 async function enviar(texto) {
   texto = texto.trim();
-  if (!texto || enviando) return;
+  if (enviando || window.printsPreparando()) return;
+  const imagens = window.printsTirar(chaveAtual);
+  if (!texto && !imagens.length) return;
   const conversa = conversaAtual();
   mensagens = conversa.mensagens;
-  mensagens.push({ papel: 'usuario', texto });
+  mensagens.push({ papel: 'usuario', texto, ...(imagens.length ? { imagens, prints: imagens.length } : {}) });
   conversa.ultima = Date.now();
   enviando = true;
   conversaEnviando = conversa;
@@ -341,7 +350,7 @@ async function enviar(texto) {
     const r = await fetch(`${API}?action=assistente-perguntar`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ conversa_id: conversa.id, atendimento: conversa.atendimento, perfil: perfilAtivo, mensagens: conversa.mensagens }),
+      body: JSON.stringify({ conversa_id: conversa.id, atendimento: conversa.atendimento, perfil: perfilAtivo, mensagens: window.mensagensParaEnvio(conversa.mensagens) }),
     });
     const j = await r.json().catch(() => ({}));
     if (r.status === 401) {
@@ -358,6 +367,7 @@ async function enviar(texto) {
   } catch (e) {
     // Tira a pergunta sem resposta do histórico (a API exige alternância) e devolve o texto à caixa.
     conversa.mensagens.pop();
+    window.printsDevolver(Object.keys(conversas).find((k) => conversas[k] === conversa) || chaveAtual, imagens);
     if (conversa === conversas[chaveAtual]) $('texto').value = texto;
     enviando = false;
     desenhar();
@@ -379,6 +389,7 @@ $('sair').addEventListener('click', async () => {
   conversas = {};
   mensagens = [];
   token = null;
+  window.printsLimpar();
   window.solicitacoesDeslogado?.();
   mostrarLogin();
 });

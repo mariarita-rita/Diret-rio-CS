@@ -48,9 +48,14 @@
 </main>
 
 <form id="form" class="entrada" hidden>
+  <div id="prints" class="prints" hidden></div>
   <textarea id="texto" rows="3" placeholder="Descreva a situação do cliente…" maxlength="8000"></textarea>
-  <button type="submit" class="primario" id="enviar">Enviar</button>
-  <p class="aviso">Uma conversa por atendimento ou cliente. As conversas são registradas para a gestão melhorar os processos. Não cole senhas nem dados de cartão.</p>
+  <div class="linha fim entrada-acoes">
+    <button type="button" class="link" id="anexar-print" title="Você também pode colar o print com Ctrl+V">Anexar print</button>
+    <button type="submit" class="primario" id="enviar">Enviar</button>
+  </div>
+  <input type="file" id="arquivo-print" accept="image/png,image/jpeg,image/webp" multiple hidden>
+  <p class="aviso">Uma conversa por atendimento ou cliente. As conversas são registradas para a gestão melhorar os processos. Não cole senhas nem dados de cartão, nem em print.</p>
 </form>
 
 <main id="solicitacoes" class="solicitacoes" role="tabpanel" hidden>
@@ -70,6 +75,8 @@
       <button type="button" class="tipo" data-tipo="cancelamento" role="radio">Pedido de cancelamento</button>
       <button type="button" class="tipo" data-tipo="financeiro" role="radio">Financeiro</button>
       <button type="button" class="tipo" data-tipo="cs" role="radio" data-perfis="suporte">CS / gerente de contas</button>
+      <button type="button" class="tipo" data-tipo="squad" role="radio">Dúvida para o squad</button>
+      <button type="button" class="tipo" data-tipo="comercial" role="radio">Venda nova (Comercial)</button>
     </div>
     <p class="pequeno" id="sol-tipo-ajuda"></p>
   </section>
@@ -89,6 +96,7 @@
 <main id="situacao" class="solicitacoes" role="tabpanel" hidden></main>
 <main id="analises" class="solicitacoes" role="tabpanel" hidden></main>
 
+<script src="prints.js"></script>
 <script src="sidepanel.js"></script>
 <script src="solicitacoes.js"></script>
 <script src="arquivos-drive.js"></script>

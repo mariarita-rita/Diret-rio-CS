@@ -48,6 +48,9 @@ NO DIA A DIA
 - "Copiar mensagem" copia só a sugestão de texto para o cliente.
 - Em cada resposta, marque 👍 (ajudou) ou 👎 (não ajudou). No 👎, conte em
   poucas palavras o que faltou. Isso mostra à gestão o que precisa melhorar.
+- Print na conversa: cole com Ctrl+V, arraste ou clique em "Anexar print" (até
+  3 por pergunta). O assistente lê a tela e a mensagem de erro. O print não fica
+  gravado. Não mande print com senha, cartão ou documento pessoal.
 
 ABA "SOLICITAÇÕES"
 - O cliente é identificado pelo CPF/CNPJ do contato no Huggy ou do card do CS
@@ -68,6 +71,14 @@ ABA "SOLICITAÇÕES"
   conversa com ele e, se for o caso, manda um link para ele confirmar.
 - Financeiro (#atend-financeiro) e CS (#cs-e-atendimento): a mensagem sai no
   Slack com o seu nome e marca você; as respostas chegam na thread.
+- Comprovante: em Financeiro, assunto "Comprovante de pagamento para
+  desbloqueio", anexe a imagem ou o PDF. Vai na thread da mensagem.
+- Dúvida para o squad: Gestor e Bime vão para #squad-gestor1; Unique, para
+  #squad-tech-unique. Peça ao assistente "escreve a dúvida para o squad" e
+  clique em "Enviar para o squad": o formulário abre preenchido para você
+  conferir antes de enviar. O CPF/CNPJ é opcional.
+- Venda nova (Comercial), em #sales-cs: só para quem não tem outro CNPJ contratado ou vai
+  manter todos ativos. Troca, upgrade ou cancelamento é com o gerente de contas.
 - Escreva "me ajude a formalizar um pedido de análise": o assistente diz o
   que ainda falta coletar com o cliente (seguindo a IT-SUP-002), sugere a
   mensagem e, com as respostas, monta título e descrição num bloco com o

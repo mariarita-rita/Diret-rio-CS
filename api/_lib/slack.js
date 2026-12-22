@@ -2,7 +2,8 @@
 //
 // Permissões do bot: chat:write, chat:write.customize (a mensagem sai com o
 // nome de quem abriu a solicitação), users:read e users:read.email (achar o @
-// de quem abriu, para ele ser notificado das respostas na thread).
+// de quem abriu, para ele ser notificado das respostas na thread) e files:write
+// (comprovante enviado ao financeiro).
 // O bot precisa estar convidado nos canais (/invite @solicitacoes-londrisoft).
 
 const TIMEOUT_MS = 8000;
@@ -23,7 +24,13 @@ export class ErroSlack extends Error {
 
 /** Canais por destino. Ids vêm do ambiente (SLACK_CANAL_*). */
 export function canalSlack(destino) {
-  const id = { cs: process.env.SLACK_CANAL_CS, financeiro: process.env.SLACK_CANAL_FINANCEIRO }[destino];
+  const id = {
+    cs: process.env.SLACK_CANAL_CS,
+    financeiro: process.env.SLACK_CANAL_FINANCEIRO,
+    comercial: process.env.SLACK_CANAL_COMERCIAL,
+    'squad-gestor': process.env.SLACK_CANAL_SQUAD_GESTOR,
+    'squad-unique': process.env.SLACK_CANAL_SQUAD_UNIQUE,
+  }[destino];
   if (!id || !/^[CG][A-Z0-9]+$/.test(String(id).trim())) throw new ErroConfigSlack(`Canal do Slack não configurado: ${destino}`);
   return String(id).trim();
 }
@@ -123,4 +130,18 @@ export async function postarSlackNoCanal({ canal, texto, nomeAutor, origem = 'CS
     // Sem permalink a mensagem já foi; só não mostra o link.
   }
   return { canal: id, ts: j.ts, link };
+}
+
+/** Anexa um arquivo na thread de uma mensagem já enviada (precisa de files:write). */
+export async function anexarNaThread({ canal, ts, nome, mime, base64 }) {
+  const dados = Buffer.from(base64, 'base64');
+  const u = await slack('files.getUploadURLExternal', { query: { filename: nome, length: String(dados.length) } });
+  const r = await fetch(u.upload_url, {
+    method: 'POST',
+    headers: { 'Content-Type': mime || 'application/octet-stream' },
+    body: dados,
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!r.ok) throw new ErroSlack(`upload_${r.status}`);
+  await slack('files.completeUploadExternal', { corpo: { files: [{ id: u.file_id, title: nome }], channel_id: canal, thread_ts: ts } });
 }
