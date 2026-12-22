@@ -1528,7 +1528,6 @@ export async function anexarArquivoTask(taskId, { nomeArquivo, mimeType, base64 
 export const ISM_OPCOES = [
   { id: 118125102, nome: 'Bruno Vaz' },
   { id: 48933858, nome: 'Erica Fernanda' },
-  { id: 118159241, nome: 'Vanessa Nobre' },
 ];
 
 /**
@@ -1546,12 +1545,11 @@ export const CSM_OPCOES = [
 
 /**
  * Quem pode ser acionado por "@Nome" num comentário (ver mencoesNoTexto em
- * clickup.js) — allowlist fechada, nunca texto livre. Daiane/Aline não têm
- * id de ISM/CSM (mesmo id de workspace usado nas duas, ismId:null na sessão
- * — ver PERFIS em _lib/auth.js), por isso entram à parte aqui.
+ * clickup.js) — allowlist fechada, nunca texto livre. A Aline não tem
+ * id de ISM/CSM (ismId:null na sessão — ver PERFIS em _lib/auth.js), por isso
+ * entra à parte aqui. (Daiane e Vanessa saíram do fluxo de implantação em 2026-12.)
  */
 export const PESSOAS_MENCIONAVEIS = [
-  { id: 118033982, nome: 'Daiane' },
   { id: 48749540, nome: 'Aline' },
   ...ISM_OPCOES,
   ...CSM_OPCOES,

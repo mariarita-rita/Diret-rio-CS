@@ -12,7 +12,7 @@
   // Agenda manual de quem ainda não conectou o Google (só o Bruno tem página própria de agendamento).
   const LINK_AGENDA_MANUAL = { 118125102: 'https://calendar.app.google/hJxRUZAzrF6EhPEr8' };
   // Quem pode ser alvo de uma atividade CSQ (mesma lista fechada do servidor, PESSOAS_MENCIONAVEIS).
-  const PESSOAS_ALVO = [{ id: 118033982, nome: 'Daiane' }, { id: 48749540, nome: 'Aline' }].concat(K.ISM_OPCOES, CSM_OPCOES);
+  const PESSOAS_ALVO = [{ id: 48749540, nome: 'Aline' }].concat(K.ISM_OPCOES, CSM_OPCOES);
   const REPETICAO_MAX = 26;
   const FREQ_ROTULO = { 1: 'Diária', 5: 'Dias úteis', 7: 'Semanal', 14: 'Quinzenal', 30: 'Mensal' };
   const PROXIMOS_VISIVEIS = 3;
@@ -183,7 +183,8 @@
   // ── Lista de reservas ───────────────────────────────────────────────────────
   function reservaHtml(r, todas, ed) {
     const st = r.status || 'agendado';
-    const selos = (r.itemId ? '<span class="ag-selo" title="Reunião ligada a este item do projeto">🧩 ' + esc(nomeDoItemId(r.itemId)) + '</span>' : '')
+    const selos = (ehKickoff(r) ? '<span class="ag-selo" title="Reunião de kickoff do projeto">🤝 Kickoff</span>' : '')
+      + (r.itemId ? '<span class="ag-selo" title="Reunião ligada a este item do projeto">🧩 ' + esc(nomeDoItemId(r.itemId)) + '</span>' : '')
       + (r.interna ? '<span class="ag-selo int">🏢 Interna</span>' : '')
       + (r.serie ? '<span class="ag-selo">🔁 ' + esc(FREQ_ROTULO[r.serie.intervaloDias] || 'Recorrente') + ' · ' + r.serie.indice + ' de ' + r.serie.total + '</span>' : '');
     const link = r.linkReuniao
@@ -232,12 +233,16 @@
   }
 
   // ── Formulário: agendar novo horário ────────────────────────────────────────
-  function formHtml(ctx, item) {
+  // Mesmo critério do servidor (api/_lib/implantacoes-hub.js): "kickoff" no título, sem item e não interna.
+  const ehKickoff = (r) => /kick-?off/i.test(String(r.titulo || '')) && !r.itemId && !r.interna;
+
+  function formHtml(ctx, item, dica) {
     const emailCliente = ctx.projeto.email || '';
     const ismIds = ctx.projeto.ismIds || [];
     const unico = ismIds.length === 1 && K.ISM_OPCOES.some((o) => o.id === ismIds[0]) ? ismIds[0] : null;
     const opt = (o) => '<option value="' + o.id + '"' + (o.id === unico ? ' selected' : '') + '>' + esc(o.nome) + '</option>';
-    return (item ? '<div class="ag-sub">Agendar reunião do item: <b>' + esc(nomeItem(item)) + '</b></div>'
+    return (dica ? '<div class="hp-dica" style="margin-bottom:8px">' + dica + '</div>' : '')
+      + (item ? '<div class="ag-sub">Agendar reunião do item: <b>' + esc(nomeItem(item)) + '</b></div>'
         + (ehDeploy(item) ? '<div class="hp-dica" style="margin-bottom:8px">Consultoria do Deploy: use a repetição para as reuniões fixas (semanal, quinzenal, mensal). Reunião de Deploy não muda a fase do projeto nem pausa o SLA.</div>' : '')
       : '<div class="ag-sub">Agendar novo horário <span class="hp-dica">(reunião geral do projeto — para a entrega de um item, agende pelo próprio item)</span></div>')
       + '<div class="ag-linha"><input class="hp-in" id="ag-titulo" style="flex:1;min-width:180px" placeholder="Título (ex: Camada 1 — Alinhamento)">'
@@ -261,6 +266,7 @@
     const concluir = () => (opts.aoConcluir ? opts.aoConcluir() : ctx.recarregar({ aba: true }));
     const $ = (s) => el.querySelector(s);
     if (opts.item) $('#ag-titulo').value = semAspas(nomeItem(opts.item));
+    else if (opts.titulo) $('#ag-titulo').value = semAspas(opts.titulo);
     const selIsm = $('#ag-ism');
     const alvo = { data: $('#ag-data'), horaIni: $('#ag-ini'), horaFim: $('#ag-fim') };
     const montarCal = () => calendario($('#ag-cal-novo'), parseInt(selIsm.value, 10) || 0, alvo);
@@ -594,6 +600,13 @@
     ligarForm(m.el, ctx, { item, aoConcluir: async () => { m.fechar(); await ctx.recarregar({ aba: true }); } });
   }
 
+  /** Formulário de agendamento geral do projeto (sem item) com o título já preenchido — usado pelo kickoff. */
+  function agendarGeral(ctx, { titulo, rotulo, dica }) {
+    if (!ctx.podeEditar) { u.toast('Seu perfil só visualiza a agenda.', true); return; }
+    const m = HP.modal({ titulo: '📅 ' + (rotulo || 'Agendar'), corpo: '<div class="ag-modal">' + formHtml(ctx, null, dica) + '</div>', largura: 760 });
+    ligarForm(m.el, ctx, { titulo, aoConcluir: async () => { m.fechar(); await ctx.recarregar({ aba: true }); } });
+  }
+
   /** Mostra, dentro de `el`, as reuniões do item (3 próximas à vista, resto recolhido) com as mesmas ações da Agenda. Devolve a lista. */
   async function reunioesDoItem(el, ctx, item, editavel) {
     const ed = editavel === undefined ? ctx.podeEditar : editavel;
@@ -603,7 +616,7 @@
     if (lista.length && !el.dataset.ligado) { el.dataset.ligado = '1'; ligarLista(el, ctx); }
     return lista;
   }
-  HP.componentes.agenda = { agendarItem, reunioesDoItem, ehPendente, nomeItem };
+  HP.componentes.agenda = { agendarItem, agendarGeral, reunioesDoItem, ehPendente, nomeItem };
 
   // ── Render da aba ───────────────────────────────────────────────────────────
   async function render(el, ctx) {
