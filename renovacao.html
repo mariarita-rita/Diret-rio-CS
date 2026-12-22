@@ -6,144 +6,262 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <title>Renovação do contrato — Londrisoft</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Inter+Tight:wght@600;700&display=swap">
 <style>
-:root{--primary:#3A86FF;--primary-dark:#0A41B4;--primary-50:#EFF6FF;--night:#000035;--text:#172033;--strong:#303030;--muted:#667085;--border:#E4E7EC;--border-2:#D0D5DD;--green:#166534;--green-bg:#DCFCE7}
-*{box-sizing:border-box}
-body{margin:0;color:var(--text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;background:#F7F8FC}
-button,input,textarea{font:inherit}
-.fundo{min-height:100vh;display:flex;justify-content:center;align-items:flex-start;padding:40px 16px;background:linear-gradient(180deg,#000035 0,#000035 220px,#F7F8FC 220px)}
-.wrap{width:100%;max-width:480px}
-.logo{color:#fff;font-weight:800;font-size:18px;margin-bottom:18px}
-.cartao{background:#fff;border-radius:16px;box-shadow:0 16px 40px rgba(0,0,53,.15);padding:26px 24px}
-h1{margin:0 0 6px;font-size:20px;color:var(--strong);line-height:1.3}
-p{margin:0 0 14px;font-size:14px;color:#475467;line-height:1.55}
-.valores{display:grid;gap:8px;margin:16px 0}
-.valores div{display:flex;justify-content:space-between;align-items:center;padding:11px 14px;border-radius:10px;background:#F9FAFB;font-size:13.5px}
-.valores .nova{background:var(--primary-50);border:1px solid #BFDBFE}
-.valores .nova b{font-size:20px;color:var(--primary-dark)}
-.itens{font-size:12.5px;color:var(--muted);margin:-4px 0 14px;line-height:1.6}
-.btns{display:grid;gap:10px;margin-top:18px}
-.btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 14px;border:0;border-radius:10px;cursor:pointer;font-size:14.5px;font-weight:700;color:#344054;background:#F2F4F7}
-.btn.prim{color:#fff;background:var(--primary)}.btn.prim:hover{background:var(--primary-dark)}
-.btn.verde{color:#fff;background:#16A34A}.btn.verde:hover{background:#15803D}
-.btn.sec{background:#fff;border:1px solid var(--border-2)}
-.btn:disabled{opacity:.45;cursor:not-allowed}
-.motivos{display:grid;gap:8px;margin:14px 0}
-.motivos label{display:flex;gap:10px;align-items:center;padding:12px 14px;border:1.5px solid var(--border);border-radius:10px;cursor:pointer;font-size:14px;font-weight:600}
-.motivos label:has(input:checked){border-color:var(--primary);background:var(--primary-50)}
-.motivos input{accent-color:var(--primary);width:16px;height:16px}
-.valor-justo{position:relative;margin:14px 0 6px}
-.valor-justo span{position:absolute;left:14px;top:50%;transform:translateY(-50%);font-weight:800;color:var(--muted);font-size:16px}
-.valor-justo input{width:100%;min-height:54px;padding:10px 14px 10px 46px;border:1.5px solid var(--border-2);border-radius:12px;font-size:20px;font-weight:800}
-.valor-justo input:focus{outline:0;border-color:var(--primary);box-shadow:0 0 0 3px rgba(58,134,255,.15)}
-.valor-justo.erro input{border-color:#DC2626;box-shadow:0 0 0 3px rgba(220,38,38,.12)}
-.erro-msg{color:#DC2626;font-size:13px;font-weight:700;min-height:18px}
-.ref{font-size:12.5px;color:var(--muted)}
-textarea{width:100%;min-height:100px;padding:10px 12px;border:1px solid var(--border-2);border-radius:10px;font-size:14px;resize:vertical}
-.sucesso{text-align:center}
-.ic{width:56px;height:56px;border-radius:50%;margin:0 auto 14px;display:grid;place-items:center;font-size:26px;background:var(--green-bg);color:var(--green)}
-.ic.azul{background:var(--primary-50);color:var(--primary-dark)}
-.rodape{margin-top:16px;text-align:center;font-size:12px;color:var(--muted)}
+/* Tokens da marca Londrisoft */
+:root{color-scheme:light;--noite:#000035;--azul:#3A86FF;--prof:#0A41B4;--claro:#A8C5FF;--nevoa:#F0F4FF;--linha:#D1D5DB;--txt:#374151;--sec:#5B6472;--ok:#15803D;--r:8px}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff;color:var(--txt);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;min-height:100vh;display:flex;flex-direction:column}
+h1,h2,h3{font-family:"Inter Tight",Inter,system-ui,sans-serif;color:var(--noite);margin:0;line-height:1.1;letter-spacing:-.015em;text-wrap:balance}
+h1{font-size:clamp(30px,5vw,46px)}h2{font-size:22px;line-height:1.2}h3{font-size:18px;line-height:1.3}
+p{margin:0}button,input,textarea,select{font:inherit;color:inherit}button{cursor:pointer}
+svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+:focus-visible{outline:3px solid var(--azul);outline-offset:2px}
+.w{width:100%;max-width:1120px;margin:0 auto;padding-inline:20px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+header{background:var(--noite);color:#fff}
+header .w{display:flex;align-items:center;justify-content:space-between;gap:24px;padding-block:18px}
+header img{height:30px;width:auto;display:block;flex:none}
+ol#prog{list-style:none;display:flex;gap:6px;margin:0;padding:0;flex:0 1 560px}
+#prog li{flex:1;font-size:13px;color:var(--claro)}#prog li::before{content:"";display:block;height:4px;border-radius:2px;background:#33336a;margin-bottom:6px}
+#prog li.f::before{background:var(--azul)}#prog li.at{color:#fff;font-weight:600}#prog li.at::before{background:#fff}
+@media(max-width:720px){#prog{flex:0 1 150px}#prog li{font-size:0;line-height:0}#prog li::before{margin:0}header img{height:26px}}
+main{flex:1;display:flex;flex-direction:column}.ini{flex:1;display:grid;align-items:center}main .w{padding-block:clamp(28px,5vw,56px)}
+.lead{font-size:18px;max-width:60ch;margin-top:14px}
+.sub{margin-top:14px;font-size:15px;color:var(--sec)}
+/* início */
+.ini{background:var(--noite);color:#fff}.ini .w{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px;align-items:center}
+.ini h1{color:#fff}.ini .lead{color:#DCE6FF}
+.num{display:grid;grid-template-columns:1fr 1fr;border-radius:12px;overflow:hidden}
+.num div{padding:22px 20px;min-height:150px;display:flex;flex-direction:column;justify-content:space-between;color:var(--noite)}
+.num b{font:700 clamp(30px,4.4vw,48px)/1 "Inter Tight",Inter,sans-serif;letter-spacing:-.02em}.num span{font-size:15px;line-height:1.35}
+.num div:nth-child(1){background:var(--prof);color:#fff}.num div:nth-child(2){background:var(--claro)}.num div:nth-child(3){background:var(--nevoa)}.num div:nth-child(4){background:var(--azul)}
+/* avanços */
+.av{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px;margin-top:32px}
+.av article{grid-column:span 2;background:var(--nevoa);border-radius:12px;padding:24px;display:flex;flex-direction:column;gap:10px}
+.av article svg{color:var(--prof);margin-bottom:6px}
+.av article:nth-child(1),.av article:nth-child(2){grid-column:span 3;padding:28px}
+.av article:nth-child(1){background:var(--claro);color:var(--noite)}
+.av article:nth-child(2){background:var(--prof);color:#fff}.av article:nth-child(2) :is(h2,svg){color:#fff}
+.tile{background:#fff;border-radius:var(--r);height:52px;padding:10px 14px;align-self:flex-start;margin-bottom:6px}.tile img{height:32px;max-width:150px;display:block;object-fit:contain}
+/* ecossistema */
+.eco{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px;margin-top:32px}
+.pr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pr button{background:#fff;border:1.5px solid var(--linha);border-radius:12px;min-height:96px;padding:14px;display:flex;align-items:center;justify-content:center;gap:10px;font-weight:600;color:var(--noite);position:relative}
+.pr button:hover{border-color:var(--azul)}.pr button[aria-pressed=true]{border-color:var(--prof);box-shadow:inset 0 0 0 1.5px var(--prof);background:var(--nevoa)}
+.pr img{max-height:38px;max-width:82%}.pr img.ic{max-width:32px}.pr svg{color:var(--prof)}
+.pr .seu{position:absolute;top:8px;left:10px;font-size:13px;line-height:1;color:var(--ok);font-weight:600}
+.det{background:var(--noite);color:#DCE6FF;border-radius:12px;padding:30px;display:flex;flex-direction:column;gap:14px;justify-content:center}
+.det h2{color:#fff;font-size:28px}.det ul{margin:4px 0 0;padding:0;list-style:none;display:grid;gap:10px}.det li{display:flex;gap:10px}.det li svg{color:var(--claro);width:20px;height:24px}
+/* gerente */
+.ger{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(24px,4vw,48px)}
+.dia{background:var(--nevoa);border-radius:12px;padding:20px;display:flex;gap:14px;margin-top:28px;cursor:pointer;border:1.5px solid transparent}
+.dia:has(:checked){border-color:var(--prof)}.dia input{width:22px;height:22px;accent-color:var(--prof);flex:none;margin:2px 0 0}.dia b{color:var(--noite);display:block}
+.faz{list-style:none;margin:24px 0 0;padding:0;display:grid;gap:14px}.faz li{display:flex;gap:12px}.faz svg{color:var(--prof)}
+.gra{background:var(--prof);color:#E6EEFF;border-radius:12px;padding:28px}.gra h2{color:#fff}
+.gra dl{margin:8px 0 0}.gra div{padding:16px 0;border-bottom:1px solid #4A74CE}.gra div:last-child{border:0;padding-bottom:0}.gra dt{color:#fff;font-weight:600}.gra dd{margin:2px 0 0;font-size:15px}
+/* mensalidade */
+.men{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,460px);gap:clamp(24px,5vw,64px);align-items:start}
+.rec{list-style:none;margin:26px 0 0;padding:0;display:grid;gap:12px}.rec li{display:flex;gap:12px}.rec svg{color:var(--prof)}
+.cx{border:1px solid var(--linha);border-radius:12px;padding:26px;box-shadow:0 12px 32px rgba(0,0,53,.1)}
+.val{font:700 clamp(40px,9vw,54px)/1 "Inter Tight",Inter,sans-serif;color:var(--noite);letter-spacing:-.02em;margin:8px 0 6px}.val small{font:500 18px Inter,sans-serif;letter-spacing:0;color:var(--sec);white-space:nowrap}
+.ln{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid #E5E7EB;font-size:15px}.ln b{color:var(--noite);white-space:nowrap}
+details{border-top:1px solid #E5E7EB;font-size:15px}summary{min-height:44px;display:flex;align-items:center;color:var(--prof);font-weight:600;cursor:pointer}summary::after{content:"+";margin-left:auto;font-size:20px}details[open] summary::after{content:"–"}
+/* botões e formulários */
+.bt{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:52px;padding:0 24px;border-radius:var(--r);border:1.5px solid var(--linha);background:#fff;color:var(--noite);font-weight:600;transition:background .15s}
+.bt:hover{background:var(--nevoa)}.bt.p{background:var(--prof);border-color:var(--prof);color:#fff}.bt.p:hover{background:var(--noite);border-color:var(--noite)}.bt:disabled{opacity:.45;cursor:not-allowed}
+.ini .bt.p{background:#fff;color:var(--noite);border-color:#fff}.ini .bt.p:hover{background:var(--claro);border-color:var(--claro)}
+.lk{border:0;background:none;color:var(--prof);text-decoration:underline;text-underline-offset:3px;min-height:44px;padding:0 4px}.ini .lk{color:var(--claro)}
+.acs{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center;margin-top:30px}.pilha{display:grid;gap:10px;margin-top:20px}.pilha .lk{justify-self:center}
+.est{max-width:600px!important}.ops{display:grid;gap:10px;margin-top:22px}
+.ops label{display:flex;gap:12px;align-items:center;min-height:52px;padding:10px 16px;border:1.5px solid var(--linha);border-radius:var(--r);cursor:pointer;font-weight:500}.ops label:has(:checked){border-color:var(--prof);background:var(--nevoa)}.ops input{width:18px;height:18px;accent-color:var(--prof)}
+.cp{display:block;margin-top:20px;font-weight:600;color:var(--noite)}.cp input,.cp textarea{display:block;width:100%;margin-top:6px;border:1.5px solid var(--linha);border-radius:var(--r);padding:12px 14px;font-weight:400;font-size:16px}.cp input{font-size:22px;font-weight:600}.cp textarea{min-height:96px;resize:vertical}
+.er{color:#DC2626;min-height:24px;font-size:15px;margin-top:6px}
+.sel{width:60px;height:60px;border-radius:50%;background:#DCFCE7;color:var(--ok);display:grid;place-items:center;margin-bottom:20px}.sel.az{background:var(--nevoa);color:var(--prof)}
+#nav{position:sticky;bottom:0;background:#fff;border-top:1px solid var(--linha)}#nav .w{display:flex;gap:12px;align-items:center;padding-block:12px}#nav .p{margin-left:auto}
+footer{font-size:14px;color:var(--sec);text-align:center;padding:18px 20px}
+@media(max-width:860px){.ini .w,.eco,.ger,.men{grid-template-columns:minmax(0,1fr)}.av article,.av article:nth-child(1),.av article:nth-child(2){grid-column:span 3}}
+@media(max-width:560px){.av article,.av article:nth-child(1),.av article:nth-child(2){grid-column:1/-1;padding:20px}.num div{min-height:112px;padding:16px}.pr button{min-height:84px;padding:22px 8px 10px}.det{padding:22px}#nav .lk{font-size:15px}#nav .bt{padding:0 18px}.men .cx{padding:20px}}
+.num div:nth-child(3){grid-column:1/-1;min-height:120px}
+.num div:nth-child(1){grid-column:auto}
+.pr .nome{font:700 22px/1 "Inter Tight",Inter,sans-serif}
 </style>
 </head>
 <body>
-<div class="fundo"><div class="wrap">
-  <div class="logo">Londrisoft</div>
-  <div class="cartao" id="cli" aria-live="polite"><p>Carregando…</p></div>
-  <div class="rodape">Dúvidas? Responda a mensagem que enviamos e o nosso time ajuda você.</div>
-</div></div>
+<header><div class="w"><img src="logos-renovacao/londrisoft-horizontal-branca.svg" alt="Londrisoft"><ol id="prog" aria-label="Etapas" hidden></ol></div></header>
+<main id="tela" tabindex="-1" style="outline:0"><div class="w est"><p class="lead">Carregando…</p></div></main>
+<div id="nav" hidden><div class="w"><button class="bt" id="volta" type="button">Voltar</button><button class="lk" id="pula" type="button">Ir para a mensalidade</button><button class="bt p" id="segue" type="button">Continuar</button></div></div>
+<footer>Dúvidas? Responda a mensagem que enviamos e o nosso time ajuda você.</footer>
 <script>
 'use strict';
-const token=new URLSearchParams(location.search).get('t')||'';
+const params=new URLSearchParams(location.search),token=params.get('t')||'',origem=params.get('o')==='email'?'email':'';
 let d=null;
+const S={tela:'inicio',prod:0,motivo:'',valor:'',com:'',final:0};
+let salvandoDiag=Promise.resolve();
+const $=(i)=>document.getElementById(i);
 const esc=(s)=>String(s??'').replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reais=(v)=>'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
-const numBr=(s)=>{const t=String(s??'').trim().replace(/[R$\s]/g,'');if(!t)return null;const n=Number(t.includes(',')?t.replace(/\./g,'').replace(',','.'):t);return Number.isFinite(n)?n:null;};
-const cartao=(html)=>{document.getElementById('cli').innerHTML=html;};
+const numBr=(s)=>{const t=String(s??'').trim().replace(/[R$\s]/g,'');if(!t)return null;const n=Number(t.includes(',')?t.replace(/\./g,'').replace(',','.'):/^\d{1,3}(\.\d{3})+$/.test(t)?t.replace(/\./g,''):t);return Number.isFinite(n)?n:null;};
+const P={
+ ia:'<path d="M9.9 15.5A2 2 0 0 0 8.5 14.1l-6.1-1.6a.5.5 0 0 1 0-1L8.5 9.9a2 2 0 0 0 1.4-1.4l1.6-6.1a.5.5 0 0 1 1 0l1.6 6.1a2 2 0 0 0 1.4 1.4l6.1 1.6a.5.5 0 0 1 0 1l-6.1 1.6a2 2 0 0 0-1.4 1.4l-1.6 6.1a.5.5 0 0 1-1 0z"/>',
+ nota:'<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="m9 15 2 2 4-4"/>',
+ nuvem:'<path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9Z"/>',
+ fone:'<path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/>',
+ livro:'<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
+ hub:'<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>',
+ ok:'<path d="M20 6 9 17l-5-5"/>',alvo:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+ sobe:'<path d="M22 7 13.5 15.5l-5-5L2 17"/><path d="M16 7h6v6"/>',msg:'<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>'};
+const ic=(n)=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
 
 async function chamar(metodo,corpo){
-  const r=await fetch('/api/formulario-tributario?form=renovacao'+(metodo==='GET'?'&t='+encodeURIComponent(token):''),{
-    method:metodo,headers:metodo==='POST'?{'Content-Type':'application/json'}:{},body:metodo==='POST'?JSON.stringify({t:token,...corpo}):undefined});
+  const r=await fetch('/api/formulario-tributario?form=renovacao'+(metodo==='GET'?'&t='+encodeURIComponent(token)+(origem?'&o='+origem:''):''),{
+    method:metodo,headers:metodo==='POST'?{'Content-Type':'application/json'}:{},body:metodo==='POST'?JSON.stringify({t:token,o:origem||undefined,...corpo}):undefined});
   let j={};try{j=await r.json();}catch(_){}
   if(!r.ok){const e=new Error(j.error||j.mensagem||'Não foi possível concluir agora. Tente de novo em instantes.');e.code=j.code;throw e;}
   return j;
 }
 
-const TELAS={
-  inicio:()=>`<h1>Renovação do seu contrato</h1>
-    <p>Olá, <b>${esc(d.razao)}</b>! O seu contrato com a Londrisoft renova em ${esc(d.mes)}. Confira como fica a sua mensalidade:</p>
-    <div class="valores"><div><span>Mensalidade atual</span><b>${reais(d.atual)}</b></div><div class="nova"><span>Nova mensalidade</span><b>${reais(d.nova)}</b></div></div>
-    <div class="itens">Inclui: ${esc(d.itens.map((i)=>i.nome).join(', '))}.</div>
-    <div class="btns"><button class="btn verde" type="button" onclick="aceitar(this)">Aceitar a renovação</button><button class="btn sec" type="button" onclick="ir('motivo')">Não aceito</button></div>`,
-  motivo:()=>`<h1>Que pena! Pode nos contar o motivo?</h1>
-    <p>Gostaria de compartilhar o que pesou na sua decisão? Isso nos ajuda a encontrar a melhor solução para você.</p>
-    <div class="motivos">${d.motivos.map((m,i)=>`<label><input type="radio" name="mot" value="${esc(m.id)}" ${i===0?'checked':''}> ${esc(m.nome)}</label>`).join('')}</div>
-    <div class="btns"><button class="btn prim" type="button" onclick="continuarMotivo()">Continuar</button><button class="btn" type="button" onclick="ir('inicio')">Voltar</button></div>`,
-  valor:()=>`<h1>Qual valor faria mais sentido para você?</h1>
-    <p>Queremos continuar juntos. Gostaria de nos contar qual valor mensal faria mais sentido para você continuar com a Londrisoft?</p>
-    <div class="valor-justo" id="vj"><span>R$</span><input id="vj-in" inputmode="decimal" placeholder="0,00" aria-label="Valor mensal" oninput="validarValor()"></div>
-    <div class="erro-msg" id="vj-erro" role="alert"></div>
-    <div class="ref">Mensalidade atual: ${reais(d.atual)} · proposta de renovação: ${reais(d.nova)}</div>
-    <div style="margin-top:12px"><textarea id="vj-com" placeholder="Se quiser, conte um pouco mais (opcional)"></textarea></div>
-    <div class="btns"><button class="btn prim" type="button" id="vj-btn" disabled onclick="enviarValor(this)">Enviar minha proposta</button><button class="btn" type="button" onclick="ir('motivo')">Voltar</button></div>`,
-  naoAceitou:()=>`<h1>Obrigado por nos contar</h1>
-    <p>Quer deixar mais algum detalhe? É opcional, mas ajuda muito o nosso time.</p>
-    <textarea id="na-com" placeholder="Escreva aqui, se quiser"></textarea>
-    <div class="btns"><button class="btn prim" type="button" onclick="recusar(this)">Enviar resposta</button><button class="btn" type="button" onclick="ir('motivo')">Voltar</button></div>`,
-  contraproposta:()=>`<h1>Nossa resposta à sua proposta</h1>
-    <p>Olá, <b>${esc(d.razao)}</b>! Obrigado por nos enviar a sua proposta. Analisamos com carinho e conseguimos chegar mais perto do valor que você sugeriu:</p>
-    <div class="valores"><div><span>Você propôs</span><b>${reais(d.proposta)}</b></div><div class="nova"><span>Podemos fazer</span><b>${reais(d.contra)}</b></div></div>
-    <div class="itens">Valor mensal a partir de ${esc(d.mes)}. Os itens do contrato continuam os mesmos.</div>
-    <div class="btns"><button class="btn verde" type="button" onclick="responderContra('aceitar-contra',this)">Aceitar a proposta</button><button class="btn sec" type="button" onclick="responderContra('nao-renovar',this)">Não quero renovar</button></div>`,
-  aceito:(v)=>`<div class="sucesso"><div class="ic">✓</div><h1>Renovação confirmada!</h1><p>Obrigado por continuar com a gente. A sua nova mensalidade de <b>${reais(v)}</b> começa em ${esc(d.mes)}.</p></div>`,
-  propostaEnviada:(v)=>`<div class="sucesso"><div class="ic azul">💬</div><h1>Recebemos a sua proposta</h1><p>Obrigado por compartilhar! Vamos analisar o valor de <b>${reais(v)}</b> com carinho e responder em breve pelo WhatsApp.</p></div>`,
-  naoFim:()=>`<div class="sucesso"><div class="ic azul">💬</div><h1>Recebemos a sua resposta</h1><p>Sentimos muito. O seu gerente de contas vai entrar em contato para entender melhor e ver se há algo que podemos fazer.</p></div>`,
-  gerente:()=>`<div class="sucesso"><div class="ic azul">💬</div><h1>Recebemos a sua resposta</h1><p>O nosso time vai entrar em contato para encontrar a melhor opção para você. Obrigado por compartilhar!</p></div>`,
+// ── Apresentação (muda entre empresário e contador) ──────────────────────
+const PRODUTOS={
+  gestor:{n:'Gestor',t:'O sistema de gestão da empresa: vendas, compras, estoque e financeiro.',f:['Recebe as notas de entrada do Simplaz','Leva os dados da empresa para o Waipe']},
+  bime:{n:'Bime',l:'bime_logo',t:'O sistema de gestão totalmente online, para acessar de onde você estiver.',f:['Funciona no navegador','Conectado ao Simplaz, ao Hub e ao Waipe']},
+  simplaz:{n:'Simplaz',l:'simplaz_logo',t:'A gestão dos documentos fiscais: entrada de notas e monitoramento fiscal.',f:['Dá entrada nas notas sem redigitar','Já lança a entrada no financeiro','Conectado ao Gestor e ao Bime']},
+  app:{n:'Bime App',ic:'bime',t:'Vendas externas pelo celular, com o vendedor na rua e o pedido no sistema.',f:['Para equipes que vendem fora da loja','Conectado ao seu sistema de gestão']},
+  waipe:{n:'Waipe',l:'waipe_logo',t:'A nossa plataforma de inteligência artificial, que trabalha sobre os dados da sua empresa.',f:['Você pergunta do jeito que fala','Fluxos fazem o trabalho repetitivo']},
+  hub:{n:'Hub de Integrações',s:'hub',t:'Conecta a sua operação aos marketplaces em que você vende.',f:['Pedidos e produtos num só lugar','Conversa com o Gestor e o Bime']},
+  unique:{n:'Unique',l:'unique_logo',t:'O sistema contábil do seu escritório.',f:['Feito para a rotina do escritório contábil','Leva os dados para o Waipe']},
+  docs:{n:'Base de conhecimento',s:'livro',t:'Respostas rápidas em docs.londrisoft.com.br, com inteligência artificial para ajudar o seu time.',f:['Aberta a todos os usuários','Pergunte e chegue direto à resposta']},
 };
-function ir(t,arg){cartao(TELAS[t](arg));window.scrollTo(0,0);}
-function erroTela(msg){cartao(`<h1>Não foi possível abrir</h1><p>${esc(msg)}</p>`);}
-function mostrarResultado(r,v){
-  if(r==='aceito')ir('aceito',v);
-  else if(r==='proposta_enviada')ir('propostaEnviada',v);
-  else if(r==='nao_aceitou'||r==='nao_aceitou_contra')ir('naoFim');
-  else ir('gerente');
+const REFORMA={s:'nota',t:'Reforma tributária sem custo para você',x:'A Londrisoft assumiu o custo de toda a adequação dos sistemas. Nada foi repassado aos clientes.'};
+const ATENDE={s:'fone',t:'O triplo de pessoas no atendimento',x:'Em 2026 triplicamos o time que atende você.'};
+const PERFIS={
+  empresario:{
+    lead:'Antes de falar de mensalidade, queremos mostrar o que avançou neste ano e o que a sua empresa tem à disposição. Leva cerca de 2 minutos.',
+    avT:'O que avançou para a sua empresa',
+    av:[{l:'bime_logo',a:'Bime',t:'O Bime chegou, totalmente online',x:'Quem usa o Gestor já pode conhecer a nova geração do nosso sistema de gestão, direto no navegador.'},
+      {s:'ia',t:'Inteligência artificial para a sua gestão',x:'Com o Waipe, você pergunta sobre vendas, estoque e financeiro e recebe a resposta com os dados da sua empresa.'},
+      REFORMA,{s:'nuvem',t:'Seu sistema na nuvem',x:'Se o seu ainda roda no servidor da empresa, é só aceitar a migração. O nosso time cuida da mudança.'},ATENDE],
+    ecoT:'Um ecossistema que cresce com a sua empresa',prods:['gestor','bime','simplaz','app','waipe','hub','unique','docs'],
+    gerL:'O seu gerente conhece a sua conta e ajuda você a decidir o próximo passo da empresa.',
+    faz:[['sobe','Traçar estratégias para melhorar o resultado'],['alvo','Encontrar onde ganhar desempenho e reduzir custo'],['ia','Propor melhorias de tecnologia e inteligência artificial']],
+    dg:'Uma reunião para entender o que a sua empresa precisa e sair com recomendações.'},
+  contador:{
+    lead:'Antes de falar de mensalidade, queremos mostrar o que avançou neste ano e o que o seu escritório tem à disposição. Leva cerca de 2 minutos.',
+    avT:'O que avançou para o seu escritório',
+    av:[{...REFORMA,t:'Reforma tributária sem custo para o escritório'},
+      {s:'ia',t:'Inteligência artificial na rotina contábil',x:'Com o Waipe, o seu time pergunta sobre os dados do escritório e deixa o trabalho repetitivo com os fluxos.'},
+      {l:'simplaz_logo',a:'Simplaz',t:'Notas dos clientes sem redigitação',x:'O Simplaz faz a entrada das notas e o monitoramento fiscal.'},
+      {s:'nuvem',t:'Clientes na nuvem',x:'Seus clientes podem usar o Bime, totalmente online, ou migrar o Gestor para a nuvem.'},ATENDE],
+    ecoT:'Um ecossistema que liga o escritório aos clientes',prods:['unique','simplaz','waipe','docs','gestor','bime','app','hub'],
+    gerL:'O seu gerente conhece o seu escritório e ajuda você a decidir o próximo passo.',
+    faz:[['sobe','Traçar estratégias para o escritório crescer'],['alvo','Encontrar onde o time ganha tempo e reduz custo'],['ia','Propor melhorias de tecnologia e inteligência artificial']],
+    dg:'Uma reunião para entender o que o seu escritório precisa e sair com recomendações.'},
+};
+const GRATIS=[['Treinamento de novos colaboradores','Entrou alguém no time? A nossa implantação treina de graça.'],['Armazenamento em nuvem','O espaço nos nossos servidores não tem custo à parte.'],['Adequação à reforma tributária','Feita por nós, sem cobrança.'],['Base de conhecimento com IA','docs.londrisoft.com.br, aberta a todo o seu time.']];
+const ETAPAS=[['inicio','Início'],['avancos','Avanços'],['ecossistema','Ecossistema'],['gerente','Seu gerente'],['mensalidade','Mensalidade']];
+const img=(n,alt)=>`<img src="logos-renovacao/${n}.svg" alt="${alt}">`;
+const logo=(a)=>a.l?`<div class="tile">${img(a.l,a.a)}</div>`:ic(a.s);
+const est=(h)=>`<div class="w est">${h}</div>`;
+const campoCom=(rot)=>`<label class="cp">${rot}<textarea id="com" maxlength="1000">${esc(S.com)}</textarea></label>`;
+const fim=(i,az,t,x)=>est(`<div class="sel ${az?'az':''}">${ic(i)}</div><h1>${t}</h1><p class="lead">${x}</p>${d.diagnostico?'<p class="lead">O seu gerente de contas também vai chamar você para marcar o diagnóstico gratuito.</p>':''}`);
+function itensHtml(){
+  const cent=(v)=>Math.round(Number(v||0)*100),bate=(k,total)=>Math.abs(d.itens.reduce((t,i)=>t+cent(i[k]),0)-cent(total))<=2;
+  const comValor=bate('novo',d.nova)&&bate('atual',d.atual);
+  return d.itens.map((i)=>`<div class="ln"><span>${esc(i.nome)}${comValor&&cent(i.novo)!==cent(i.atual)?`<br><small>hoje ${reais(i.atual)}</small>`:''}</span>${comValor?`<b>${reais(i.novo)}</b>`:''}</div>`).join('');
 }
-
-async function carregar(){
-  if(!token){erroTela('Link incompleto. Use o link que enviamos pelo WhatsApp.');return;}
+const T={
+  inicio:(c)=>`<section class="ini"><div class="w"><div><h1>A sua renovação começa por aqui</h1><p class="lead">Olá, <b>${esc(d.razao)}</b>! O seu contrato renova em ${esc(d.mes)}.</p><p class="lead">${c.lead}</p>
+    <div class="acs"><button class="bt p" type="button" data-ir="avancos">Ver o que avançou</button><button class="lk" type="button" data-ir="mensalidade">Ir direto para a mensalidade</button></div></div>
+    <div class="num"><div><b>36 anos</b><span>de Londrisoft</span></div><div><b>+2.000</b><span>empresas clientes</span></div><div><b>+300</b><span>escritórios de contabilidade</span></div></div></div></section>`,
+  avancos:(c)=>`<div class="w"><h1>${c.avT}</h1><div class="av">${c.av.map((a)=>`<article>${logo(a)}<h2>${a.t}</h2><p>${a.x}</p></article>`).join('')}</div></div>`,
+  ecossistema:(c)=>{const p=PRODUTOS[c.prods[S.prod]];return `<div class="w"><h1>${c.ecoT}</h1><p class="lead">Tudo conversa entre si. Toque em um produto para ver o que ele faz.</p><div class="eco"><div class="pr">${c.prods.map((k,i)=>{const q=PRODUTOS[k];return `<button type="button" id="pr${i}" data-prod="${i}" aria-pressed="${i===S.prod}">${d.usa.includes(k)?'<span class="seu">Você já usa</span>':''}${q.l?img(q.l,q.n):q.ic?`<img class="ic" src="logos-renovacao/${q.ic}.svg" alt=""><span>${q.n}</span>`:q.s?`${ic(q.s)}<span>${q.n}</span>`:`<span class="nome">${q.n}</span>`}</button>`;}).join('')}</div>
+    <div class="det" aria-live="polite"><h2>${p.n}</h2><p>${p.t}</p><ul>${p.f.map((f)=>`<li>${ic('ok')}<span>${f}</span></li>`).join('')}</ul></div></div><p class="sub">Os produtos que você ainda não usa são contratados à parte. O seu gerente de contas explica cada um.</p></div>`;},
+  gerente:(c)=>`<div class="w ger"><div><h1>Você tem um gerente de contas</h1><p class="lead">${c.gerL}</p><ul class="faz">${c.faz.map((f)=>`<li>${ic(f[0])}<span>${f[1]}</span></li>`).join('')}</ul>
+    <label class="dia"><input type="checkbox" id="diag" ${d.diagnostico?'checked':''}><span><b>Quero o meu diagnóstico gratuito</b>${c.dg} Vale mesmo antes de você decidir a renovação.</span></label><p class="er" id="diag-er" role="alert"></p></div>
+    <div class="gra"><h2>Sem custo adicional para você</h2><dl>${GRATIS.map((g)=>`<div><dt>${g[0]}</dt><dd>${g[1]}</dd></div>`).join('')}</dl></div></div>`,
+  mensalidade:()=>`<div class="w men"><div><h1>Vamos juntos por mais um ano?</h1><p class="lead">É por tudo isso que gostaríamos de renovar com você. A mensalidade mantém esta estrutura trabalhando ao seu lado:</p>
+    <ul class="rec">${['Atendimento com o triplo de pessoas','Reforma tributária adequada sem custo','Treinamento gratuito para novos colaboradores','Armazenamento em nuvem sem custo à parte','Gerente de contas e diagnóstico gratuito'].map((x)=>`<li>${ic('ok')}<span>${x}</span></li>`).join('')}</ul></div>
+    <div class="cx"><h2 style="font-size:18px">Sua mensalidade a partir de ${esc(d.mes)}</h2><p class="val">${reais(d.nova)} <small>por mês</small></p>
+    <div class="ln" style="margin-top:18px"><span>Mensalidade atual</span><b>${reais(d.atual)}</b></div><div class="ln"><span>Diferença por mês</span><b>${reais(d.nova-d.atual)}</b></div>
+    <details><summary>O que está no seu contrato</summary>${itensHtml()}</details>
+    <div class="pilha" style="margin-top:14px"><button class="bt p" type="button" data-enviar="aceitar">Aceitar a renovação</button><button class="bt" type="button" data-ir="motivo">Não aceito</button></div><p class="er" id="er" role="alert"></p></div></div>`,
+  motivo:()=>est(`<h1>Pode nos contar o motivo?</h1><p class="lead">A sua resposta nos ajuda a encontrar a melhor solução para você.</p><div class="ops">${d.motivos.map((m)=>`<label><input type="radio" name="mot" value="${esc(m.id)}" ${S.motivo===m.id?'checked':''}>${esc(m.nome)}</label>`).join('')}</div>
+    <div class="acs"><button class="bt p" id="segm" type="button">Continuar</button><button class="bt" type="button" data-ir="mensalidade">Voltar</button></div>`),
+  valor:()=>est(`<h1>Qual mensalidade faria mais sentido para você?</h1><p class="lead">Queremos continuar juntos. Gostaria de nos contar qual valor por mês faria mais sentido?</p><label class="cp">Valor por mês, em reais<input id="vj" inputmode="decimal" placeholder="0,00" value="${esc(S.valor)}" aria-describedby="er"></label><p class="er" id="er" role="alert"></p>
+    <p class="sub" style="margin:0">Hoje: ${reais(d.atual)}. Renovação: ${reais(d.nova)}.</p>${campoCom('Quer contar um pouco mais? (opcional)')}
+    <div class="acs"><button class="bt p" id="envv" type="button" data-enviar="propor" disabled>Enviar minha proposta</button><button class="bt" type="button" data-ir="motivo">Voltar</button></div>`),
+  detalhe:()=>est(`<h1>Obrigado por nos contar</h1><p class="lead">Se quiser, deixe mais algum detalhe. É opcional, mas ajuda muito o nosso time.</p>${campoCom('Conte um pouco mais (opcional)')}
+    <div class="acs"><button class="bt p" type="button" data-enviar="recusar">Enviar resposta</button><button class="bt" type="button" data-ir="motivo">Voltar</button></div><p class="er" id="er" role="alert"></p>`),
+  contraproposta:()=>est(`<h1>Conseguimos chegar mais perto</h1><p class="lead">Olá, <b>${esc(d.razao)}</b>! Obrigado por nos enviar a sua proposta. Analisamos com carinho, e a mensalidade pode ficar assim a partir de ${esc(d.mes)}:</p><div class="cx" style="margin-top:24px"><p class="val" style="margin-top:0">${reais(d.contra)} <small>por mês</small></p><div class="ln" style="margin-top:18px"><span>Você propôs</span><b>${reais(d.proposta)}</b></div><div class="ln"><span>Itens do contrato</span><b>Os mesmos</b></div>
+    <div class="pilha"><button class="bt p" type="button" data-enviar="aceitar-contra">Aceitar a proposta</button><button class="bt" type="button" data-enviar="nao-renovar">Não quero renovar</button></div><p class="er" id="er" role="alert"></p></div>`),
+  aceito:()=>fim('ok',0,'Renovação confirmada!',`Obrigado por continuar com a gente. A nova mensalidade de <b>${reais(S.final)}</b> começa em ${esc(d.mes)}.`),
+  proposta:()=>fim('msg',1,'Recebemos a sua proposta',`Obrigado por compartilhar! Vamos analisar o valor de <b>${reais(S.final)}</b> por mês e responder em breve.`),
+  recusado:()=>fim('msg',1,'Recebemos a sua resposta','Obrigado por nos contar. O seu gerente de contas vai entrar em contato para entender melhor e combinar os próximos passos.'),
+  gerenteContato:()=>fim('msg',1,'Recebemos a sua resposta','O nosso time vai entrar em contato para encontrar a melhor opção para você. Obrigado por compartilhar!'),
+};
+function pinta(foco){
+  const i=ETAPAS.findIndex((e)=>e[0]===S.tela);
+  $('tela').innerHTML=T[S.tela](PERFIS[d.perfil]);
+  $('prog').hidden=i<0;
+  $('prog').innerHTML=ETAPAS.map((e,n)=>`<li class="${n===i?'at':n<i?'f':''}" ${n===i?'aria-current="step"':''}>${e[1]}</li>`).join('');
+  $('nav').hidden=!(i>0&&i<4);
+  $('segue').textContent=i===3?'Ver a mensalidade':'Continuar';$('pula').hidden=i===3;
+  if(S.tela==='valor')validar();
+  if(foco){scrollTo(0,0);$('tela').focus({preventScroll:true});}
+}
+function vai(t){S.tela=t;pinta(true);}
+function erroTela(msg){$('tela').innerHTML=est(`<h1>Não foi possível abrir</h1><p class="lead">${esc(msg)}</p>`);}
+function validar(){
+  const v=numBr($('vj').value),baixo=v!=null&&v>0&&v<d.atual;
+  $('er').textContent=baixo?'Este valor é inferior ao que você já paga hoje.':'';
+  $('envv').disabled=!(v>0&&v>=d.atual);
+}
+function resultado(r,v){
+  S.final=v;
+  vai(r==='aceito'?'aceito':r==='proposta_enviada'?'proposta':r==='nao_aceitou'||r==='nao_aceitou_contra'?'recusado':'gerenteContato');
+}
+async function enviar(acao){
+  const corpo={acao};
+  if(acao==='propor'){corpo.valor=numBr(S.valor);corpo.comentario=S.com;}
+  if(acao==='recusar'){corpo.motivo=S.motivo;corpo.comentario=S.com;}
+  const bts=[...$('tela').querySelectorAll('button')];bts.forEach((b)=>{b.disabled=true;});
+  try{await salvandoDiag;const r=await chamar('POST',corpo);resultado(r.resultado,r.valor);}
+  catch(e){bts.forEach((b)=>{b.disabled=false;});const el=$('er');if(el)el.textContent=e.message;}
+}
+function pedirDiagnostico(quer){
+  d.diagnostico=quer;
+  salvandoDiag=salvandoDiag.then(()=>chamar('POST',{acao:'diagnostico',quer})).then(()=>{if($('diag-er'))$('diag-er').textContent='';}).catch(()=>{
+    d.diagnostico=!quer;if($('diag')){$('diag').checked=!quer;$('diag-er').textContent='Não foi possível registrar agora. Tente de novo em instantes.';}
+  });
+}
+const passo=(n)=>vai(ETAPAS[ETAPAS.findIndex((e)=>e[0]===S.tela)+n][0]);
+$('volta').onclick=()=>passo(-1);$('segue').onclick=()=>passo(1);$('pula').onclick=()=>vai('mensalidade');
+$('tela').addEventListener('click',(e)=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.prod){S.prod=+b.dataset.prod;pinta();$('pr'+S.prod).focus({preventScroll:true});if(innerWidth<861)document.querySelector('.det').scrollIntoView({block:'nearest'});}
+  else if(b.id==='segm')vai(S.motivo==='preco'?'valor':'detalhe');
+  else if(b.dataset.enviar)enviar(b.dataset.enviar);
+  else if(b.dataset.ir)vai(b.dataset.ir);
+});
+$('tela').addEventListener('input',(e)=>{
+  const t=e.target;
+  if(t.id==='diag')pedirDiagnostico(t.checked);
+  if(t.name==='mot')S.motivo=t.value;
+  if(t.id==='com')S.com=t.value;
+  if(t.id==='vj'){S.valor=t.value;validar();}
+});
+(async()=>{
+  if(!token){erroTela('Link incompleto. Use o link que enviamos para você.');return;}
   try{
     d=await chamar('GET');
-    if(d.estado==='respondido')mostrarResultado(d.resultado,d.valor);
-    else if(d.estado==='contraproposta')ir('contraproposta');
-    else ir('inicio');
+    d.usa=d.usa||[];d.perfil=PERFIS[d.perfil]?d.perfil:'empresario';
+    S.motivo=d.motivos[0]?.id||'';
+    S.prod=Math.max(0,PERFIS[d.perfil].prods.findIndex((k)=>d.usa.includes(k)));
+    if(d.estado==='respondido')resultado(d.resultado,d.valor);
+    else vai(d.estado==='contraproposta'?'contraproposta':'inicio');
   }catch(e){erroTela(e.message);}
-}
-async function enviar(corpo,btn){
-  if(btn)btn.disabled=true;
-  try{const r=await chamar('POST',corpo);mostrarResultado(r.resultado,r.valor);}
-  catch(e){
-    if(btn)btn.disabled=false;
-    if(e.code==='abaixo_atual'){const el=document.getElementById('vj-erro');if(el){el.textContent=e.message;return;}}
-    alert(e.message);
-  }
-}
-const aceitar=(btn)=>enviar({acao:'aceitar'},btn);
-function continuarMotivo(){
-  const m=document.querySelector('[name=mot]:checked')?.value;
-  window._motivo=m;
-  ir(m==='preco'?'valor':'naoAceitou');
-}
-function validarValor(){
-  const v=numBr(document.getElementById('vj-in').value);
-  const box=document.getElementById('vj'),err=document.getElementById('vj-erro'),btn=document.getElementById('vj-btn');
-  if(v==null||v<=0){box.classList.remove('erro');err.textContent='';btn.disabled=true;return;}
-  if(v<d.atual){box.classList.add('erro');err.textContent='Este valor é inferior ao que você já paga hoje.';btn.disabled=true;return;}
-  box.classList.remove('erro');err.textContent='';btn.disabled=false;
-}
-const enviarValor=(btn)=>enviar({acao:'propor',valor:numBr(document.getElementById('vj-in').value),comentario:document.getElementById('vj-com').value},btn);
-const recusar=(btn)=>enviar({acao:'recusar',motivo:window._motivo,comentario:document.getElementById('na-com').value},btn);
-const responderContra=(acao,btn)=>enviar({acao},btn);
-carregar();
+})();
 </script>
 </body>
 </html>

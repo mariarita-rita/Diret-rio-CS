@@ -300,6 +300,9 @@ body.embutido .topbar{position:static}
 textarea.msg{width:100%;min-height:160px;padding:10px 12px;border:1px solid var(--border-2);border-radius:8px;font-size:12.5px;line-height:1.5;resize:vertical}
 .erro-inline{color:#DC2626;font-size:12px;font-weight:700;min-height:16px;margin-top:4px}
 .tabela-email td{font-size:11.5px}
+.mail-num{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:6px}
+.mail-num b{display:block;font-size:16px}.mail-num small{font-size:11px;color:var(--muted)}
+.usuarios{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}.usuarios li{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12.5px;border-top:1px solid #EEF0F4;padding-top:6px}
 @media (max-width:1000px){.grade,.grade2,.funil-wrap{grid-template-columns:1fr!important}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.cab-linha{flex-wrap:wrap}.cab-dados{margin-left:0}}
 </style>
 </head>
@@ -319,7 +322,8 @@ textarea.msg{width:100%;min-height:160px;padding:10px 12px;border:1px solid var(
 <div class="topbar">
   <div class="brand">CS Hub <span id="brand-mes">· Renovações</span></div>
   <div class="dir">
-    <button class="topo" type="button" onclick="carregar()">Atualizar</button>
+    <span id="atualizado-em" role="status" style="font-size:12px;opacity:.85"></span>
+    <button class="topo" type="button" id="btn-atualizar" onclick="carregar()">Atualizar</button>
     <span class="selo" id="user-badge" style="background:rgba(255,255,255,.12);color:#fff"></span>
     <button class="sino" type="button" aria-label="Notificações" onclick="abrirNotifs()">🔔<span class="num oculto" id="notif-num">0</span></button>
   </div>
@@ -331,7 +335,7 @@ textarea.msg{width:100%;min-height:160px;padding:10px 12px;border:1px solid var(
   <div class="estado">Carregando…</div>
 </div>
 
-<div class="overlay oculto" id="overlay" onclick="if(event.target===this)fecharCard()">
+<div class="overlay oculto" id="overlay" onclick="if(event.target===this)fecharListaEmail()">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-card" id="modal"></div>
 </div>
 
@@ -371,6 +375,7 @@ function aplicarSessao(s){
   document.getElementById('login-overlay').style.display='none';
   document.getElementById('user-badge').textContent=s.nome||'';
   if(s.nivel!=='gestao'){document.getElementById('app').innerHTML='<div class="estado">O Painel de Renovações é da gestão.</div>';return;}
+  base=lerCache();if(base&&usarMes())render();
   carregar();carregarNotifs();
 }
 async function doLogin(){
@@ -379,21 +384,65 @@ async function doLogin(){
   try{const s=await api('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({senha:inp.value})});inp.value='';aplicarSessao(s);}
   catch(e){err.textContent=e.message||'Senha incorreta.';}
 }
-function encerrarSessao(msg){session=null;document.getElementById('login-error').textContent=msg;document.getElementById('login-overlay').style.display='flex';}
+function encerrarSessao(msg){session=null;base=null;try{sessionStorage.removeItem(CHAVE_CACHE);}catch(_){}document.getElementById('login-error').textContent=msg;document.getElementById('login-overlay').style.display='flex';}
 async function restaurarSessao(){
   try{const r=await fetch('/api/login',{credentials:'same-origin'});if(r.status===401){let d={};try{d=await r.json();}catch(_){}if(d.expirada)encerrarSessao('Sua sessão expirou. Entre novamente.');return;}
     if(!r.ok)return;const s=await r.json();if(s&&s.autenticado)aplicarSessao(s);}catch(_){}
 }
 
 // ── Dados ────────────────────────────────────────────────
-async function carregar(mes){
-  if(mes)mesSel=mes;
+// O servidor manda todos os meses recentes de uma vez. Trocar de mês é local;
+// só o botão Atualizar (ou uma alteração) busca de novo. A cópia fica só nesta
+// aba do navegador (sessionStorage) e some ao fechar ou ao sair.
+let base=null,pedidoCarga=0,desenharDepois=false;
+const CHAVE_CACHE='renovacoes-base';
+function guardarCache(){try{sessionStorage.setItem(CHAVE_CACHE,JSON.stringify({nome:session?.nome,base}));}catch(_){try{sessionStorage.removeItem(CHAVE_CACHE);}catch(_){}}}
+function lerCache(){try{const c=JSON.parse(sessionStorage.getItem(CHAVE_CACHE)||'null');return c&&c.nome===session?.nome&&c.base?.porMes?c.base:null;}catch(_){return null;}}
+function mostrarAtualizado(buscando){
+  const el=document.getElementById('atualizado-em'),b=document.getElementById('btn-atualizar');
+  el.textContent=buscando?'Atualizando…':base?'Atualizado em: '+dataHora(base.atualizadoEm):'';
+  b.disabled=!!buscando;
+}
+function usarMes(){
+  if(!mesSel||!base.meses.some((m)=>m.mes===mesSel))mesSel=base.mes;
+  const x=base.porMes[mesSel];
+  if(!x)return false;
+  dados={...x,mes:mesSel,meses:base.meses,meta:base.meta,tabela:base.tabela};
+  document.getElementById('brand-mes').textContent='· Renovações · '+dados.rotulo;
+  return true;
+}
+function desenharSemAtrapalhar(){
+  const a=document.activeElement;
+  if(dados&&a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&document.getElementById('app').contains(a)){desenharDepois=true;return;}
+  desenharDepois=false;render();
+}
+document.addEventListener('focusout',()=>{if(desenharDepois)setTimeout(()=>{if(desenharDepois)desenharSemAtrapalhar();},150);});
+async function trocarMes(mes){
+  mesSel=mes;filtro.etapa='';
+  if(usarMes()){render();return;}
+  mostrarAtualizado(true);
+  try{const r=await apiGet('renovacoes',{mes});Object.assign(base.porMes,r.porMes);guardarCache();if(mesSel===mes&&usarMes())render();}
+  catch(e){if(e.message!=='sessao')toast(e.message,true);}
+  mostrarAtualizado(false);
+}
+async function carregar(){
+  const n=++pedidoCarga;
+  mostrarAtualizado(true);
   try{
-    dados=await apiGet('renovacoes',mesSel?{mes:mesSel}:null);
-    mesSel=dados.mes;
-    document.getElementById('brand-mes').textContent='· Renovações · '+dados.rotulo;
-    render();
-  }catch(e){if(e.message!=='sessao')document.getElementById('app').innerHTML='<div class="estado">Não foi possível carregar: '+esc(e.message)+'</div>';}
+    const r=await apiGet('renovacoes');
+    if(n!==pedidoCarga)return;
+    base=r;
+    if(mesSel&&!base.porMes[mesSel]&&base.meses.some((m)=>m.mes===mesSel))Object.assign(base.porMes,(await apiGet('renovacoes',{mes:mesSel})).porMes);
+    if(n!==pedidoCarga)return;
+    guardarCache();
+    if(usarMes())desenharSemAtrapalhar();
+  }catch(e){
+    if(e.message!=='sessao'){
+      if(dados)toast('Não foi possível atualizar: '+e.message+' A tela mostra os últimos dados.',true);
+      else document.getElementById('app').innerHTML='<div class="estado">Não foi possível carregar: '+esc(e.message)+'</div>';
+    }
+  }
+  if(n===pedidoCarga)mostrarAtualizado(false);
 }
 function casoPorId(id){return (dados?.casos||[]).find((c)=>c.id===id);}
 
@@ -422,9 +471,13 @@ function indicadores(casos){
     semResposta:casos.filter((c)=>SEM_RESPOSTA.has(c.status)).length,email:casos.filter((c)=>c.status==='e-mail enviado').length,
     inad:inad.length,inadValor:soma(inad,(c)=>c.painel.inadimplencia.valor),inadFora:casos.filter((c)=>c.status==='inadimplente').length,
     negociacao:casos.filter((c)=>c.status==='negociação interna').length,
+    mail:(()=>{const l=casos.filter((c)=>c.painel?.email?.em);return {env:l.length,abriu:l.filter((c)=>c.painel.email.abriuEm).length,clicou:l.filter((c)=>c.painel.email.clicouEm).length,aceitou:l.filter((c)=>c.painel.email.clicouEm&&ACEITE.has(c.status)).length};})(),
+    diag:casos.filter((c)=>c.painel?.diagnostico).length,
     funil:[['Base',casos.length],['Comunicado',comunicou.length],['Abriu o link',abriu.length],['Respondeu',respondeu.length],['Aceitou',aceitos.length+casos.filter((c)=>c.painel?.aceitePor&&!ACEITE.has(c.status)&&c.status!=='não aceitou').length],['Enviado ao Financeiro',enviados.length],['Boleto pago',pagos.length]],
   };
 }
+
+const pctDe=(a,b)=>b?Math.round(a/b*100)+'%':'0%';
 
 // ── Render principal ─────────────────────────────────────
 function render(){
@@ -433,7 +486,7 @@ function render(){
   let avisos='';
   if(m.faltando?.length)avisos+=`<div class="aviso erro">Falta criar na lista Renovações do ClickUp: ${esc(m.faltando.join(', '))}.</div>`;
   if(m.faltandoEtapas?.length)avisos+=`<div class="aviso">Etapas que não existem na lista: ${esc(m.faltandoEtapas.join(', '))}.</div>`;
-  const meses=dados.meses.map((x)=>`<button class="mes ${x.mes===mesSel?'on':''}" type="button" onclick="carregar('${x.mes}')"><span class="inc ${x.incremento?'':'zero'}">${x.incremento?'+'+reais(x.incremento):'—'}</span><b>${esc(x.rotulo)}</b><small>${x.base} cliente${x.base===1?'':'s'}${x.cards?'':' no LondriConnect'}</small>${x.conferencia?`<span class="parcial">valor parcial · ${x.conferencia.feitos} de ${x.conferencia.total} conferidos</span>`:''}<span class="selo ${x.estado==='fluxo rodando'?'azul':x.estado==='em validação'?'amarelo':''}">${esc(x.estado.charAt(0).toUpperCase()+x.estado.slice(1))}</span></button>`).join('');
+  const meses=dados.meses.map((x)=>`<button class="mes ${x.mes===mesSel?'on':''}" type="button" onclick="trocarMes('${x.mes}')"><span class="inc ${x.incremento?'':'zero'}">${x.incremento?'+'+reais(x.incremento):'—'}</span><b>${esc(x.rotulo)}</b><small>${x.base} cliente${x.base===1?'':'s'}${x.cards?'':' no LondriConnect'}</small>${x.conferencia?`<span class="parcial">valor parcial · ${x.conferencia.feitos} de ${x.conferencia.total} conferidos</span>`:''}<span class="selo ${x.estado==='fluxo rodando'?'azul':x.estado==='em validação'?'amarelo':''}">${esc(x.estado.charAt(0).toUpperCase()+x.estado.slice(1))}</span></button>`).join('');
   const pend=dados.grupos.filter((g)=>!g.ok).length;
   app.innerHTML=`${avisos}<div class="meses">${meses}</div>
   <div class="vistas"><button class="vista ${vista==='painel'?'on':''}" type="button" onclick="trocarVista('painel')">Painel do mês</button><button class="vista ${vista==='validacao'?'on':''}" type="button" onclick="trocarVista('validacao')">Validação e configuração${pend&&!dados.config.fluxoIniciado?` <span class="selo amarelo">${pend}</span>`:''}</button></div>
@@ -483,7 +536,9 @@ function renderPainel(){
     <div class="bloco"><h3>Disparos e rotinas</h3>
       <table>
         <tr><td><b>WhatsApp (uTalk)</b><br><span class="leve">${cfg.fluxoIniciado?`${casos.filter((c)=>c.status==='pronto para disparo').length} prontos para disparo`:'libera ao iniciar o fluxo'}${lote.dias?` · ${esc(lote.dias)} ${esc(lote.horarios||'')}`:''}</span></td><td class="num"><button class="btn prim peq" type="button" ${cfg.fluxoIniciado?'':'disabled'} onclick="dispararLote(this)">Disparar próximo lote</button></td></tr>
-        <tr><td><b>E-mail para quem não respondeu</b><br><span class="leve">depois de ${lote.diasEmail||5} dias sem resposta, ou sem celular</span></td><td class="num"><button class="btn sec peq" type="button" onclick="abrirListaEmail()">Ver lista</button></td></tr>
+        <tr><td><b>E-mail para quem não respondeu</b><br><span class="leve">depois de ${lote.diasEmail||5} dias sem resposta, ou sem celular</span></td><td class="num"><button class="btn sec peq" type="button" onclick="abrirListaEmail()">Ver e enviar</button></td></tr>
+        ${k.mail.env?`<tr><td colspan="2"><div class="mail-num"><div><b>${k.mail.env}</b><small>enviados</small></div><div><b>${pctDe(k.mail.abriu,k.mail.env)}</b><small>abriram (${k.mail.abriu})</small></div><div><b>${pctDe(k.mail.clicou,k.mail.env)}</b><small>clicaram (${k.mail.clicou})</small></div><div><b>${pctDe(k.mail.aceitou,k.mail.env)}</b><small>aceitaram (${k.mail.aceitou})</small></div></div><span class="leve">A abertura é aproximada: alguns aplicativos bloqueiam ou carregam a imagem sozinhos. Clique e aceite são exatos.</span></td></tr>`:''}
+        ${k.diag?`<tr><td><b>Diagnóstico gratuito</b><br><span class="leve">clientes que pediram na página de renovação</span></td><td class="num"><button class="btn sec peq" type="button" onclick="filtro.alerta='diag';render()">${k.diag} · ver</button></td></tr>`:''}
         <tr><td><b>Envio ao Forms (Waipe Flow)</b><br><span class="leve">rotina agendada envia os Aptos e marca "Enviado ao Financeiro"</span></td><td class="num"><span class="selo ${filaWaipe?'amarelo':'verde'}">${filaWaipe} na fila</span></td></tr>
       </table>
       <div class="mini" style="margin-top:8px">Lotes pequenos para não bloquear o número: no máximo 5 por clique.</div>
@@ -503,7 +558,7 @@ function renderPainel(){
     <input type="search" placeholder="Buscar por razão social, CNPJ ou ID Núcleo" value="${esc(filtro.busca)}" oninput="filtro.busca=this.value;renderQuadro()">
     <select onchange="filtro.plano=this.value;renderQuadro()"><option value="">Todos os planos</option>${['Gestor','Unique','Gestor + Unique','Só Simplaz'].map((p)=>`<option ${filtro.plano===p?'selected':''}>${p}</option>`).join('')}</select>
     <select onchange="filtro.regra=this.value;renderQuadro()"><option value="">Todas as regras</option>${['Automático','Valor de tabela','15%','10%','5%','Teto 35%','Personalizado'].map((p)=>`<option ${filtro.regra===p?'selected':''}>${p}</option>`).join('')}</select>
-    <select onchange="filtro.alerta=this.value;renderQuadro()"><option value="">Qualquer situação</option><option value="sem_celular" ${filtro.alerta==='sem_celular'?'selected':''}>Sem celular</option><option value="proposta" ${filtro.alerta==='proposta'?'selected':''}>Com valor proposto</option><option value="inad" ${filtro.alerta==='inad'?'selected':''}>Com parcela em aberto</option></select>
+    <select onchange="filtro.alerta=this.value;renderQuadro()"><option value="">Qualquer situação</option><option value="sem_celular" ${filtro.alerta==='sem_celular'?'selected':''}>Sem celular</option><option value="proposta" ${filtro.alerta==='proposta'?'selected':''}>Com valor proposto</option><option value="inad" ${filtro.alerta==='inad'?'selected':''}>Com parcela em aberto</option><option value="grupo" ${filtro.alerta==='grupo'?'selected':''}>De grupo econômico</option><option value="canc" ${filtro.alerta==='canc'?'selected':''}>Cancelado no Portal</option><option value="diag" ${filtro.alerta==='diag'?'selected':''}>Pediu diagnóstico</option></select>
   </div>
   <div class="quadro" id="quadro"></div>`;
   renderQuadro();
@@ -551,6 +606,9 @@ function renderQuadro(){
     if(filtro.regra&&(c.calc.negociado?'Personalizado':c.calc.regraCampo)!==filtro.regra)return false;
     if(filtro.alerta==='sem_celular'&&!c.excecoes.includes('sem_celular'))return false;
     if(filtro.alerta==='proposta'&&!c.painel?.proposta)return false;
+    if(filtro.alerta==='canc'&&!canceladoNoPortal(c))return false;
+    if(filtro.alerta==='grupo'&&!c.painel?.os?.grupo)return false;
+    if(filtro.alerta==='diag'&&!c.painel?.diagnostico)return false;
     if(filtro.alerta==='inad'&&!(c.painel?.inadimplencia?.parcelas>0))return false;
     return true;
   });
@@ -574,6 +632,9 @@ function cardHtml(c,perda){
   if(c.painel?.proposta&&c.status==='proposta do cliente')tags.push(`<span class="selo amarelo">${c.painel.contra?'Contraproposta '+reais(c.painel.contra.valor):'Propôs '+reais(c.painel.proposta.valor)}</span>`);
   if(c.painel?.inadimplencia?.parcelas)tags.push(`<span class="selo vermelho">${c.painel.inadimplencia.parcelas} em aberto</span>`);
   if(c.painel?.abriuEm&&SEM_RESPOSTA.has(c.status))tags.push('<span class="selo azul">Abriu o link</span>');
+  if(canceladoNoPortal(c))tags.push('<span class="selo vermelho">Cancelado no Portal</span>');
+  if(c.painel?.os?.grupo)tags.push(`<span class="selo">Grupo · ${c.painel.os.grupo.empresas.length} empresas</span>`);
+  if(c.painel?.diagnostico)tags.push('<span class="selo roxo">Quer diagnóstico</span>');
   const nova=c.status==='proposta do cliente'&&c.painel?.proposta&&!c.painel?.contra;
   return `<div class="card" onclick="abrirCard('${c.id}')">${nova?'<span class="novidade"></span>':''}<h5>${esc(c.razao)}</h5><div class="m">${esc(planoDe(c))} · ${reais(c.calc.atual)}${c.gerente?' · '+esc(c.gerente):''}</div>
   ${perda?`<div class="v" style="color:var(--red)">${reais(c.calc.atual)} <small>/mês de mensalidade · → Cancelamentos</small></div>`:`<div class="v">+${reais(c.calc.final.reajuste)} <small>/mês de reajuste</small></div>`}
@@ -605,7 +666,7 @@ function pausarConferencia(){if(conferindo){conferindo.parar=true;mostrarConfere
 async function esperarLote(seg){
   for(let s=seg;s>0&&!conferindo.parar;s--){mostrarConferencia(`Limite do ClickUp atingido. O próximo lote começa em ${s}s.`);await dormir(1000);}
 }
-window.addEventListener('beforeunload',(e)=>{if(conferindo){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',(e)=>{if(conferindo||enviandoMail){e.preventDefault();e.returnValue='';}});
 async function atualizarBoletos(){
   if(conferindo)return;
   const mes=mesSel;
@@ -633,31 +694,41 @@ async function atualizarBoletos(){
   conferindo=null;
   if(session&&mesSel===mes)await carregar();
 }
+let listaMail=null,enviandoMail=null;
 async function abrirListaEmail(){
   const md=document.getElementById('modal');
   document.getElementById('overlay').classList.remove('oculto');
-  md.innerHTML='<div class="cab" style="padding-bottom:14px"><h2>Lista para o e-mail</h2></div><div class="corpo">Carregando…</div>';
-  try{
-    const r=await apiGet('email-renovacao',{mes:mesSel});
-    const linhas=r.linhas;
-    window._listaEmail=linhas;
-    md.innerHTML=`<div class="cab" style="padding-bottom:14px"><div class="cab-linha"><div><h2>Lista para o e-mail · ${esc(dados.rotulo)}</h2><div class="sub">Quem recebeu WhatsApp há mais de ${r.dias} dias sem responder, e quem não tem celular. Cada linha leva o link da página de renovação.</div></div><div class="cab-dados"><button class="fechar" type="button" onclick="fecharCard()">✕</button></div></div></div>
-    <div class="corpo"><table class="tabela-email"><thead><tr><th>Razão social</th><th>Plano</th><th class="num">Nova mensalidade</th><th>Telefone</th><th>E-mail</th></tr></thead><tbody>${linhas.map((l)=>`<tr><td>${esc(l.razao)}</td><td>${esc(l.plano)}</td><td class="num">${reais(l.nova)}</td><td>${esc(l.telefone)}</td><td>${esc(l.email)}</td></tr>`).join('')||'<tr><td colspan="5" class="mini">Ninguém na lista agora.</td></tr>'}</tbody></table></div>
-    <div class="rodape"><span class="msg">${linhas.length} cliente(s). Depois do envio, marque cada card como "E-mail enviado".</span><button class="btn sec" type="button" ${linhas.length?'':'disabled'} onclick="marcarEmailEnviado(this)">Marcar como e-mail enviado</button><button class="btn prim" type="button" ${linhas.length?'':'disabled'} onclick="copiarListaEmail()">Copiar para a planilha do Marketing</button></div>`;
-  }catch(e){md.querySelector('.corpo').textContent=e.message;}
+  md.innerHTML='<div class="corpo">Carregando…</div>';
+  try{listaMail=await apiGet('email-renovacao',{mes:mesSel});desenharListaEmail();}
+  catch(e){md.querySelector('.corpo').textContent=e.message;}
 }
-function copiarListaEmail(){
-  const l=window._listaEmail||[];
-  const txt=['Razão social\tPlano\tNova mensalidade total\tTelefone\tE-mail\tLink',...l.map((x)=>[x.razao,x.plano,fmtNum(x.nova),x.telefone?'55'+x.telefone:'',x.email,x.link].join('\t'))].join('\n');
-  navigator.clipboard.writeText(txt).then(()=>toast('Lista copiada. Cole na planilha do Marketing.'));
+const paraEnviar=()=>listaMail.linhas.filter((x)=>!x.envio&&x.email&&!cancMail(x.id));
+const cancMail=(id)=>{const c=casoPorId(id);return c&&canceladoNoPortal(c);};
+function desenharListaEmail(){
+  const l=listaMail.linhas,n=paraEnviar().length,sem=l.filter((x)=>!x.email).length;
+  const situacao=(x)=>x.erro?`<span class="selo vermelho">${esc(x.erro)}</span>`:!x.envio&&cancMail(x.id)?'<span class="selo vermelho">Cancelado no Portal</span>':!x.envio?(x.email?'<span class="selo">A enviar</span>':'<span class="selo vermelho">Sem e-mail</span>'):x.envio.clicouEm?`<span class="selo verde">Clicou em ${dataBr(x.envio.clicouEm)}</span>`:x.envio.abriuEm?`<span class="selo azul">Abriu em ${dataBr(x.envio.abriuEm)}</span>`:`<span class="selo amarelo">Enviado em ${dataBr(x.envio.em)}</span>`;
+  document.getElementById('modal').innerHTML=`<div class="cab" style="padding-bottom:14px"><div class="cab-linha"><div><h2 id="titulo-card">E-mail de renovação · ${esc(dados.rotulo)}</h2><div class="sub">Quem recebeu WhatsApp há mais de ${listaMail.dias} dias sem responder, e quem não tem celular. Sai pelo Gmail conectado, com o nome "${esc(listaMail.remetente)}".</div></div><div class="cab-dados"><button class="fechar" type="button" aria-label="Fechar" onclick="fecharListaEmail()">✕</button></div></div></div>
+    <div class="corpo"><table class="tabela-email"><thead><tr><th>Razão social</th><th>Plano</th><th class="num">Nova mensalidade</th><th>E-mail</th><th>Situação</th></tr></thead><tbody>${l.map((x)=>`<tr><td>${esc(x.razao)}</td><td>${esc(x.plano)}</td><td class="num">${reais(x.nova)}</td><td>${esc(x.email)}</td><td>${situacao(x)}</td></tr>`).join('')||'<tr><td colspan="5" class="mini">Ninguém na lista agora.</td></tr>'}</tbody></table></div>
+    <div class="rodape"><span class="msg" role="status" id="mail-msg">${enviandoMail?esc(enviandoMail.texto):`${n} para enviar${sem?` · ${sem} sem e-mail cadastrado`:''}`}</span>${enviandoMail?`<button class="btn sec" type="button" onclick="enviandoMail.parar=true;this.disabled=true;this.textContent='Parando…'">Parar</button>`:`<button class="btn prim" type="button" ${n?'':'disabled'} onclick="enviarEmails()">Enviar para ${n} cliente${n===1?'':'s'}</button>`}</div>`;
 }
-async function marcarEmailEnviado(btn){
-  const l=(window._listaEmail||[]).filter((x)=>x.etapa!=='e-mail enviado');
-  if(!l.length){toast('Todos já estão em "E-mail enviado".');return;}
-  if(!confirm(`Mover ${l.length} card(s) para "E-mail enviado"?`))return;
-  btn.disabled=true;let ok=0;
-  for(const x of l){try{await apiPost('salvar-renovacao',{id:x.id,status:'e-mail enviado',registro:'Incluído na lista de e-mail para o Marketing.'});ok++;}catch(e){toast(e.message,true);break;}}
-  toast(`${ok} card(s) movidos.`);fecharCard();carregar();
+function fecharListaEmail(){if(enviandoMail){toast('Pare o envio antes de fechar.',true);return;}fecharCard();}
+async function enviarEmails(){
+  const fila=paraEnviar();
+  if(!confirm(`Enviar o e-mail de renovação para ${fila.length} cliente(s) de ${dados.rotulo}?`))return;
+  let ok=0;enviandoMail={parar:false,texto:''};
+  const dizer=(t)=>{enviandoMail.texto=t;const el=document.getElementById('mail-msg');if(el)el.textContent=t;};
+  for(let i=0;i<fila.length&&!enviandoMail.parar;i++){
+    const x=fila[i];
+    enviandoMail.texto=`Enviando ${i+1} de ${fila.length}. Deixe esta página aberta.`;desenharListaEmail();
+    try{const r=await apiPost('enviar-email-renovacao',{id:x.id});x.envio=r.caso.painel.email;ok++;atualizarNaLista(r.caso);}
+    catch(e){
+      if(e.message==='sessao'){enviandoMail=null;return;}
+      if(e.status===429&&e.code!=='gmail_limite'&&!x.esperou){x.esperou=true;for(let s=e.espera||60;s>0&&!enviandoMail.parar;s--){dizer(`Limite do ClickUp atingido. O envio continua em ${s}s.`);await dormir(1000);}i--;continue;}
+      x.erro=e.message;
+      if(['email_nao_conectado','email_conexao_invalida','gmail_limite','gmail'].includes(e.code)){toast(e.message,true);break;}
+    }
+  }
+  enviandoMail=null;desenharListaEmail();toast(`${ok} e-mail(s) enviado(s).`);carregar();
 }
 
 // ── Validação e configuração ─────────────────────────────
@@ -708,6 +779,8 @@ function renderValidacao(){
           <div class="campo"><label for="l-hor">Horários</label><input id="l-hor" value="${esc(cfg.lote?.horarios||'9h, 11h, 14h, 16h')}"></div>
           <div class="campo"><label for="l-qtd">Mensagens por lote</label><input id="l-qtd" value="${cfg.lote?.quantidade||10}"></div>
           <div class="campo"><label for="l-email">Dias sem resposta até ir para o e-mail</label><input id="l-email" value="${cfg.lote?.diasEmail||5}"></div>
+          <div class="campo"><label for="l-nome">Nome de quem envia o e-mail</label><input id="l-nome" value="${esc(cfg.lote?.emailNome||'Sucesso do Cliente | Londrisoft')}"></div>
+          <div class="campo"><label for="l-de">Outro endereço de envio (opcional)</label><input id="l-de" type="email" value="${esc(cfg.lote?.emailDe||'')}" placeholder="já confirmado em 'Enviar como' no Gmail"></div>
         </div>
         <div class="linha-acoes"><button class="btn prim peq" type="button" onclick="salvarLote(this)">Salvar</button><span class="mini">Os dias e horários servem para a rotina agendada do Waipe. Pelo painel, o disparo é manual.</span></div>
       </div>
@@ -727,7 +800,7 @@ function renderValidacao(){
           <div class="kv"><small>Celular "a confirmar" (ganhou o 9)</small><b>${confirmar}</b></div>
           <div class="kv"><small>Sem celular</small><b style="color:var(--red)">${semCel.length}</b></div>
         </div>
-        <div class="linha-acoes"><button class="btn prim peq" type="button" ${semCel.length?'':'disabled'} onclick="huggyLote(this)">Buscar WhatsApp na Huggy (${semCel.length} clientes)</button><span class="mini" id="huggy-prog"></span></div>
+        <div class="linha-acoes"><button class="btn prim peq" type="button" ${semCel.length?'':'disabled'} onclick="contatosOsLote(this)">Buscar WhatsApp pelo Londrisoft OS (${semCel.length} clientes)</button><span class="mini" id="os-prog"></span></div>
         <div class="leve" style="margin-top:8px;font-size:11px">Quem continuar sem celular entra direto na lista do e-mail.</div>
       </div>
     </div>
@@ -741,7 +814,7 @@ function renderValidacao(){
 }
 const DESC_GRUPO={
   fora_tabela:'Produto que não está na Tabela de Preços: fica só com o percentual. Confira nos cards.',
-  sem_celular:'Sem celular no LondriConnect. Use a busca na Huggy ou cadastre no card. Sem celular, vai para a lista de e-mail.',
+  sem_celular:'Sem celular no LondriConnect. Use a busca pelo Londrisoft OS ou cadastre no card. Sem celular, vai para a lista de e-mail.',
   nono_digito:'Número de 10 dígitos que ganhou o 9. Confirme antes do disparo, se possível.',
   varios_contratos:'Mais de um contrato ativo no LondriConnect. Os itens vêm do último boleto, que pode somar os contratos.',
   inadimplente:'Ficam fora do fluxo automático (etapa Inadimplente). Dá para reincluir pelo card, com reajuste negociado.',
@@ -789,7 +862,7 @@ function salvarMinimos(btn){
   salvarConfig({minimos:mins},btn,'Mínimos salvos.');
 }
 function salvarLote(btn){
-  salvarConfig({lote:{dias:document.getElementById('l-dias').value,horarios:document.getElementById('l-hor').value,quantidade:numBr(document.getElementById('l-qtd').value),diasEmail:numBr(document.getElementById('l-email').value)}},btn,'Salvo.');
+  salvarConfig({lote:{dias:document.getElementById('l-dias').value,horarios:document.getElementById('l-hor').value,quantidade:numBr(document.getElementById('l-qtd').value),diasEmail:numBr(document.getElementById('l-email').value),emailNome:document.getElementById('l-nome').value,emailDe:document.getElementById('l-de').value}},btn,'Salvo.');
 }
 function resolverGrupo(cod,ok,btn){
   const inp=document.getElementById('gm-'+cod),inv=document.getElementById('gv-'+cod);
@@ -805,15 +878,18 @@ async function iniciarFluxo(btn){
   if(!confirm(`Iniciar o fluxo automático de ${dados.rotulo}? Os cards em validação vão para "Pronto para disparo" e os lotes de WhatsApp ficam liberados.`))return;
   salvarConfig({iniciarFluxo:true},btn,'Fluxo automático iniciado.');
 }
-async function huggyLote(btn){
-  const alvo=dados.casos.filter((c)=>c.excecoes.includes('sem_celular')&&c.status!=='não aceitou');
-  btn.disabled=true;const prog=document.getElementById('huggy-prog');let achou=0;
+async function contatosOsLote(btn){
+  const todos=dados.casos.filter((c)=>c.excecoes.includes('sem_celular')&&c.status!=='não aceitou');
+  const alvo=todos.filter((c)=>c.painel?.os);
+  if(!alvo.length){toast('Nenhum destes clientes foi atualizado pelo Londrisoft OS ainda. Peça no Claude: "atualizar as renovações pelo Londrisoft OS".',true);return;}
+  btn.disabled=true;const prog=document.getElementById('os-prog');let achou=0;
   for(let i=0;i<alvo.length;i++){
     prog.textContent=`${i+1} de ${alvo.length}…`;
-    try{const r=await apiPost('huggy-renovacao',{id:alvo[i].id});if(r.novos)achou++;}
-    catch(e){toast(e.message,true);break;}
+    try{const r=await apiPost('contatos-os-renovacao',{id:alvo[i].id});if(r.novos)achou++;}
+    catch(e){toast(e.message,true);if(e.status!==502)break;}
   }
-  toast(`Celular encontrado na Huggy para ${achou} cliente(s).`);carregar();
+  const falta=todos.length-alvo.length;
+  toast(`WhatsApp encontrado para ${achou} cliente(s).${falta?` ${falta} ainda sem dados do Londrisoft OS.`:''}`);carregar();
 }
 
 // ── Card do cliente ──────────────────────────────────────
@@ -839,19 +915,19 @@ function renderCard(){
   const etapasOrdem=['em validação','pronto para disparo','whatsapp enviado','proposta do cliente','apto','enviado ao financeiro','efetivado'];
   const idx=etapasOrdem.indexOf(c.status);
   const temProposta=!!p.proposta;
-  const abas=[['reajuste','Reajuste'],['contatos','Contatos'],['comunicacao','Comunicação'],...(temProposta?[['proposta','Proposta']]:[]),['financeiro','Financeiro (Forms)']];
+  const abas=[['reajuste','Reajuste'],['contatos','Contatos'],['cliente','Usuários e grupo'],['comunicacao','Comunicação'],...(temProposta?[['proposta','Proposta']]:[]),['financeiro','Financeiro (Forms)']];
   const iniciais=(c.razao||'?').split(/\s+/).slice(0,2).map((x)=>x[0]).join('').toUpperCase();
   document.getElementById('modal').innerHTML=`<div class="cab"><div class="cab-linha">
     <div class="avatar">${esc(iniciais)}</div>
     <div><h2 id="titulo-card">${esc(c.razao)}</h2>
       <div class="sub">${c.cnpj?'CNPJ/CPF '+esc(c.cnpj):''}${c.idNucleo?' · ID Núcleo '+c.idNucleo:''} · contrato até ${isoBr(p.contrato?.fim)} · ${esc(p.contrato?.vigencia||'')}, ${esc(p.contrato?.forma||'')}</div>
-      <div class="selos"><span class="selo etapa">${esc(NOME_ETAPA[c.status]||c.status)}</span>${k.noTeto?'<span class="selo amarelo">Teto 35%</span>':''}${k.negociado?`<span class="selo roxo">Negociado ${reais(k.negociado)}</span>`:''}${c.gerente?`<span class="selo">Gerente: ${esc(c.gerente)}</span>`:''}${p.inadimplencia?.parcelas?`<span class="selo vermelho">${p.inadimplencia.parcelas} parcela(s) em aberto · ${reais(p.inadimplencia.valor)}</span>`:''}${p.abriuEm?`<span class="selo azul">Abriu o link em ${dataBr(p.abriuEm)}</span>`:''}<a class="selo" href="${esc(c.url)}" target="_blank" rel="noopener">Abrir no ClickUp</a>${c.cancelamentoUrl?`<a class="selo vermelho" href="${esc(c.cancelamentoUrl)}" target="_blank" rel="noopener">Card em Cancelamentos</a>`:''}</div>
+      <div class="selos"><span class="selo etapa">${esc(NOME_ETAPA[c.status]||c.status)}</span>${k.noTeto?'<span class="selo amarelo">Teto 35%</span>':''}${k.negociado?`<span class="selo roxo">Negociado ${reais(k.negociado)}</span>`:''}${c.gerente?`<span class="selo">Gerente: ${esc(c.gerente)}</span>`:''}${p.inadimplencia?.parcelas?`<span class="selo vermelho">${p.inadimplencia.parcelas} parcela(s) em aberto · ${reais(p.inadimplencia.valor)}</span>`:''}${p.diagnostico?'<span class="selo roxo">Quer diagnóstico gratuito</span>':''}${p.os?.grupo?`<span class="selo">Grupo econômico · ${p.os.grupo.empresas.length} empresas</span>`:''}${p.abriuEm?`<span class="selo azul">Abriu o link em ${dataBr(p.abriuEm)}</span>`:''}<a class="selo" href="${esc(c.url)}" target="_blank" rel="noopener">Abrir no ClickUp</a>${c.cancelamentoUrl?`<a class="selo vermelho" href="${esc(c.cancelamentoUrl)}" target="_blank" rel="noopener">Card em Cancelamentos</a>`:''}</div>
     </div>
     <div class="cab-dados"><div class="kv"><small>Mensalidade atual</small><b>${reais(k.atual)}</b></div><div class="kv reaj"><small>Reajuste</small><b>+${reais(k.final.reajuste)}</b></div><div class="kv"><small>Nova mensalidade</small><b>${reais(k.final.nova)}</b></div><button class="fechar" type="button" aria-label="Fechar" onclick="fecharCard()">✕</button></div>
   </div>
   <ol class="etapas">${['Validação','Pronto','WhatsApp','Proposta','Apto','Financeiro','Efetivado'].map((n,i)=>`<li class="${idx<0?'':i<idx?'feito':i===idx?'atual':''}">${n}</li>`).join('')}</ol>
   <div class="abas" role="tablist">${abas.map(([id,n])=>`<button class="aba" role="tab" type="button" aria-selected="${abaCard===id}" onclick="abaCard='${id}';renderCard()">${n}</button>`).join('')}</div></div>
-  <div class="corpo">${({reajuste:abaReajuste,contatos:abaContatos,comunicacao:abaComunicacao,proposta:abaProposta,financeiro:abaFinanceiro}[abaCard]||abaReajuste)()}</div>
+  <div class="corpo">${({reajuste:abaReajuste,contatos:abaContatos,cliente:abaCliente,comunicacao:abaComunicacao,proposta:abaProposta,financeiro:abaFinanceiro}[abaCard]||abaReajuste)()}</div>
   <div class="rodape"><span class="msg">${esc(rodapeMsg())}</span>
     <select id="sel-etapa" class="btn sec" style="padding:0 8px">${dados.meta.etapas.map((e)=>`<option value="${esc(e.nome)}" ${e.nome===c.status?'selected':''}>${esc(NOME_ETAPA[e.nome]||e.nome)}</option>`).join('')}</select>
     <button class="btn sec" type="button" onclick="moverEtapa(this)">Mover etapa</button>
@@ -934,7 +1010,7 @@ async function atualizarItens(btn){
   try{const r=await apiPost('atualizar-itens-renovacao',{id:aberto.caso.id});aberto.caso=r.caso;previaCalc=r.caso.calc;toast('Produtos atualizados.');renderCard();atualizarNaLista(r.caso);}
   catch(e){toast(e.message,true);btn.disabled=false;}
 }
-function atualizarNaLista(caso){if(!dados)return;const i=dados.casos.findIndex((x)=>x.id===caso.id);if(i>=0){dados.casos[i]=caso;}}
+function atualizarNaLista(caso){if(!dados)return;const i=dados.casos.findIndex((x)=>x.id===caso.id);if(i>=0){dados.casos[i]=caso;guardarCache();if(vista==='painel')renderQuadro();}}
 async function moverEtapa(btn){
   const s=document.getElementById('sel-etapa').value;
   if(s===aberto.caso.status)return;
@@ -952,25 +1028,49 @@ function abaContatos(){
       <div class="campo"><label>Telefone fixo</label><input value="${esc(ct.fixo||'')}" onchange="contatosEd[${i}].fixo=this.value"></div>
       <div class="campo"><label>E-mail</label><input value="${esc(ct.email)}" onchange="contatosEd[${i}].email=this.value"></div>
     </div></div>`).join('')}
-  <div class="linha-acoes"><button class="btn sec peq" type="button" onclick="contatosEd.push({nome:'',whats:'',email:'',fixo:'',responsavel:!contatosEd.length,origem:'CS'});renderCard()">Adicionar contato</button><button class="btn prim peq" type="button" onclick="huggyCard(this)">Buscar WhatsApp na Huggy</button></div>`;
+  <div class="linha-acoes"><button class="btn sec peq" type="button" onclick="contatosEd.push({nome:'',whats:'',email:'',fixo:'',responsavel:!contatosEd.length,origem:'CS'});renderCard()">Adicionar contato</button><button class="btn prim peq" type="button" onclick="contatosOsCard(this)">Buscar WhatsApp pelo Londrisoft OS</button></div>
+  <div class="mini">${aberto.caso.painel?.os?`Londrisoft OS consultado em ${dataBr(aberto.caso.painel.os.em)}: ${(aberto.caso.painel.os.conversas||[]).length} conversa(s) deste cliente.`:'Este cliente ainda não foi atualizado pelo Londrisoft OS. Peça a atualização no Claude.'}</div>`;
 }
 async function salvarContatos(btn){
   btn.disabled=true;
   try{const r=await apiPost('salvar-renovacao',{id:aberto.caso.id,painel:{contatos:contatosEd}});aberto=await apiGet('obter-renovacao',{id:aberto.caso.id});contatosEd=JSON.parse(JSON.stringify(aberto.caso.painel?.contatos||[]));previaCalc=aberto.caso.calc;toast('Contatos salvos.');renderCard();atualizarNaLista(r.caso);}
   catch(e){toast(e.message,true);btn.disabled=false;}
 }
-async function huggyCard(btn){
+async function contatosOsCard(btn){
   btn.disabled=true;
-  try{const r=await apiPost('huggy-renovacao',{id:aberto.caso.id});
-    if(!r.novos){toast('Nenhum celular novo encontrado na Huggy.');btn.disabled=false;return;}
-    toast(`${r.novos} celular(es) encontrado(s) na Huggy.`);abrirCard(aberto.caso.id,'contatos');}
+  try{const r=await apiPost('contatos-os-renovacao',{id:aberto.caso.id});
+    if(!r.novos){toast('Nenhum WhatsApp novo nas conversas deste cliente.');btn.disabled=false;return;}
+    toast(`${r.novos} WhatsApp encontrado(s).`);abrirCard(aberto.caso.id,'contatos');}
   catch(e){toast(e.message,true);btn.disabled=false;}
+}
+
+const canceladoNoPortal=(c)=>/^cancelad/i.test(c.painel?.os?.situacao||'');
+const nomeChave=(n)=>String(n||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+/** Card de renovação de uma empresa do grupo, em qualquer mês carregado. */
+function renovacaoDaEmpresa(e){
+  const k=nomeChave(e.nome);
+  for(const [mes,x] of Object.entries(base?.porMes||{}))for(const c of x.casos){
+    if(c.id!==aberto.caso.id&&((e.doc&&c.cnpj===e.doc)||(!e.doc&&k.length>7&&nomeChave(c.razao)===k)))return {c,rotulo:x.rotulo,mes};
+  }
+  return null;
+}
+function abaCliente(){
+  const os=aberto.caso.painel?.os;
+  if(!os)return '<div class="aviso">Este cliente ainda não foi atualizado pelo Londrisoft OS. Peça no Claude: "atualizar as renovações pelo Londrisoft OS".</div>';
+  const u=os.usuarios||{},g=os.grupo;
+  const itens=aberto.caso.calc.linhas.filter((l)=>l.usuario);
+  return `${canceladoNoPortal(aberto.caso)?'<div class="aviso" style="margin-bottom:14px"><b>Este cliente consta como cancelado no Portal.</b> Confira antes de enviar a renovação.</div>':''}<div class="grade"><div class="bloco"><h3>Usuários cadastrados <span class="dica">Londrisoft OS · ${dataBr(os.em)}</span></h3>
+    <div class="kvs"><div class="kv"><small>Ativos</small><b>${u.ativos??'—'} de ${u.total??'—'}</b></div><div class="kv"><small>Cobrados no boleto</small><b>${itens.length?reais(itens.reduce((t,l)=>t+l.valor,0)):'Nenhum item de usuário'}</b></div></div>
+    ${(u.pessoas||[]).length?`<ul class="usuarios">${u.pessoas.map((p)=>`<li><span>${esc(p.nome)}${p.apps?`<br><span class="leve">${esc(p.apps)}</span>`:''}</span><span class="selo ${p.ativo?'verde':''}">${p.ativo?'Ativo':'Inativo'}</span></li>`).join('')}</ul>`:'<div class="mini">O Londrisoft OS não tem usuários registrados para este cliente.</div>'}
+    <div class="mini">Usuários não entram no reajuste por padrão. Para incluir, marque o item na aba Reajuste.</div></div>
+  <div class="bloco"><h3>Grupo econômico</h3>${g?`<div class="leve">${g.empresas.length} empresas do mesmo dono, da mesma família ou filiais.${g.provavel?' <b>Há vínculo automático ainda não conferido: trate como provável.</b>':''}</div>
+    <ul class="usuarios">${g.empresas.map((e)=>{const r=renovacaoDaEmpresa(e);return `<li><span>${esc(e.nome)}${e.provavel?' <span class="selo amarelo">provável</span>':''}</span>${r?`<button class="btn sec peq" type="button" onclick="abrirCard('${esc(r.c.id)}')">Renovação ${esc(r.rotulo)}</button>`:'<span class="leve">sem renovação nestes meses</span>'}</li>`;}).join('')}</ul>`:'<div class="mini">Nenhuma outra empresa ligada a este cliente.</div>'}</div></div>`;
 }
 
 function abaComunicacao(){
   const p=aberto.caso.painel||{};
   const cts=aberto.contatosWhats||[];
-  const evs=[...(p.comunicacao||[]).map((x)=>({data:x.em,tipo:'nos',titulo:({renovacao:'Mensagem de renovação',lembrete:'Lembrete',livre:'Mensagem','resposta-aceitar':'Resposta: proposta aceita','resposta-contra':'Resposta: contraproposta','resposta-gerente':'Resposta: gerente de contas',confirmacao:'Confirmação automática'}[x.tipo]||x.tipo)+` · WhatsApp (…${x.para||''})`,texto:x.por?'por '+x.por:''})),
+  const evs=[...(p.comunicacao||[]).map((x)=>({data:x.em,tipo:'nos',titulo:({renovacao:'Mensagem de renovação',lembrete:'Lembrete',livre:'Mensagem','resposta-aceitar':'Resposta: proposta aceita','resposta-contra':'Resposta: contraproposta','resposta-gerente':'Resposta: gerente de contas',confirmacao:'Confirmação automática'}[x.tipo]||x.tipo)+(x.canal==='email'?` · e-mail (${x.para||''})`:` · WhatsApp (…${x.para||''})`),texto:x.por?'por '+x.por:''})),
     ...aberto.comentarios.map((x)=>({data:x.data,tipo:/^Cliente/.test(x.texto)?'cliente':'sistema',titulo:x.autor||'Registro',texto:x.texto}))].sort((a,b)=>(b.data||0)-(a.data||0));
   return `<div class="grade"><div class="bloco"><h3>Histórico da renovação</h3><ul class="timeline">${evs.map((e)=>`<li class="ev ${e.tipo==='cliente'?'cliente':e.tipo==='sistema'?'sistema':''}"><span class="dot"></span><div><strong>${esc(e.titulo)}</strong>${e.texto?`<p>${esc(e.texto).replace(/\n/g,'<br>')}</p>`:''}<time>${dataHora(e.data)}</time></div></li>`).join('')||'<li class="mini">Sem registros ainda.</li>'}</ul></div>
   <div><div class="bloco"><h3>Mandar WhatsApp <span class="dica">pelo uTalk</span></h3>
@@ -978,8 +1078,26 @@ function abaComunicacao(){
     <div class="campo" style="margin-top:10px"><label for="wa-modelo">Modelo</label><select id="wa-modelo" onchange="document.getElementById('wa-msg').value=aberto.modelos[this.value]||''"><option value="renovacao">Mensagem de renovação</option><option value="lembrete">Lembrete</option><option value="livre">Texto livre</option></select></div>
     <div class="campo" style="margin-top:10px"><label for="wa-msg">Mensagem</label><textarea class="msg" id="wa-msg">${esc(aberto.modelos.renovacao)}</textarea></div>
     <div class="mini">{link} vira o link da página de renovação na hora do envio (um link novo substitui o anterior).</div>
-    <div class="linha-acoes"><button class="btn prim" type="button" onclick="enviarWhats(this)">Enviar pelo WhatsApp</button><button class="btn sec" type="button" onclick="copiarLink(this)">Copiar link do cliente</button></div>`:`<div class="aviso">O card não tem contato com WhatsApp. Cadastre na aba Contatos ou use a busca na Huggy.</div><button class="btn sec" type="button" onclick="copiarLink(this)">Copiar link do cliente</button>`}
-  </div></div></div>`;
+    <div class="linha-acoes"><button class="btn prim" type="button" onclick="enviarWhats(this)">Enviar pelo WhatsApp</button><button class="btn sec" type="button" onclick="copiarLink(this)">Copiar link do cliente</button></div>`:`<div class="aviso">O card não tem contato com WhatsApp. Cadastre na aba Contatos ou busque pelo Londrisoft OS.</div><button class="btn sec" type="button" onclick="copiarLink(this)">Copiar link do cliente</button>`}
+  </div>${blocoEmail()}</div></div>`;
+}
+function blocoEmail(){
+  const l=aberto.emails||[],m=aberto.modeloEmail||{},e=aberto.caso.painel?.email;
+  const pode=SEM_RESPOSTA.has(aberto.caso.status);
+  return `<div class="bloco" style="margin-top:14px"><h3>Mandar e-mail <span class="dica">pelo Gmail</span></h3>
+    ${e?.em?`<div class="selos" style="margin-bottom:10px"><span class="selo">Enviado em ${dataHora(e.em)}</span><span class="selo ${e.abriuEm?'azul':''}">${e.abriuEm?'Abriu em '+dataHora(e.abriuEm):'Ainda não abriu'}</span><span class="selo ${e.clicouEm?'verde':''}">${e.clicouEm?'Clicou em '+dataHora(e.clicouEm):'Ainda não clicou'}</span></div>`:''}
+    ${!pode?'<div class="mini">O cliente já respondeu ou saiu do fluxo.</div>':!l.length?'<div class="aviso">O card não tem e-mail válido. Cadastre na aba Contatos.</div>':`<div class="campo"><label for="em-para">Para</label><select id="em-para">${l.map((x)=>`<option value="${esc(x.email)}">${esc(x.nome?x.nome+' · ':'')}${esc(x.email)}</option>`).join('')}</select></div>
+    <div class="campo" style="margin-top:10px"><label for="em-ass">Assunto</label><input id="em-ass" value="${esc(m.assunto||'')}"></div>
+    <div class="campo" style="margin-top:10px"><label for="em-msg">Mensagem</label><textarea class="msg" id="em-msg">${esc(m.mensagem||'')}</textarea></div>
+    <div class="mini">{link} vira o botão "Ver a minha renovação". O link do WhatsApp continua valendo.</div>
+    <div class="linha-acoes"><button class="btn prim" type="button" onclick="enviarEmailCard(this)">${e?.em?'Reenviar e-mail':'Enviar e-mail'}</button></div>`}</div>`;
+}
+async function enviarEmailCard(btn){
+  const reenviar=!!aberto.caso.painel?.email?.em;
+  if(reenviar&&!confirm('Este cliente já recebeu o e-mail. Enviar de novo?'))return;
+  btn.disabled=true;
+  try{const r=await apiPost('enviar-email-renovacao',{id:aberto.caso.id,para:document.getElementById('em-para').value,assunto:document.getElementById('em-ass').value,mensagem:document.getElementById('em-msg').value,reenviar});toast('E-mail enviado.');atualizarNaLista(r.caso);abrirCard(aberto.caso.id,'comunicacao');}
+  catch(e){toast(e.message,true);btn.disabled=false;}
 }
 async function enviarWhats(btn){
   const msg=document.getElementById('wa-msg').value.trim();

@@ -1,7 +1,8 @@
 // Painel de Renovações (renovacoes.html) — ações chamadas por api/clickup.js
 // (mesma sessão do CS Hub, sem função nova na Vercel). Só a gestão acessa.
 //
-//   GET  ?action=renovacoes&mes=AAAA-MM            -> { casos, grupos, config, meses, meta }
+//   GET  ?action=renovacoes[&mes=AAAA-MM]          -> { mes, porMes: { [mes]: { casos, grupos, config } }, meses, meta, atualizadoEm }
+//        sem mes: todos os meses recentes de uma vez (a tela troca de mês sem chamar de novo)
 //   POST ?action=iniciar-validacao-renovacao       { mes }            -> cria até 12 cards por chamada
 //   POST ?action=config-renovacao                  { mes, parametros?, minimos?, grupos?, iniciarFluxo?, lote? }
 //   POST ?action=incluir-suspeito-renovacao        { mes, clienteId } -> cria o card de um contrato para conferir
@@ -12,9 +13,10 @@
 //   POST ?action=whatsapp-renovacao                { id, telefone, mensagem, tipo }
 //   POST ?action=disparar-lote-renovacao           { mes, quantidade }
 //   POST ?action=responder-proposta-renovacao      { id, acao: aceitar|contra|gerente, valor?, mensagem, telefone? }
-//   POST ?action=huggy-renovacao                   { id }
+//   POST ?action=contatos-os-renovacao             { id }             -> telefones das conversas que o Londrisoft OS ligou ao cliente
 //   POST ?action=atualizar-boletos-renovacao       { mes }
 //   GET  ?action=email-renovacao&mes=              -> lista para o e-mail (quem não respondeu)
+//   POST ?action=enviar-email-renovacao            { id, para?, assunto?, mensagem?, reenviar? }
 //   GET  ?action=notificacoes-renovacao            -> sino
 
 import { erro, lerCorpo, texto, ErroCorpo } from './http.js';
@@ -29,7 +31,7 @@ import {
 } from './clickup.js';
 import { formatarDoc, usuarioGerente } from './cancelamento.js';
 import { eventosDosCasos, JANELA_DIAS } from './notificacoes.js';
-import { celularesNaHuggy, ErroConfigHuggy, ErroHuggy } from './huggy.js';
+import { celularDoChatHuggy } from './huggy.js';
 import { PARAMETROS_PADRAO, parametros, formatar } from './renovacao-calculo.js';
 import { linhasDaTabela } from './renovacao-precos.js';
 import {
@@ -68,13 +70,25 @@ import {
   opcaoPorNome,
   urlDoLink,
 } from './renovacao-nucleo.js';
-import { telefoneParaE164 } from './umbler.js';
+import { celularDoChatUtalk, telefoneParaE164 } from './umbler.js';
+import {
+  ErroEmailRenovacao,
+  NOME_REMETENTE_PADRAO,
+  contaDeEnvio,
+  emailValido,
+  emailsDoCaso,
+  enviarPeloGmail,
+  linkDoEmail,
+  modeloEmail,
+  montarEmail,
+  urlDaAbertura,
+} from './renovacao-email.js';
 
 export const ACOES_PAINEL_RENOVACAO = new Set([
   'renovacoes', 'iniciar-validacao-renovacao', 'config-renovacao', 'incluir-suspeito-renovacao',
   'obter-renovacao', 'salvar-renovacao', 'atualizar-itens-renovacao', 'link-renovacao', 'whatsapp-renovacao',
-  'disparar-lote-renovacao', 'responder-proposta-renovacao', 'huggy-renovacao', 'atualizar-boletos-renovacao',
-  'email-renovacao', 'notificacoes-renovacao', 'previa-renovacao',
+  'disparar-lote-renovacao', 'responder-proposta-renovacao', 'contatos-os-renovacao', 'atualizar-boletos-renovacao',
+  'email-renovacao', 'enviar-email-renovacao', 'notificacoes-renovacao', 'previa-renovacao',
 ]);
 
 const { brl, r2 } = formatar;
@@ -175,6 +189,14 @@ function estadoDoMes(casos, config) {
 
 // ── Listagem ─────────────────────────────────────────────────────────────
 
+/** Na lista, os dados do Londrisoft OS vão resumidos (nomes de usuários e conversas só no card). */
+function paraLista(caso) {
+  const os = caso.painel?.os;
+  if (!os) return caso;
+  const { pessoas, ...usuarios } = os.usuarios || {};
+  return { ...caso, painel: { ...caso.painel, os: { em: os.em, situacao: os.situacao || null, usuarios, grupo: os.grupo || null, conversas: (os.conversas || []).length } } };
+}
+
 async function listar(req, res) {
   const pedido = String(req.query?.mes || '');
   const { casos: todos, configs, m } = await carregarLista();
@@ -190,21 +212,24 @@ async function listar(req, res) {
     return { mes: x, rotulo: rotuloMes(x), base: doMes.length || contagem[x] || 0, cards: doMes.length, incremento, estado: estadoDoMes(doMes, configs[x] || {}), conferencia: conferenciaParcial(doMes, configs[x] || {}) };
   });
 
-  const config = configs[mes] || {};
-  const doMes = todos.filter((c) => c.mes === mes);
-  const compartilhado = marcarCompartilhados(doMes);
-  const casos = doMes.map((c) => projetar(c, config, compartilhado));
+  // Meses antigos só vão quando pedidos: a resposta tem limite de tamanho.
+  const corte = somarMeses(atual, -3);
+  const enviar = mesValido(pedido) ? [pedido] : lista.filter((x) => x >= corte || x === mes);
+  const porMes = {};
+  for (const x of enviar) {
+    const config = configs[x] || {};
+    const doMes = todos.filter((c) => c.mes === x);
+    const compartilhado = marcarCompartilhados(doMes);
+    const casos = doMes.map((c) => projetar(c, config, compartilhado));
+    porMes[x] = {
+      rotulo: rotuloMes(x),
+      grupos: gruposDoMes(casos, config),
+      casos: casos.map(paraLista),
+      config: { ...config, parametros: parametros(config.parametros), padrao: PARAMETROS_PADRAO },
+    };
+  }
   res.setHeader('Cache-Control', 'no-store');
-  return res.status(200).json({
-    mes,
-    rotulo: rotuloMes(mes),
-    casos,
-    grupos: gruposDoMes(casos, config),
-    config: { ...config, parametros: parametros(config.parametros), padrao: PARAMETROS_PADRAO },
-    tabela: linhasDaTabela(),
-    meses,
-    meta: m,
-  });
+  return res.status(200).json({ mes, porMes, tabela: linhasDaTabela(), meses, meta: m, atualizadoEm: Date.now() });
 }
 
 // ── Iniciar validação: cria os cards a partir do LondriConnect ───────────
@@ -397,7 +422,7 @@ async function salvarConfig(req, res, sessao) {
   }
   if (corpo.lote && typeof corpo.lote === 'object') {
     const q = Math.min(50, Math.max(1, Number(corpo.lote.quantidade) || 10));
-    novo.lote = { quantidade: q, dias: texto(corpo.lote.dias, 60), horarios: texto(corpo.lote.horarios, 60), diasEmail: Math.min(30, Math.max(1, Number(corpo.lote.diasEmail) || 5)) };
+    novo.lote = { quantidade: q, dias: texto(corpo.lote.dias, 60), horarios: texto(corpo.lote.horarios, 60), diasEmail: Math.min(30, Math.max(1, Number(corpo.lote.diasEmail) || 5)), emailNome: texto(corpo.lote.emailNome, 80), emailDe: emailValido(corpo.lote.emailDe) || '' };
   }
   let movidos = 0;
   if (corpo.iniciarFluxo === true && !atual.fluxoIniciado) {
@@ -445,6 +470,8 @@ async function obter(req, res) {
     comentarios,
     modelos: modelosMensagem(r.caso, caso.calc, contatos[0]?.nome),
     contatosWhats: contatos,
+    emails: emailsDoCaso(r.caso),
+    modeloEmail: modeloEmail(r.caso, emailsDoCaso(r.caso)[0]?.nome),
     link: r.caso.painel?.linkEmitidoEm ? urlDoLink(r.caso.id, r.caso.painel.linkEmitidoEm) : null,
     forms: colunasForms(r.caso, calculoDoCaso(r.caso, config)),
   });
@@ -622,13 +649,16 @@ async function whatsapp(req, res, sessao) {
   return res.status(200).json({ ok: true, caso: projetar(atualizado, config) });
 }
 
+/** O Portal, pelo Londrisoft OS, mostra este cliente como cancelado: fica fora dos disparos em lote. */
+const canceladoNoPortal = (c) => /^cancelad/i.test(c.painel?.os?.situacao || '');
+
 /** Próximo lote de WhatsApp do mês (botão do painel ou rotina do Waipe). */
 export async function dispararLote(mes, quantidade, autor) {
   const m = await meta();
   const config = await configDoMes(mes, m);
   if (!config.fluxoIniciado) return { erro: [409, 'fluxo_nao_iniciado', 'Inicie o fluxo automático do mês antes do disparo.'] };
   const { casos } = await carregarLista();
-  const fila = casos.filter((c) => c.mes === mes && c.status === ETAPA.pronto && contatosComWhats(c).length);
+  const fila = casos.filter((c) => c.mes === mes && c.status === ETAPA.pronto && contatosComWhats(c).length && !canceladoNoPortal(c));
   const semWhats = casos.filter((c) => c.mes === mes && c.status === ETAPA.pronto && !contatosComWhats(c).length).length;
   const enviados = [];
   const falhas = [];
@@ -717,33 +747,46 @@ async function responderProposta(req, res, sessao) {
 
 // ── Huggy ────────────────────────────────────────────────────────────────
 
-async function huggy(req, res) {
+/**
+ * Telefones do cliente a partir das conversas que o Londrisoft OS ligou ao
+ * CNPJ. O OS não entrega o número, só a conversa (painel.os.conversas, gravado
+ * por scripts/renovacao-os.mjs); o número vem do uTalk ou da Huggy.
+ */
+async function contatosOs(req, res) {
   const corpo = await corpoOuErro(req, res);
   if (!corpo) return undefined;
   const r = await carregarOuErro(res, corpo.id);
   if (!r) return undefined;
   const { caso, m } = r;
+  const conversas = (caso.painel?.os?.conversas || []).slice(0, 6);
+  if (!caso.painel?.os) return erro(res, 409, 'sem_os', 'Este cliente ainda não foi atualizado pelo Londrisoft OS. Peça a atualização no Claude.');
   const contatos = caso.painel?.contatos || [];
-  let achados;
-  try {
-    achados = await celularesNaHuggy({
-      emails: contatos.map((c) => c.email).filter(Boolean),
-      telefones: contatos.flatMap((c) => [c.whats, c.fixo]).filter(Boolean),
-    });
-  } catch (e) {
-    if (e instanceof ErroConfigHuggy) return erro(res, 503, 'huggy_config', 'A busca na Huggy não está configurada no servidor.');
-    if (e instanceof ErroHuggy) return erro(res, 502, 'huggy', e.status === 401 ? 'O token da Huggy venceu. Peça para gerar outro.' : 'A Huggy não respondeu agora.');
-    throw e;
+  const vistos = new Set(contatos.map((c) => telefoneParaE164(c.whats)).filter(Boolean));
+  const novos = [];
+  let falhas = 0;
+  for (const cv of conversas) {
+    try {
+      const achado = cv.plataforma === 'huggy' ? await celularDoChatHuggy(cv.chatId) : await celularDoChatUtalk(cv.chatId);
+      const e164 = telefoneParaE164(achado?.celular);
+      if (!e164 || vistos.has(e164)) continue;
+      vistos.add(e164);
+      novos.push({ nome: texto(achado.nome, 80), cargo: '', responsavel: false, whats: e164.slice(3), fixo: '', email: '', horario: '', confirmar: false, origem: 'Londrisoft OS' });
+    } catch (e) {
+      console.error(`[renovacao] contato OS ${caso.id}: ${e?.name} ${e?.status || ''}`);
+      falhas++;
+    }
   }
-  const atuais = new Set(contatos.map((c) => String(c.whats || '').replace(/\D/g, '')));
-  const novos = achados.filter((a) => !atuais.has(a.celular));
-  if (!novos.length) return res.status(200).json({ ok: true, novos: 0, caso: null });
-  const painel = {
-    ...caso.painel,
-    contatos: [...contatos, ...novos.map((a) => ({ nome: a.nome, cargo: '', responsavel: !contatos.some((c) => c.whats), whats: a.celular, email: '', horario: '', confirmar: false, origem: `Huggy (${a.por})` }))].slice(0, 10),
-  };
+  if (!novos.length) {
+    if (falhas && falhas === conversas.length) return erro(res, 502, 'contatos_os', 'O uTalk e a Huggy não responderam agora. Tente de novo em alguns minutos.');
+    return res.status(200).json({ ok: true, novos: 0, caso: null });
+  }
+  if (!contatosComWhats(caso).length) {
+    for (const c of contatos) c.responsavel = false;
+    novos[0].responsavel = true;
+  }
   const config = await configDoMes(caso.mes, m);
-  const atualizado = await gravarCaso(caso, m, { painel, config, comentario: `Celular encontrado na Huggy (${novos.length}).` });
+  const painel = { ...caso.painel, contatos: [...contatos, ...novos].slice(0, 10) };
+  const atualizado = await gravarCaso(caso, m, { painel, config, comentario: `WhatsApp encontrado pelo Londrisoft OS (${novos.length}).` });
   return res.status(200).json({ ok: true, novos: novos.length, caso: projetar(atualizado, config) });
 }
 
@@ -894,35 +937,86 @@ async function atualizarBoletos(req, res, sessao) {
 async function listaEmail(req, res) {
   const mes = String(req.query?.mes || '');
   if (!mesValido(mes)) return erro(res, 400, 'mes', 'Mês inválido.');
-  const { casos, configs, m } = await carregarLista();
+  const { casos, configs } = await carregarLista();
   const config = configs[mes] || {};
   const dias = config.lote?.diasEmail || 5;
   const limite = Date.now() - dias * 86400000;
-  const alvo = casos.filter((c) => c.mes === mes && (c.status === ETAPA.whatsapp || c.status === ETAPA.pronto || c.status === ETAPA.email)
-    && (c.status !== ETAPA.whatsapp || (c.etapaDesde || 0) < limite) && (c.status !== ETAPA.pronto || !contatosComWhats(c).length));
-  const linhas = [];
-  let novosLinks = 0;
-  for (const c of alvo) {
-    let em = c.painel?.linkEmitidoEm;
-    if (!em && novosLinks < 60) {
-      em = Date.now();
-      await gravarCampo(c.id, m.ids.painel, JSON.stringify({ ...c.painel, linkEmitidoEm: em }));
-      novosLinks++;
-    }
+  const alvo = casos.filter((c) => c.mes === mes && ((c.status === ETAPA.whatsapp && (c.etapaDesde || 0) < limite)
+    || (c.status === ETAPA.pronto && !contatosComWhats(c).length) || c.status === ETAPA.email));
+  const linhas = alvo.map((c) => {
     const calc = calculoDoCaso(c, config);
-    const ct = c.painel?.contatos || [];
-    linhas.push({
-      id: c.id, razao: c.razao, cnpj: c.cnpj,
+    return {
+      id: c.id, razao: c.razao,
       plano: calc.linhas.filter((l) => !l.usuario).map((l) => l.produto || l.nome).join(' + '),
-      atual: calc.atual, nova: calc.final.nova,
-      telefone: ct.find((x) => x.whats)?.whats || ct.find((x) => x.fixo)?.fixo || '',
-      email: ct.find((x) => x.email)?.email || '',
-      link: em ? urlDoLink(c.id, em) : '',
+      nova: calc.final.nova,
+      email: emailsDoCaso(c)[0]?.email || '',
       etapa: c.status,
-    });
-  }
+      envio: c.painel?.email || null,
+    };
+  });
   res.setHeader('Cache-Control', 'no-store');
-  return res.status(200).json({ linhas, dias });
+  return res.status(200).json({ linhas, dias, remetente: config.lote?.emailNome || NOME_REMETENTE_PADRAO });
+}
+
+const VALIDADE_MINIMA_MS = 15 * 86400000; // do link que já existe, para reaproveitar
+const LINK_DURA_MS = 45 * 86400000;
+
+async function enviarEmail(req, res, sessao) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const r = await carregarOuErro(res, corpo.id);
+  if (!r) return undefined;
+  const { caso, m } = r;
+  const emails = emailsDoCaso(caso);
+  const pedido = corpo.para ? emailValido(corpo.para) : emails[0]?.email;
+  const destino = emails.find((e) => e.email === pedido);
+  if (!destino) return erro(res, 400, 'sem_email', 'O card não tem um contato com esse e-mail. Cadastre na aba Contatos.');
+  if (!ETAPAS_SEM_RESPOSTA.has(caso.status)) return erro(res, 409, 'ja_respondeu', 'Este cliente já respondeu ou saiu do fluxo.');
+  const anterior = caso.painel?.email || null;
+  if (anterior?.em && Date.now() - anterior.em < 86400000 && corpo.reenviar !== true) {
+    return erro(res, 409, 'email_recente', 'Este cliente já recebeu o e-mail nas últimas 24 horas.');
+  }
+  const modelo = modeloEmail(caso, destino.nome);
+  const assunto = texto(corpo.assunto, 180) || modelo.assunto;
+  const mensagem = texto(corpo.mensagem, 6000) || modelo.mensagem;
+  const config = await configDoMes(caso.mes, m);
+  try {
+    const conta = await contaDeEnvio(sessao.nome);
+    // Reaproveita o link do WhatsApp, para ele continuar valendo.
+    let em = Number(caso.painel?.linkEmitidoEm) || 0;
+    if (!em || Date.now() - em > LINK_DURA_MS - VALIDADE_MINIMA_MS) em = Date.now();
+    const autor = assinatura(sessao);
+    const painel = comComunicacao({
+      ...caso.painel, linkEmitidoEm: em,
+      email: { em: Date.now(), para: destino.email, por: autor, envios: (anterior?.envios || 0) + 1, abriuEm: anterior?.abriuEm || null, clicouEm: anterior?.clicouEm || null },
+    }, { canal: 'email', tipo: 'renovacao', para: destino.email, por: autor });
+    // Registra ANTES de enviar: o link já abre quando o cliente recebe, e uma
+    // falha do ClickUp depois do envio não faz o e-mail sair duas vezes.
+    await gravarCampo(caso.id, m.ids.painel, JSON.stringify(painel));
+    try {
+      await enviarPeloGmail(conta.accessToken, montarEmail({
+        nomeRemetente: config.lote?.emailNome || NOME_REMETENTE_PADRAO,
+        de: config.lote?.emailDe || conta.email,
+        para: destino.email, assunto, mensagem,
+        link: linkDoEmail(caso.id, em), pixel: urlDaAbertura(caso.id, em),
+      }));
+    } catch (e) {
+      await gravarCampo(caso.id, m.ids.painel, JSON.stringify(caso.painel || {})).catch(() => {});
+      throw e;
+    }
+    const gravado = { ...caso, painel };
+    const atualizado = await gravarCaso(gravado, m, {
+      status: ETAPA.email, config, autor: `${autor} (painel)`,
+      comentario: `${autor} (painel) enviou o e-mail de renovação para ${destino.email}.`,
+    }).catch((e) => {
+      console.error(`[renovacao] e-mail enviado, etapa não gravada ${caso.id}: ${e?.name} ${e?.status || ''}`);
+      return gravado;
+    });
+    return res.status(200).json({ ok: true, caso: projetar(atualizado, config) });
+  } catch (e) {
+    if (e instanceof ErroEmailRenovacao) return erro(res, e.status, e.codigo, e.message);
+    throw e;
+  }
 }
 
 // ── Sino ─────────────────────────────────────────────────────────────────
@@ -956,7 +1050,8 @@ export async function tratarPainelRenovacao(req, res, sessao, acao) {
   if (post && acao === 'whatsapp-renovacao') return whatsapp(req, res, sessao);
   if (post && acao === 'disparar-lote-renovacao') return lote(req, res, sessao);
   if (post && acao === 'responder-proposta-renovacao') return responderProposta(req, res, sessao);
-  if (post && acao === 'huggy-renovacao') return huggy(req, res);
+  if (post && acao === 'contatos-os-renovacao') return contatosOs(req, res);
+  if (post && acao === 'enviar-email-renovacao') return enviarEmail(req, res, sessao);
   if (post && acao === 'atualizar-boletos-renovacao') return atualizarBoletos(req, res, sessao);
   if (get && acao === 'email-renovacao') return listaEmail(req, res);
   if (get && acao === 'notificacoes-renovacao') return notificacoes(res, sessao);

@@ -1,0 +1,27 @@
+<svg id="Camada_1" xmlns="http://www.w3.org/2000/svg" version="1.1" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128">
+  <defs>
+    <style>
+      .st0 {
+        fill: url(#Gradiente_sem_nome_251);
+      }
+
+      .st1 {
+        fill: #3a86ff;
+      }
+
+      .st2 {
+        fill: url(#Gradiente_sem_nome_2511);
+      }
+    </style>
+    <linearGradient id="Gradiente_sem_nome_251" data-name="Gradiente sem nome 251" x1="4.6" y1="32" x2="123.4" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#99ed2e"/>
+      <stop offset="1" stop-color="#64b437"/>
+    </linearGradient>
+    <linearGradient id="Gradiente_sem_nome_2511" data-name="Gradiente sem nome 251" y1="32" x2="68.6" y2="32" xlink:href="#Gradiente_sem_nome_251"/>
+  </defs>
+  <g>
+    <path class="st0" d="M123.4,32h0c0-17.7-14.3-32-32-32H4.6v41c0,12.7,10.3,23,23,23h63.7c17.7,0,32-14.3,32-32Z"/>
+    <path class="st1" d="M123.4,96h0c0-17.7-14.3-32-32-32H4.6v41c0,12.7,10.3,23,23,23h63.7c17.7,0,32-14.3,32-32Z"/>
+  </g>
+  <path class="st2" d="M4.6,0h41c12.7,0,23,10.3,23,23v41H27.6c-12.7,0-23-10.3-23-23V0h0Z"/>
+</svg>

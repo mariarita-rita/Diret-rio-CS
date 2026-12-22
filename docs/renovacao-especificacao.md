@@ -135,6 +135,12 @@ O cliente recebe um link individual e assinado, no mesmo modelo de `confirmar-ca
    - **Continua contando na renovação:** quantidade, mensalidade em risco, reajuste perdido e
      motivo (seção 10).
 
+### 6.0 Apresentação antes da mensalidade
+
+A página abre com quatro etapas antes do valor: Início, Avanços, Ecossistema ("Você já usa" vem dos
+produtos do card), Seu gerente (com o pedido de diagnóstico gratuito) e só então Mensalidade. O texto muda
+para escritório contábil quando o cliente usa o Unique. Dá para ir direto à mensalidade.
+
 ### 6.1 Resposta à proposta do cliente
 
 - **Onde aparece:** coluna "Proposta do cliente" no quadro, aviso no sino e indicador "Propostas
@@ -162,20 +168,19 @@ O cliente recebe um link individual e assinado, no mesmo modelo de `confirmar-ca
   - Origem: celular e e-mail do LondriConnect (`financeiro_clientes` e `clientes`).
   - O celular tem 11 dígitos com 9 depois do DDD. Um número de 10 dígitos ganha o 9 e fica
     "a confirmar".
-- **Botão "Buscar WhatsApp na Huggy":**
-  - em lote, para os clientes sem celular;
-  - também dentro do card.
-  - Busca por e-mail, telefone ou nome da empresa. Precisa ampliar o `api/_lib/huggy.js`, que hoje
-    só lê pelo chat.
-- **WhatsApp pelo uTalk** (integração UMBLER_* que já existe):
-  - disparo em lotes pequenos, nos dias e horários configurados, para não bloquear o número;
-  - a mensagem leva o link da página de renovação;
-  - só são usados os telefones dos contatos do card.
-- **E-mail para quem não responde:** a lista de quem não respondeu sai pronta para o Marketing,
-  com razão social, plano, nova mensalidade total, telefone, e-mail e link da página.
-- **Opção para simplificar o e-mail:** o CS Hub já envia e-mail pelo Gmail (`enviarEmailGmail`).
-  Ele pode disparar o e-mail com o link direto, sem passar pelo Marketing e sem coletar retorno à
-  mão, porque a resposta volta pela página. A Maria decide.
+- **Dados do Londrisoft OS** (substitui a busca direta na Huggy): usuários cadastrados, grupo econômico,
+  situação no Portal e conversas do cliente. O conector só existe dentro do Claude, então a atualização é
+  um pedido no chat: **"atualizar as renovações pelo Londrisoft OS"**. O Claude consulta a ferramenta
+  `cliente` para cada CNPJ em aberto e roda `scripts/renovacao-os.mjs` (primeiro sem `--gravar`).
+  - O OS não entrega telefone. O botão "Buscar WhatsApp pelo Londrisoft OS" pega o número nas conversas
+    que ele ligou ao cliente (uTalk ou Huggy).
+  - Vínculo de grupo que ninguém conferiu aparece como "provável".
+  - Cliente "Cancelado" no Portal ganha um selo e fica fora dos disparos em lote (WhatsApp e e-mail).
+- **E-mail para quem não responde:** sai pelo Gmail conectado no CS Hub (`api/_lib/renovacao-email.js`),
+  sem o Marketing. Usa a conta compartilhada, se houver, ou a do login de quem clica. O nome do remetente
+  é configurável; outro endereço só funciona se já estiver confirmado em "Enviar como" no Gmail.
+  - Métricas: enviados, abertura (aproximada), clique e aceite de quem clicou.
+  - O texto do e-mail não traz o valor. O link do WhatsApp continua valendo.
 
 ## 8. Envio ao Financeiro (Waipe Flow)
 
@@ -240,7 +245,7 @@ Saídas: Não aceitou (com card em Cancelamentos), Inadimplente fora do fluxo.
 1. Lista e campos no ClickUp (a Maria cria à mão, seguindo o passo a passo) e esboço visual do
    card e da página do cliente.
 2. Base, cálculo, configuração, exceções e card com produtos (sem disparo).
-3. Contatos e Huggy, página de renovação do cliente, disparo de WhatsApp pelo uTalk em lotes.
+3. Contatos (Londrisoft OS), página de renovação do cliente, disparo de WhatsApp pelo uTalk em lotes.
 4. Endpoints da rotina e rotina do Waipe para o Forms.
 5. Fechamento e indicadores.
 
@@ -249,4 +254,4 @@ Saídas: Não aceitou (com card em Cancelamentos), Inadimplente fora do fluxo.
 - Regra do valor mínimo (por plano e por grupo de exceção).
 - Mínimo do NF-e na renovação.
 - Se o Forms do Financeiro exige login.
-- Dias sem resposta para ir ao e-mail, e se o e-mail sai pelo CS Hub ou pelo Marketing.
+- Dias sem resposta para ir ao e-mail (hoje 5, configurável). O e-mail sai pelo CS Hub (decidido em 22/12/2026).
