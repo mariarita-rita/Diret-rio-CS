@@ -229,6 +229,7 @@ td input{width:110px;min-height:30px;padding:4px 8px;border:1px solid var(--bord
 .forms td:first-child{width:46px;color:var(--muted);font-weight:700}
 .forms td:nth-child(2){color:var(--muted);width:42%}
 .forms td:last-child{font-weight:700}
+.forms input,.forms textarea{width:100%;text-align:left;box-sizing:border-box;font:inherit;font-weight:500;padding:6px 8px;border:1px solid #CBD2DC;border-radius:6px;background:#fff}
 
 /* ===== TELA 4: página do cliente ===== */
 .cliente-fundo{min-height:calc(100vh - 31px);display:flex;justify-content:center;align-items:flex-start;padding:40px 16px;background:linear-gradient(180deg,#000035 0,#000035 220px,#F7F8FC 220px)}
@@ -905,7 +906,7 @@ async function abrirCard(id,aba){
     previaCalc=aberto.caso.calc;
     contatosEd=JSON.parse(JSON.stringify(aberto.caso.painel?.contatos||[]));
     abaCard=aba||(aberto.caso.status==='proposta do cliente'&&aberto.caso.painel?.proposta?'proposta':'reajuste');
-    respProp='aceitar';
+    respProp='aceitar';formsEd=false;
     renderCard();
   }catch(e){md.innerHTML=`<div class="corpo">${esc(e.message)}</div><div class="rodape"><button class="btn" type="button" onclick="fecharCard()">Fechar</button></div>`;}
 }
@@ -923,7 +924,7 @@ function renderCard(){
       <div class="sub">${c.cnpj?'CNPJ/CPF '+esc(c.cnpj):''}${c.idNucleo?' · ID Núcleo '+c.idNucleo:''} · contrato até ${isoBr(p.contrato?.fim)} · ${esc(p.contrato?.vigencia||'')}, ${esc(p.contrato?.forma||'')}</div>
       <div class="selos"><span class="selo etapa">${esc(NOME_ETAPA[c.status]||c.status)}</span>${k.noTeto?'<span class="selo amarelo">Teto 35%</span>':''}${k.negociado?`<span class="selo roxo">Negociado ${reais(k.negociado)}</span>`:''}${c.gerente?`<span class="selo">Gerente: ${esc(c.gerente)}</span>`:''}${p.inadimplencia?.parcelas?`<span class="selo vermelho">${p.inadimplencia.parcelas} parcela(s) em aberto · ${reais(p.inadimplencia.valor)}</span>`:''}${p.diagnostico?'<span class="selo roxo">Quer diagnóstico gratuito</span>':''}${p.os?.grupo?`<span class="selo">Grupo econômico · ${p.os.grupo.empresas.length} empresas</span>`:''}${p.abriuEm?`<span class="selo azul">Abriu o link em ${dataBr(p.abriuEm)}</span>`:''}<a class="selo" href="${esc(c.url)}" target="_blank" rel="noopener">Abrir no ClickUp</a>${c.cancelamentoUrl?`<a class="selo vermelho" href="${esc(c.cancelamentoUrl)}" target="_blank" rel="noopener">Card em Cancelamentos</a>`:''}</div>
     </div>
-    <div class="cab-dados"><div class="kv"><small>Mensalidade atual</small><b>${reais(k.atual)}</b></div><div class="kv reaj"><small>Reajuste</small><b>+${reais(k.final.reajuste)}</b></div><div class="kv"><small>Nova mensalidade</small><b>${reais(k.final.nova)}</b></div><button class="fechar" type="button" aria-label="Fechar" onclick="fecharCard()">✕</button></div>
+    <div class="cab-dados"><div class="kv"><small>Mensalidade atual</small><b>${reais(k.atual)}</b></div><div class="kv reaj"><small>Reajuste</small><b>${k.final.reajuste<0?'-':'+'}${reais(Math.abs(k.final.reajuste))}</b></div><div class="kv"><small>Nova mensalidade</small><b>${reais(k.final.nova)}</b></div><button class="fechar" type="button" aria-label="Fechar" onclick="fecharCard()">✕</button></div>
   </div>
   <ol class="etapas">${['Validação','Pronto','WhatsApp','Proposta','Apto','Financeiro','Efetivado'].map((n,i)=>`<li class="${idx<0?'':i<idx?'feito':i===idx?'atual':''}">${n}</li>`).join('')}</ol>
   <div class="abas" role="tablist">${abas.map(([id,n])=>`<button class="aba" role="tab" type="button" aria-selected="${abaCard===id}" onclick="abaCard='${id}';renderCard()">${n}</button>`).join('')}</div></div>
@@ -932,6 +933,7 @@ function renderCard(){
     <select id="sel-etapa" class="btn sec" style="padding:0 8px">${dados.meta.etapas.map((e)=>`<option value="${esc(e.nome)}" ${e.nome===c.status?'selected':''}>${esc(NOME_ETAPA[e.nome]||e.nome)}</option>`).join('')}</select>
     <button class="btn sec" type="button" onclick="moverEtapa(this)">Mover etapa</button>
     ${abaCard==='reajuste'?'<button class="btn prim" type="button" onclick="salvarReajuste(this)">Salvar reajuste</button>':''}
+    ${abaCard==='financeiro'?(formsEd?'<button class="btn prim" type="button" onclick="salvarForms(this)">Salvar alterações</button><button class="btn sec" type="button" onclick="formsEd=false;renderCard()">Cancelar</button>':'<button class="btn prim" type="button" onclick="formsEd=true;renderCard()">Editar Forms</button>'):''}
     ${abaCard==='contatos'?'<button class="btn prim" type="button" onclick="salvarContatos(this)">Salvar contatos</button>':''}
   </div>`;
 }
@@ -1067,16 +1069,24 @@ function abaCliente(){
     <ul class="usuarios">${g.empresas.map((e)=>{const r=renovacaoDaEmpresa(e);return `<li><span>${esc(e.nome)}${e.provavel?' <span class="selo amarelo">provável</span>':''}</span>${r?`<button class="btn sec peq" type="button" onclick="abrirCard('${esc(r.c.id)}')">Renovação ${esc(r.rotulo)}</button>`:'<span class="leve">sem renovação nestes meses</span>'}</li>`;}).join('')}</ul>`:'<div class="mini">Nenhuma outra empresa ligada a este cliente.</div>'}</div></div>`;
 }
 
+const MODELOS_WA={renovacao:()=>aberto.modelos.renovacao,lembrete:()=>aberto.modelos.lembrete,'resposta-aceitar':()=>aberto.modelos.reenvioAceite,'resposta-contra':()=>aberto.modelos.reenvioContra};
+/** Modelo sugerido pela situação do card. */
+function waInicial(){
+  const c=aberto.caso;
+  if(aberto.modelos.reenvioContra)return 'resposta-contra';
+  if(aberto.modelos.reenvioAceite)return 'resposta-aceitar';
+  return ['whatsapp enviado','e-mail enviado'].includes(c.status)?'lembrete':'renovacao';
+}
 function abaComunicacao(){
   const p=aberto.caso.painel||{};
   const cts=aberto.contatosWhats||[];
-  const evs=[...(p.comunicacao||[]).map((x)=>({data:x.em,tipo:'nos',titulo:({renovacao:'Mensagem de renovação',lembrete:'Lembrete',livre:'Mensagem','resposta-aceitar':'Resposta: proposta aceita','resposta-contra':'Resposta: contraproposta','resposta-gerente':'Resposta: gerente de contas',confirmacao:'Confirmação automática'}[x.tipo]||x.tipo)+(x.canal==='email'?` · e-mail (${x.para||''})`:` · WhatsApp (…${x.para||''})`),texto:x.por?'por '+x.por:''})),
+  const evs=[...(p.comunicacao||[]).map((x)=>({data:x.em,tipo:'nos',titulo:({renovacao:'Mensagem de renovação',lembrete:'Segundo envio',livre:'Mensagem','resposta-aceitar':'Resposta: proposta aceita','resposta-contra':'Resposta: contraproposta','resposta-gerente':'Resposta: gerente de contas',confirmacao:'Confirmação automática'}[x.tipo]||x.tipo)+(x.canal==='email'?` · e-mail (${x.para||''})`:` · WhatsApp (…${x.para||''})`),texto:x.por?'por '+x.por:''})),
     ...aberto.comentarios.map((x)=>({data:x.data,tipo:/^Cliente/.test(x.texto)?'cliente':'sistema',titulo:x.autor||'Registro',texto:x.texto}))].sort((a,b)=>(b.data||0)-(a.data||0));
   return `<div class="grade"><div class="bloco"><h3>Histórico da renovação</h3><ul class="timeline">${evs.map((e)=>`<li class="ev ${e.tipo==='cliente'?'cliente':e.tipo==='sistema'?'sistema':''}"><span class="dot"></span><div><strong>${esc(e.titulo)}</strong>${e.texto?`<p>${esc(e.texto).replace(/\n/g,'<br>')}</p>`:''}<time>${dataHora(e.data)}</time></div></li>`).join('')||'<li class="mini">Sem registros ainda.</li>'}</ul></div>
   <div><div class="bloco"><h3>Mandar WhatsApp <span class="dica">pelo uTalk</span></h3>
     ${cts.length?`<div class="campo"><label for="wa-para">Para</label><select id="wa-para">${cts.map((c)=>`<option value="${esc(c.e164)}">${esc(c.nome||'Contato')} · …${esc(c.e164.slice(-4))}${c.confirmar?' (a confirmar)':''}</option>`).join('')}</select></div>
-    <div class="campo" style="margin-top:10px"><label for="wa-modelo">Modelo</label><select id="wa-modelo" onchange="document.getElementById('wa-msg').value=aberto.modelos[this.value]||''"><option value="renovacao">Mensagem de renovação</option><option value="lembrete">Lembrete</option><option value="livre">Texto livre</option></select></div>
-    <div class="campo" style="margin-top:10px"><label for="wa-msg">Mensagem</label><textarea class="msg" id="wa-msg">${esc(aberto.modelos.renovacao)}</textarea></div>
+    <div class="campo" style="margin-top:10px"><label for="wa-modelo">Modelo</label><select id="wa-modelo" onchange="document.getElementById('wa-msg').value=MODELOS_WA[this.value]?.()||''">${[['renovacao','Mensagem de renovação'],['lembrete','Segundo envio · confirmar para manter o contrato ativo'],['resposta-aceitar','Reenvio · proposta aceita'],['resposta-contra','Reenvio · contraproposta'],['livre','Texto livre']].map(([id,t])=>`<option value="${id}" ${id===waInicial()?'selected':''} ${id!=='livre'&&!MODELOS_WA[id]()?'disabled':''}>${t}${id!=='livre'&&!MODELOS_WA[id]()?' (responda antes na aba Proposta)':''}</option>`).join('')}</select></div>
+    <div class="campo" style="margin-top:10px"><label for="wa-msg">Mensagem</label><textarea class="msg" id="wa-msg">${esc(MODELOS_WA[waInicial()]())}</textarea></div>
     <div class="mini">{link} vira o link da página de renovação na hora do envio (um link novo substitui o anterior).</div>
     <div class="linha-acoes"><button class="btn prim" type="button" onclick="enviarWhats(this)">Enviar pelo WhatsApp</button><button class="btn sec" type="button" onclick="copiarLink(this)">Copiar link do cliente</button></div>`:`<div class="aviso">O card não tem contato com WhatsApp. Cadastre na aba Contatos ou busque pelo Londrisoft OS.</div><button class="btn sec" type="button" onclick="copiarLink(this)">Copiar link do cliente</button>`}
   </div>${blocoEmail()}</div></div>`;
@@ -1146,12 +1156,46 @@ async function responderProposta(btn){
   catch(e){toast(e.message,true);btn.disabled=false;}
 }
 
+const FORMS_NUM=new Set(['C','K','L','N','O','R']),FORMS_MOEDA=new Set(['C','N','O','R']);
+const FORMS_SUGESTOES={H:['Gestor','Unique','Gestor + Unique'],S:['Anual','Semestral'],T:['Mensal','À vista','Parcelado 12x']};
+let formsEd=false;
+const valorForms=(k,v)=>FORMS_MOEDA.has(k)?fmtNum(v):String(v??'');
+function campoForms(k,v){
+  const at=`id="fx-${k}" data-col="${k}" aria-label="${esc(aberto.forms.nomes[k])}" oninput="mexeuForms(this)"`;
+  if(k==='U'||k==='V')return `<textarea ${at} rows="${k==='U'?5:2}">${esc(v)}</textarea>`;
+  return `<input ${at} value="${esc(valorForms(k,v))}" ${FORMS_NUM.has(k)?'inputmode="decimal"':''} ${k==='M'||k==='P'?'placeholder="dd/mm/aaaa"':''} ${FORMS_SUGESTOES[k]?`list="fl-${k}"`:''}>${FORMS_SUGESTOES[k]?`<datalist id="fl-${k}">${FORMS_SUGESTOES[k].map((o)=>`<option value="${o}">`).join('')}</datalist>`:''}`;
+}
+/** A mensalidade puxa o reajuste e o valor anual, se ninguém os editou. */
+function mexeuForms(el){
+  el.dataset.mexeu='1';
+  if(el.dataset.col!=='N')return;
+  const n=numBr(el.value),f=aberto.forms;if(!(n>0))return;
+  const por=(k,v)=>{const x=document.getElementById('fx-'+k);if(x&&!x.dataset.mexeu&&!f.editados.includes(k))x.value=fmtNum(v);};
+  por('O',n*12);por('C',n-aberto.caso.calc.atual);
+}
+async function gravarForms(forms,btn){
+  btn.disabled=true;
+  try{const r=await apiPost('salvar-renovacao',{id:aberto.caso.id,forms});atualizarNaLista(r.caso);formsEd=false;await abrirCard(aberto.caso.id,'financeiro');toast('Forms Financeiro atualizado.');}
+  catch(e){toast(e.message,true);btn.disabled=false;}
+}
+function salvarForms(btn){
+  const forms={};
+  for(const el of document.querySelectorAll('.forms [data-mexeu]')){
+    const k=el.dataset.col,v=el.value.trim();
+    if(v===String(valorForms(k,aberto.forms.colunas[k])).trim())continue;
+    if(FORMS_NUM.has(k)){const n=numBr(v);if(n==null){toast(aberto.forms.nomes[k]+': número inválido.',true);el.focus();return;}forms[k]=n;}
+    else forms[k]=v;
+  }
+  if(!Object.keys(forms).length){formsEd=false;renderCard();return;}
+  gravarForms(forms,btn);
+}
 function abaFinanceiro(){
-  const c=aberto.caso,f=aberto.forms,b=c.painel?.boleto;
-  const nomes={A:'MD Cliente (ID Núcleo)',B:'Nome do Consultor',C:'Valor do reajuste',D:'CPF/CNPJ',E:'Razão Social',F:'Nome contato e Telefone/Whats',G:'E-mail',H:'Produto Contratado',I:'Planos Unique',J:'Planos Gestor',K:'Qtd de usuários (Gestor MOB)',L:'Qtd usuários (Gestor, Unique, Analytics)',M:'Data 1º vencimento',N:'MRR (mensalidade)',O:'ARR (valor anual)',P:'Data de assinatura',Q:'Já é da base?',R:'Valor do onboarding',S:'Prazo / periodicidade',T:'Forma de pagamento',U:'Observação',V:'Observação do onboarding',W:'Número de série'};
-  const moeda=new Set(['C','N','O']);
-  return `<div class="grade"><div class="bloco"><h3>Prévia do Forms <span class="dica">o que a rotina do Waipe envia quando o card está Apto</span><span class="dir">${f.falta.length?`<span class="selo vermelho">Falta: ${esc(f.falta.join(', '))}</span>`:'<span class="selo verde">Completo</span>'}</span></h3>
-    <table class="forms">${Object.entries(f.colunas).map(([k,v])=>`<tr><td>${k}</td><td>${esc(nomes[k]||k)}</td><td>${esc(moeda.has(k)?reais(v):v)}</td></tr>`).join('')}</table></div>
+  const c=aberto.caso,f=aberto.forms,b=c.painel?.boleto,nomes=f.nomes,foi=/^enviado/i.test(c.forms||'')||['enviado ao financeiro','efetivado'].includes(c.status);
+  return `<div class="grade"><div class="bloco"><h3>Forms Financeiro <span class="dica">o que a rotina do Waipe envia quando o card está Apto</span><span class="dir">${f.falta.length?`<span class="selo vermelho">Falta: ${esc(f.falta.join(', '))}</span>`:'<span class="selo verde">Completo</span>'}</span></h3>
+    ${foi?'<div class="aviso">Este card já foi enviado ao Financeiro. Editar aqui atualiza só o painel: avise o Financeiro sobre a mudança.</div>':''}
+    ${formsEd?'<div class="mini">Mudar a mensalidade (MRR) também muda o valor da renovação no card, e a conferência do boleto passa a esperar o novo valor.</div>':''}
+    <table class="forms">${Object.entries(f.colunas).map(([k,v])=>`<tr><td>${k}</td><td>${esc(nomes[k]||k)}${f.editados.includes(k)?' <span class="selo amarelo">editado</span>':''}</td><td>${formsEd?campoForms(k,v):esc(FORMS_MOEDA.has(k)?reais(v):v)}${formsEd&&f.editados.includes(k)?`<button class="btn sec peq" type="button" style="margin-top:4px" onclick="gravarForms({${k}:null},this)">Voltar ao automático</button>`:''}</td></tr>`).join('')}</table>
+    </div>
   <div><div class="bloco"><h3>Envio e boleto</h3><div class="kvs">
     <div class="kv"><small>Resultado do Forms</small><b>${esc(c.forms||'—')}</b></div>
     <div class="kv"><small>Aceite por</small><b>${esc({link:'Página (link)',proposta:'Proposta',pagamento:'Pagamento do boleto',manual:'CS'}[c.painel?.aceitePor]||'—')}</b></div>

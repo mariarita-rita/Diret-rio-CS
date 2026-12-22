@@ -182,7 +182,15 @@ para escritório contábil quando o cliente usa o Unique. Dá para ir direto à 
   - Métricas: enviados, abertura (aproximada), clique e aceite de quem clicou.
   - O texto do e-mail não traz o valor. O link do WhatsApp continua valendo.
 
+- **Modelos de WhatsApp:** mensagem de renovação (chama para conferir a nova mensalidade, sem mostrar o
+  valor), segundo envio (pede a confirmação para manter o contrato ativo), reenvio da proposta aceita e
+  reenvio da contraproposta. Os dois reenvios só aparecem depois da resposta na aba Proposta.
+
 ## 8. Envio ao Financeiro (Waipe Flow)
+
+- **Edição do Forms:** a gestão corrige qualquer campo na aba Financeiro (`painel.formsEditado`). A
+  mensalidade (N) vira o valor negociado do card, para o boleto ser conferido com o valor novo. Cada
+  mudança fica no histórico, e cada campo pode voltar ao automático. Depois do envio, a edição só muda o painel.
 
 - **Rotina agendada no Waipe Flow**, nos dias e horários escolhidos:
   1. busca os Aptos no CS Hub;
