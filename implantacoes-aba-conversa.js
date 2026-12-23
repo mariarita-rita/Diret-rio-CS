@@ -153,7 +153,7 @@
   }
 
   // Quem pode ser avisado com @Nome (lista fechada no servidor: vira atividade na fila da pessoa).
-  const MENCIONAVEIS = () => HP.const.ISM_OPCOES.map((i) => i.nome).concat(['Gian Luca', 'Patricia Carvalho', 'Daiane', 'Aline']);
+  const MENCIONAVEIS = () => HP.const.ISM_OPCOES.map((i) => i.nome).concat(['Gian Luca', 'Patricia Carvalho', 'Aline']);
 
   async function render(el, ctx, params) {
     const p = ctx.projeto;

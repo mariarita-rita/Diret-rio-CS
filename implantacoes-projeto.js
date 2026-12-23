@@ -22,7 +22,7 @@
   // ── Constantes (as mesmas da página antiga) ─────────────────────────────────
   HP.const = {
     ISM_OPCOES: [
-      { id: 118125102, nome: 'Bruno Vaz' }, { id: 48933858, nome: 'Erica Fernanda' }, { id: 118159241, nome: 'Vanessa Nobre' },
+      { id: 118125102, nome: 'Bruno Vaz' }, { id: 48933858, nome: 'Erica Fernanda' },
     ],
     ALERTAS_OPCOES: [
       { id: 'ddaddf7d-9ffa-49de-9b53-6e63acbbceb3', nome: 'Risco de Churn' }, { id: '06759f74-83bb-427a-8ddd-77aa2f9f94c5', nome: 'Insatisfação' },
@@ -32,6 +32,9 @@
     PRODUTOS_SOLUCAO: ['Gestor', 'Simplaz Gestor', 'Simplaz Unique', 'Unique', 'BIME APP', 'Bime', 'Deploy', 'Treinamento', 'Migração Nuvem', 'Homologação de Boleto', 'Nota de Serviço', 'Londrisoft Camp 2026', 'Waipe Individual', 'Waipe Team', 'Waipe Enterprise', 'Cadastro Inteligente', 'Analytics', 'Outro'],
     URGENCIAS: { urgente: 'Urgente', alta: 'Alta', normal: 'Normal', baixa: 'Baixa' },
     SLA_DIAS_UTEIS: { urgente: 3, alta: 5, normal: 10, baixa: 15 },
+    // Página de agendamento do Google de cada ISM (o cliente escolhe o horário do kickoff). O evento volta ao painel
+    // casado pelo CNPJ (pergunta da própria página) e o título dele precisa ter "Kickoff" para valer como kickoff.
+    LINK_AGENDA_ISM: { 48933858: 'https://calendar.app.google/z99QeykCu81KCLsj7' },
     FASES_FINAIS: ['entregue', 'cancelado'],
   };
 

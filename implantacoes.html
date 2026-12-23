@@ -243,6 +243,7 @@ function podeEditar(c){
 // ── Filtros e resumo ──────────────────────────────────────
 const TILES=[
   ['abertos','Em aberto','',(c)=>!FINAIS.has(c.fase)],
+  ['kickoff','Kickoff a agendar','amarelo',(c)=>c.kickoff?.etapa==='a_agendar'],
   ['sla_atrasado','SLA estourado','vermelho',(c)=>c.sla?.status==='atrasado'],
   ['sla_proximo','SLA vencendo','amarelo',(c)=>c.sla?.status==='proximo'],
   ['aguardando_cliente','Aguardando cliente','',(c)=>c.fase==='aguardando_cliente'],
@@ -266,9 +267,19 @@ function toggleTile(k){filtro.tile=filtro.tile===k?'':k;render();}
 // ── Render ────────────────────────────────────────────────
 function slaSelo(c){
   const s=c.sla;if(!s||s.status==='no_prazo')return '';
+  if(s.tipo==='kickoff'){
+    if(s.status==='atrasado')return '<span class="selo vermelho" title="Prazo de '+s.regua+' dia(s) útil(eis) para agendar o kickoff estourado">🔴 kickoff atrasado '+Math.abs(s.diasUteisRestantes)+'d úteis</span>';
+    return '<span class="selo amarelo" title="Prazo para agendar o kickoff">🟡 agendar kickoff em '+Math.max(0,s.diasUteisRestantes)+'d úteis</span>';
+  }
   if(s.status==='pausado')return '<span class="selo" title="Prazo pausado enquanto aguarda">⏸️ SLA pausado</span>';
   if(s.status==='atrasado')return '<span class="selo vermelho" title="Prazo de '+s.regua+' dias úteis estourado">🔴 atrasado '+Math.abs(s.diasUteisRestantes)+'d úteis</span>';
   return '<span class="selo amarelo" title="Prazo de '+s.regua+' dias úteis perto de vencer">🟡 vence em '+s.diasUteisRestantes+'d úteis</span>';
+}
+function kickoffSelo(c){
+  const k=c.kickoff;if(!k)return '';
+  if(k.etapa==='realizado')return '<span class="selo verde" title="Kickoff realizado">🤝 Kickoff feito</span>';
+  if(k.etapa==='agendado')return '<span class="selo azul" title="Kickoff agendado">🤝 Kickoff '+(k.quando?dataHora(k.quando):'agendado')+'</span>';
+  return '<span class="selo amarelo" title="Ainda sem kickoff agendado">🤝 Kickoff a agendar</span>';
 }
 function progressoHtml(p){
   if(!p||!p.total)return '';
@@ -289,7 +300,7 @@ function cardHtml(c){
     +'<div class="m">ISM: '+(c.ism.length?esc(c.ism.join(', ')):'<b style="color:var(--red)">sem ISM</b>')+(c.csm?' · GC: '+esc(c.csm):'')+'</div>'
     +'<div class="m" style="margin-bottom:0">'+(c.progresso.total?c.progresso.concluidos+'/'+c.progresso.total+' itens':'sem itens')+'</div>'
     +progressoHtml(c.progresso)
-    +'<div class="tags"><span class="selo '+(URG_COR[c.urgencia]||'')+'">'+esc(URG_NOME[c.urgencia]||c.urgencia)+'</span>'+slaSelo(c)+espelhoSelo(c)+'</div>'
+    +'<div class="tags"><span class="selo '+(URG_COR[c.urgencia]||'')+'">'+esc(URG_NOME[c.urgencia]||c.urgencia)+'</span>'+kickoffSelo(c)+slaSelo(c)+espelhoSelo(c)+'</div>'
     +'</div>';
 }
 function render(){
@@ -389,7 +400,7 @@ async function migrar(id){
 }
 
 // ── Sino ──────────────────────────────────────────────────
-const ICONE={sla:'🔴',whatsapp:'💬',parado:'⏳',nao_compareceu:'📅'};
+const ICONE={sla:'🔴',kickoff:'🤝',whatsapp:'💬',parado:'⏳',nao_compareceu:'📅'};
 const chaveVistos='impl-notif-vistos';
 const vistos=()=>{try{return new Set(JSON.parse(localStorage.getItem(chaveVistos)||'[]'));}catch(_){return new Set();}};
 function carregarNotifs(){

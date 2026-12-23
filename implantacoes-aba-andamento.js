@@ -30,6 +30,84 @@
     return '—';
   }
 
+  // Roteiro do kickoff (30 a 45 min): a conversa que alimenta o cronograma. As chaves são gravadas no projeto.
+  const ROTEIRO_KICKOFF = [
+    ['apresentacao', 'Apresentar-se e explicar como funciona a implantação'],
+    ['operacao', 'Ouvir o cliente: a operação dele e o que precisa do sistema'],
+    ['urgencia', 'Confirmar a urgência real (ajuste no cabeçalho do projeto se mudar)'],
+    ['plano', 'Confirmar o plano contratado e o que o cliente vai realmente usar'],
+    ['tributacao', 'Dados tributários: preencher aqui na reunião ou enviar o link ao cliente', 'tributarios'],
+    ['certificado', 'Certificado digital: já possui? qual modelo?', 'tributarios'],
+    ['diagnostico', 'Diagnóstico: ERP atual, estoque, notas fiscais, faturamento e focos específicos (ex.: montagem de kit)'],
+    ['treinamentos', 'Definir os treinamentos (Cadastro, Notas Fiscais, Financeiro, Faturamento): foco, duração e ordem'],
+    ['disponibilidade', 'Perguntar em quais datas e horários o cliente NÃO pode'],
+    ['proximos', 'Avisar que o cronograma será enviado para ele confirmar'],
+  ];
+
+  /** Bloco "Kickoff": etapa, prazo, botões de agendar e o roteiro da reunião. Só na trilha padrão. */
+  function kickoffCard(esq, ctx) {
+    const p = ctx.projeto, k = p.kickoff, card = ctx.card, ck = card && card.kickoff;
+    if (ctx.trilha !== 'padrao') return;
+    if (!k) {
+      if (!ctx.ehGestao) return;
+      esq.insertAdjacentHTML('beforeend', '<div class="hp-card"><h3>🤝 Kickoff</h3><div class="hp-dica">Este projeto ainda não está no processo de kickoff (primeira reunião, que alimenta o cronograma).</div>'
+        + '<div style="margin-top:8px"><button class="btn peq" type="button" id="ko-iniciar">Incluir no processo de kickoff</button></div></div>');
+      esq.querySelector('#ko-iniciar').onclick = async () => {
+        try { await u.apiPost('kickoff-hub', { id: p.id, op: 'iniciar' }); u.toast('Projeto incluído no processo de kickoff.'); await HP.recarregar({ aba: true }); }
+        catch (e) { u.toast(u.erro(e), true); }
+      };
+      return;
+    }
+    const edita = ctx.podeEditar, etapa = ck ? ck.etapa : null, sla = ck && ck.sla;
+    let status = '<span class="hp-dica">Carregando a situação do kickoff…</span>';
+    if (etapa === 'realizado') status = '<span class="selo verde">✅ Kickoff realizado</span> <span class="hp-dica">Próximo passo: combinar o cronograma de treinamentos com o cliente.</span>';
+    else if (etapa === 'agendado') status = '<span class="selo azul">📅 Kickoff agendado' + (ck.quando ? ' para ' + u.dataHoraCompleta(ck.quando) : '') + '</span> <span class="hp-dica">Depois da reunião, marque “Compareceu” na Agenda.</span>';
+    else if (etapa === 'a_agendar') {
+      status = (ck.faltou ? '<span class="selo vermelho">❌ O cliente não compareceu ao kickoff: reagende</span> ' : '<span class="selo amarelo">Kickoff ainda sem agendar</span> ')
+        + (sla ? (sla.status === 'atrasado' ? '<span class="selo vermelho">Prazo estourado há ' + Math.abs(sla.diasUteisRestantes) + ' dia(s) útil(eis)</span>' : '<span class="hp-dica">Agendar até <b>' + u.dataBr(sla.limiteMs) + '</b> (' + sla.regua + ' dia(s) útil(eis), urgência ' + esc(K.URGENCIAS[p.urgencia] || p.urgencia).toLowerCase() + ')</span>') : '');
+    }
+    const ismId = (p.ismIds || [])[0], link = K.LINK_AGENDA_ISM[ismId] || (ismId ? '' : K.LINK_AGENDA_ISM[48933858]);
+    const feitos = ROTEIRO_KICKOFF.filter(([c]) => k.roteiro && k.roteiro[c]).length;
+    const tribAba = ctx.projeto.precisaDadosTributarios;
+    esq.insertAdjacentHTML('beforeend',
+      '<div class="hp-card"><h3>🤝 Kickoff <span class="dica">primeira etapa: a reunião que define o cronograma</span>'
+      + (ctx.ehGestao ? '<button class="hp-link" type="button" style="margin-left:auto" id="ko-remover" title="Tira este projeto do processo de kickoff">Remover do processo</button>' : '') + '</h3>'
+      + '<div style="margin-bottom:10px">' + status + '</div>'
+      + (etapa !== 'realizado' && (edita || link) ? '<div class="hp-acoes" style="margin-bottom:12px">'
+        + (edita ? '<button class="btn peq prim" type="button" id="ko-agendar">📅 Agendar kickoff</button>' : '')
+        + (link ? '<button class="btn peq" type="button" id="ko-link" title="Copia o link da agenda do ISM para mandar ao cliente escolher o horário">🔗 Copiar link de agendamento</button>' : '') + '</div>' : '')
+      + '<div class="hp-dica" style="margin-bottom:6px"><b>Roteiro da reunião</b> (30 a 45 min) · <span id="ko-cont">' + feitos + '/' + ROTEIRO_KICKOFF.length + '</span></div>'
+      + ROTEIRO_KICKOFF.map(([chave, texto, aba]) => '<label style="display:flex;gap:8px;align-items:flex-start;padding:4px 0;font-size:12.5px;cursor:' + (edita ? 'pointer' : 'default') + '">'
+        + '<input type="checkbox" data-roteiro="' + chave + '"' + (k.roteiro && k.roteiro[chave] ? ' checked' : '') + (edita ? '' : ' disabled') + ' style="margin-top:2px"> <span>' + esc(texto)
+        + (aba === 'tributarios' && tribAba ? ' <button class="hp-link" type="button" data-ir="tributarios">abrir Dados tributários →</button>' : '') + '</span></label>').join('')
+      + '<div class="hp-dica" style="margin-top:8px">O painel reconhece a reunião pelo título (precisa ter “Kickoff”). Quando o cliente marca pelo link do Google, o título da página de agendamento deve começar com “Kickoff”.</div></div>');
+    const cx = esq.querySelector('#ko-remover');
+    if (cx) cx.onclick = async () => {
+      if (!u.confirmar('Tirar este projeto do processo de kickoff? O prazo e o aviso de kickoff deixam de valer para ele.')) return;
+      try { await u.apiPost('kickoff-hub', { id: p.id, op: 'remover' }); u.toast('Projeto fora do processo de kickoff.'); await HP.recarregar({ aba: true }); }
+      catch (e) { u.toast(u.erro(e), true); }
+    };
+    const ag = esq.querySelector('#ko-agendar');
+    if (ag) ag.onclick = () => {
+      if (!HP.componentes.agenda) { u.toast('A aba Agenda não carregou. Atualize a página.', true); return; }
+      HP.componentes.agenda.agendarGeral(ctx, { titulo: 'Kickoff — ' + (p.clienteNome || (card && card.cliente) || ''), rotulo: 'Agendar kickoff',
+        dica: 'Reunião de 30 a 45 minutos com o roteiro ao lado. Mantenha “Kickoff” no título: é assim que o painel sabe que é o kickoff.' });
+    };
+    const lk = esq.querySelector('#ko-link');
+    if (lk) lk.onclick = async () => { const ok = await u.copiar(link); u.toast(ok ? 'Link de agendamento copiado.' : 'Não deu para copiar o link.', !ok); };
+    esq.querySelectorAll('[data-ir]').forEach((b) => { b.onclick = (ev) => { ev.preventDefault(); ctx.irParaAba(b.dataset.ir); }; });
+    esq.querySelectorAll('[data-roteiro]').forEach((cb) => {
+      cb.onchange = async () => {
+        try {
+          const r = await u.apiPost('kickoff-hub', { id: p.id, op: 'roteiro', chave: cb.dataset.roteiro, feito: cb.checked });
+          p.kickoff = r.kickoff;
+          const n = ROTEIRO_KICKOFF.filter(([c]) => r.kickoff && r.kickoff.roteiro && r.kickoff.roteiro[c]).length;
+          const cont = esq.querySelector('#ko-cont'); if (cont) cont.textContent = n + '/' + ROTEIRO_KICKOFF.length;
+        } catch (e) { u.toast(u.erro(e), true); cb.checked = !cb.checked; }
+      };
+    });
+  }
+
   async function render(el, ctx) {
     const p = ctx.projeto;
     const edita = ctx.podeEditar;
@@ -44,6 +122,8 @@
         + '. Você pode ler tudo e comentar (o comentário registra o seu nome, e o ISM vê). Só o gerente responsável edita o projeto ou envia mensagens.</div>' : '')
       + '<div class="hp-grid2"><div id="an-esq"></div><div id="an-dir"></div></div>';
     const esq = el.querySelector('#an-esq'), dir = el.querySelector('#an-dir');
+
+    kickoffCard(esq, ctx);
 
     // ── Resumo ──────────────────────────────────────────────
     esq.insertAdjacentHTML('beforeend',

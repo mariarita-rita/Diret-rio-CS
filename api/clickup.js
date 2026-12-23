@@ -136,7 +136,7 @@ import { ACOES_PAINEL_CANCELAMENTO, tratarPainelCancelamento } from './_lib/canc
 import { ACOES_PAINEL_ACOMPANHAMENTO, tratarPainelAcompanhamento } from './_lib/acompanhamento-painel.js';
 import { ACOES_PAINEL_RENOVACAO, tratarPainelRenovacao } from './_lib/renovacao-painel.js';
 import { ACOES_PLANEJAR_DIA, tratarPlanejarDia } from './_lib/planejar-dia.js';
-import { ACOES_PAINEL_IMPLANTACOES, tratarPainelImplantacoes, trilhaDoItem } from './_lib/implantacoes-hub.js';
+import { ACOES_PAINEL_IMPLANTACOES, sanearKickoff, tratarPainelImplantacoes, trilhaDoItem } from './_lib/implantacoes-hub.js';
 import { ACOES_IMPL_ANALISES, tratarImplAnalises } from './_lib/implantacoes-analises.js';
 import { ACOES_IMPL_SITUACAO, tratarImplSituacao } from './_lib/implantacoes-situacao.js';
 import {
@@ -2027,6 +2027,8 @@ async function obterImplantacaoAcao(req, res, sessao) {
       finalizacao: sanearFinalizacao(estadoProjeto.finalizacao),
       temMensagemNova: temMensagemNovaParaViewer(estadoProjeto, sessao),
       painelHub: estadoProjeto.painelHub === true,
+      // Processo de kickoff (ver _lib/implantacoes-hub.js): null nos projetos que não entraram nele.
+      kickoff: sanearKickoff(estadoProjeto.kickoff),
       anexos: mapearAnexos(pai.attachments),
       // Alertas (🚨) — campo NATIVO do ClickUp (não é WaipeState), lido
       // direto de pai.custom_fields; ver alertasDaTask/CAMPO_ALERTAS. É o
@@ -2138,9 +2140,9 @@ export async function criarProjetoImplantacao({
   // (e qualquer um futuro que não passe isso explicitamente) inofensivo.
   notificarClienteNovo = false,
   // true só nos caminhos de projeto NOVO (webhook do Moskit e criar-implantacao
-  // do painel) — gera o Lembrete pra Daiane iniciar/agendar a implantação.
-  // Default false: migração/backfill de projeto antigo nunca cria lembrete.
-  criarLembreteInicio = false,
+  // do painel): o projeto nasce com a Erica como ISM e entra no processo de kickoff.
+  // Default false: migração/backfill de projeto antigo nunca muda ISM nem entra no kickoff.
+  projetoNovo = false,
   // Só no formulário do vendedor (negócio do Moskit): urgência define o SLA; motivo
   // é obrigatório pra alta/urgente (validado por quem chama); endereço do cliente;
   // e-mail de quem criou (libera o vendedor a anexar arquivos só nesse projeto).
@@ -2156,6 +2158,13 @@ export async function criarProjetoImplantacao({
   // dataFimReal e tiram o status nativo de "pendente"/"in progress".
   const jaEntregue = faseProjetoManual === 'entregue';
   const finalizado = jaEntregue || faseProjetoManual === 'cancelado';
+  // Projeto NOVO sem ISM nasce com a Erica (o ISM faz o processo do início ao fim, a começar pelo kickoff).
+  // Só em criação ao vivo (projetoNovo): migração/backfill nunca muda o ISM de ninguém.
+  if (projetoNovo && !finalizado && !(Array.isArray(ismProjeto) && ismProjeto.length)) ismProjeto = [ISM_PADRAO_PROJETO_NOVO];
+  // Processo de kickoff: só projeto novo que tem algum item da trilha padrão (ERP/treinamento); projeto só de
+  // Waipe/Deploy tem estrutura e SLA próprios e fica de fora.
+  const entraNoKickoff = projetoNovo && !finalizado
+    && solucoes.some((s) => !/^\s*(waipe|deploy)/i.test(String(s?.produto || '')));
   // Calculadas uma vez só e reaproveitadas nos dois stringifyWaipeState
   // abaixo (criação + o follow-up de finalização) — senão dois
   // `Date.now()` em momentos diferentes da mesma criação divergiam por
@@ -2200,6 +2209,7 @@ export async function criarProjetoImplantacao({
       // atualizarImplantacaoAcao trata (ver comentário lá) — já nasce
       // preenchido, não só numa edição posterior.
       ismIds: sanearAssignees(ismProjeto),
+      ...(entraNoKickoff ? { kickoff: { iniciadoEm: dataInicioRealFinal, roteiro: {} } } : {}),
       ...(urgencia ? { urgencia: sanearUrgencia(urgencia) } : {}),
       ...(motivoUrgencia ? { motivoUrgencia: textoLivre(motivoUrgencia, 400) } : {}),
       ...(endereco ? { endereco: sanearEndereco(endereco) } : {}),
@@ -2286,35 +2296,11 @@ export async function criarProjetoImplantacao({
     }
   }
 
-  if (criarLembreteInicio) await criarLembreteInicioImplantacao(projeto.id, nomeProjeto);
-
   return projeto;
 }
 
-// Daiane (CSQ) é quem faz o primeiro contato/agendamento de todo projeto novo.
-const DAIANE_ID = 118033982;
-
-/**
- * Atividade (fila CSQ) tipo "lembrete" pra Daiane iniciar a implantação de um
- * projeto novo: mesmo formato da criar-atividade-csq manual. Falha aqui nunca
- * derruba a criação do projeto — só loga.
- */
-export async function criarLembreteInicioImplantacao(projetoId, nomeProjeto) {
-  try {
-    const pessoa = PESSOAS_MENCIONAVEIS.find((p) => p.id === DAIANE_ID);
-    await criarAtividadeCsq({
-      name: `Lembrete: ${texto(nomeProjeto, 120)}`,
-      assignees: [DAIANE_ID],
-      markdown_description: linhasDescricaoAtividade({
-        projetoId,
-        tipo: 'lembrete',
-        alvo: `${pessoa?.nome || 'Daiane'} — Iniciar a implantação: fazer o agendamento com o cliente`,
-      }),
-    });
-  } catch (e) {
-    console.error(`[clickup] falha ao criar o lembrete de início do projeto ${projetoId}:`, e?.message);
-  }
-}
+// ISM que assume todo projeto novo quando o comercial não indica ninguém (Erica Fernanda).
+const ISM_PADRAO_PROJETO_NOVO = 48933858;
 
 /**
  * Projeto de implantacao ja criado a partir de um negocio do Moskit (marca
@@ -2537,7 +2523,7 @@ async function criarImplantacaoAcao(req, res, sessao) {
 
   const projeto = await criarProjetoImplantacao({
     nomeProjeto, cliente, contexto, dadosCliente, agentes, solucoes, ismProjeto, csmNome,
-    criarLembreteInicio: true,
+    projetoNovo: true,
     urgencia, motivoUrgencia, endereco,
     ...(ehVendedor ? { criadoPorEmail: sessao.email } : {}),
     ...(dealId ? { vendedor: textoLivre(vendedorDoNegocio, 120), origemMoskitDealId: dealId } : {}),

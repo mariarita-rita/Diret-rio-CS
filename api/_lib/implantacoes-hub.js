@@ -17,6 +17,13 @@
 //   GET  ?action=implantacoes-hub&trilha=padrao|waipe -> { cards, eventos, naoMigrados?, ... }
 //   POST ?action=migrar-implantacao-hub   { id, migrar }          (só gestão)
 //   POST ?action=mover-fase-hub           { id, trilha, fase }
+//   POST ?action=kickoff-hub              { id, op: 'iniciar'|'roteiro'|'remover', chave?, feito? }
+//
+// KICKOFF COMO PRIMEIRA ETAPA (trilha padrão): projeto novo nasce com `estado.kickoff` = { iniciadoEm, roteiro }.
+// A etapa NÃO é gravada, é derivada das reservas do projeto cujo título tem "kickoff" (sem item, não interna):
+// nenhuma/cancelada/não compareceu -> a_agendar; agendada -> agendado; compareceu -> realizado. O SLA firme
+// é só o de AGENDAR o kickoff (1/2/3/3 dias úteis por urgência); depois dele o card fica sem SLA até haver
+// cronograma combinado com o cliente. Projeto sem `estado.kickoff` (os já migrados) segue com a régua de sempre.
 
 import { erro, lerCorpo, taskIdValido, ErroCorpo } from './http.js';
 import { pertenceAoCsm } from './auth.js';
@@ -26,14 +33,18 @@ import {
   atualizarTask,
   csmDaDescricaoImplantacao,
   diasUteisEntre,
+  internaDaDescricaoReserva,
+  itemDaDescricaoReserva,
   listarImplantacoes,
   listarReservas,
   obterTaskComSubtasks,
   parseWaipeState,
+  projetoDaDescricaoReserva,
+  statusDaDescricaoReserva,
   stringifyWaipeState,
 } from './clickup.js';
 
-export const ACOES_PAINEL_IMPLANTACOES = new Set(['implantacoes-hub', 'migrar-implantacao-hub', 'mover-fase-hub']);
+export const ACOES_PAINEL_IMPLANTACOES = new Set(['implantacoes-hub', 'migrar-implantacao-hub', 'mover-fase-hub', 'kickoff-hub']);
 
 export const TRILHAS = ['padrao', 'waipe'];
 const NIVEIS_LEITURA = new Set(['gestao', 'csm', 'ism', 'csq']);
@@ -45,6 +56,49 @@ const JANELA_EVENTOS_MS = 7 * 24 * 60 * 60 * 1000;
 // por urgência, contados a partir de dataInicioReal. Provisório também para a trilha Waipe.
 const REGUA_SLA = { urgente: 3, alta: 5, normal: 10, baixa: 15 };
 const FASES_FINAIS = new Set(['entregue', 'cancelado']);
+
+// Prazo (dias úteis, a partir da chegada do projeto) para AGENDAR o kickoff, por urgência.
+const REGUA_KICKOFF = { urgente: 1, alta: 2, normal: 3, baixa: 3 };
+const KICKOFF_RE = /kick-?off/i;
+const CHAVE_ROTEIRO_RE = /^[a-z]{3,24}$/;
+const ROTEIRO_MAX = 20;
+
+/** Estado do kickoff que o front recebe (só o que importa; nunca devolve lixo gravado à mão). */
+export function sanearKickoff(k) {
+  if (!k || typeof k !== 'object') return null;
+  const roteiro = {};
+  for (const [chave, v] of Object.entries(k.roteiro && typeof k.roteiro === 'object' ? k.roteiro : {}).slice(0, ROTEIRO_MAX)) {
+    if (CHAVE_ROTEIRO_RE.test(chave) && v === true) roteiro[chave] = true;
+  }
+  return { iniciadoEm: Number(k.iniciadoEm) || null, roteiro };
+}
+
+/**
+ * Etapa do kickoff de um projeto a partir das reservas dele. `reservas` são as tasks cruas da lista de
+ * reservas. Só vale reserva do projeto, com "kickoff" no título, sem item e não interna.
+ */
+export function etapaDoKickoff(projetoId, reservas) {
+  const doKickoff = (reservas || []).filter((r) => projetoDaDescricaoReserva(r.description) === projetoId
+    && KICKOFF_RE.test(String(r.name || ''))
+    && !internaDaDescricaoReserva(r.description)
+    && !itemDaDescricaoReserva(r.description));
+  const status = (r) => statusDaDescricaoReserva(r.description);
+  const inicio = (r) => Number(r.start_date) || Number(r.due_date) || 0;
+  if (doKickoff.some((r) => status(r) === 'compareceu')) return { etapa: 'realizado', quando: null, faltou: false };
+  const pendentes = doKickoff.filter((r) => status(r) === 'agendado').sort((a, b) => inicio(a) - inicio(b));
+  if (pendentes.length) return { etapa: 'agendado', quando: inicio(pendentes[0]) || null, faltou: false };
+  return { etapa: 'a_agendar', quando: null, faltou: doKickoff.some((r) => status(r) === 'nao_compareceu') };
+}
+
+/** SLA de AGENDAR o kickoff — mesma forma do slaDaTrilha (a tela já sabe desenhar), sem pausa. */
+export function slaDoKickoff({ iniciadoEm, urgencia }, agora) {
+  if (!iniciadoEm) return null;
+  const regua = REGUA_KICKOFF[urgencia] || REGUA_KICKOFF.normal;
+  const limiteMs = adicionarDiasUteis(iniciadoEm, regua);
+  const atrasado = agora > limiteMs;
+  const restantes = atrasado ? -diasUteisEntre(limiteMs, agora) : diasUteisEntre(agora, limiteMs);
+  return { limiteMs, regua, diasUteisRestantes: restantes, status: atrasado ? 'atrasado' : (restantes <= 1 ? 'proximo' : 'no_prazo'), tipo: 'kickoff' };
+}
 
 /** Campos do estado que pertencem a cada trilha (a padrão reaproveita os campos antigos). */
 const CAMPOS = {
@@ -194,7 +248,7 @@ export function transicaoFase({ estado, statusAtual, trilha, novaFase, trilhasDo
 }
 
 /** Cards de uma trilha, a partir da lista crua (projetos + subtasks juntos), só dos projetos migrados. */
-export function construirCardsHub({ tasks, trilha, sessao, agora = Date.now(), deps }) {
+export function construirCardsHub({ tasks, trilha, sessao, agora = Date.now(), deps, reservas = [] }) {
   const projetos = tasks.filter((t) => !t.parent);
   const subsPorProjeto = new Map();
   for (const t of tasks) {
@@ -240,6 +294,17 @@ export function construirCardsHub({ tasks, trilha, sessao, agora = Date.now(), d
       pausaAcumulado: a.estado[c.acumulado],
     }, agora, deps.FASES_SLA_PAUSADAS);
 
+    // Kickoff: só na trilha padrão e só nos projetos que entraram no processo (`estado.kickoff`). Enquanto o
+    // kickoff não é agendado o SLA é o dele; depois, o card fica sem SLA até existir cronograma combinado.
+    const kickoffEstado = trilha === 'padrao' ? sanearKickoff(a.estado.kickoff) : null;
+    let kickoff = null;
+    let slaCard = sla;
+    if (kickoffEstado && !final) {
+      kickoff = { ...etapaDoKickoff(p.id, reservas), iniciadoEm: kickoffEstado.iniciadoEm };
+      slaCard = kickoff.etapa === 'a_agendar' ? slaDoKickoff({ iniciadoEm: kickoffEstado.iniciadoEm, urgencia }, agora) : null;
+      kickoff.sla = slaCard;
+    }
+
     const outraTrilha = TRILHAS.find((t) => t !== trilha);
     const ismIds = deps.ismIdsDoProjeto(p, a.estado);
     cards.push({
@@ -253,7 +318,8 @@ export function construirCardsHub({ tasks, trilha, sessao, agora = Date.now(), d
       trilhas: a.trilhas,
       fase,
       progresso: a.progresso[trilha],
-      sla,
+      sla: slaCard,
+      kickoff,
       fimEm: final ? fimEm : null,
       outra: a.trilhas.includes(outraTrilha)
         ? { trilha: outraTrilha, fase: a.fases[outraTrilha], progresso: a.progresso[outraTrilha] }
@@ -274,8 +340,25 @@ export function eventosDoSino({ cards, tasks, reservas, agora = Date.now(), deps
   const eventos = [];
   const abertos = cards.filter((c) => !FASES_FINAIS.has(c.fase));
   const porId = new Map(abertos.map((c) => [c.id, c]));
+  const dataBr = (ms) => new Date(ms).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' });
   for (const c of abertos) {
-    if (c.sla?.status === 'atrasado') {
+    if (c.kickoff?.etapa === 'a_agendar') {
+      // O prazo do kickoff substitui o aviso genérico de SLA enquanto o kickoff não está agendado.
+      const k = c.kickoff, s = k.sla;
+      if (s?.status === 'atrasado') {
+        eventos.push({
+          id: `kickoff:${c.id}:atrasado:${new Date(s.limiteMs).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })}`,
+          tipo: 'kickoff', titulo: k.faltou ? 'Kickoff: cliente não compareceu' : 'Kickoff sem agendar', projetoId: c.id, cliente: c.cliente,
+          texto: `Prazo para agendar estourou há ${Math.abs(s.diasUteisRestantes)} dia(s) útil(eis)`, data: s.limiteMs,
+        });
+      } else if (s) {
+        eventos.push({
+          id: `kickoff:${c.id}:novo`,
+          tipo: 'kickoff', titulo: k.faltou ? 'Kickoff: reagendar' : 'Projeto novo: agendar o kickoff', projetoId: c.id, cliente: c.cliente,
+          texto: `Agendar até ${dataBr(s.limiteMs)}`, data: k.iniciadoEm || agora,
+        });
+      }
+    } else if (c.sla?.status === 'atrasado') {
       eventos.push({
         id: `sla:${c.id}:${new Date(c.sla.limiteMs).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })}`,
         tipo: 'sla', titulo: 'SLA estourado', projetoId: c.id, cliente: c.cliente,
@@ -331,7 +414,7 @@ async function listarHub(req, res, sessao, deps) {
   const trilha = req.query?.trilha === 'waipe' ? 'waipe' : 'padrao';
   const [tasks, reservas] = await Promise.all([listarImplantacoes(), listarReservas()]);
   const agora = Date.now();
-  const { cards, naoMigrados } = construirCardsHub({ tasks, trilha, sessao, agora, deps });
+  const { cards, naoMigrados } = construirCardsHub({ tasks, trilha, sessao, agora, deps, reservas });
   const eventos = eventosDoSino({ cards, tasks, reservas, agora, deps });
   return res.status(200).json({
     trilha,
@@ -414,10 +497,56 @@ async function moverFaseHub(req, res, sessao, deps) {
   return res.status(200).json({ ok: true, fase: corpo.fase, projetoFinalizado: t.status === 'concluído' });
 }
 
+
+/**
+ * Kickoff do projeto: `iniciar` e `remover` são da gestão (é ela quem decide quais projetos entram no
+ * processo); `roteiro` marca/desmarca um passo do roteiro e é de quem edita o projeto.
+ */
+async function kickoffHub(req, res, sessao) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!NIVEIS_ESCRITA.has(sessao.nivel)) return erro(res, 403, 'somente_leitura', 'Seu perfil tem acesso somente de leitura.');
+  const corpo = await corpoJson(req, res);
+  if (!corpo) return undefined;
+  if (!taskIdValido(corpo.id)) return erro(res, 400, 'task_invalida', 'id inválido.');
+  if (!['iniciar', 'roteiro', 'remover'].includes(corpo.op)) return erro(res, 400, 'op_invalida', 'Operação inválida.');
+  if (corpo.op !== 'roteiro' && sessao.nivel !== 'gestao') {
+    return erro(res, 403, 'somente_gestao', 'Só a Gestão inclui ou tira um projeto do processo de kickoff.');
+  }
+  const { pai } = await obterTaskComSubtasks(corpo.id).catch(() => ({ pai: null }));
+  if (!pai || String(pai.list?.id || '') !== LISTA_IMPLANTACOES_WAIPE || pai.parent) {
+    return erro(res, 404, 'nao_encontrado', 'Projeto não encontrado.');
+  }
+  if (sessao.nivel === 'csm' && !pertenceAoCsm(csmDaDescricaoImplantacao(pai.description), sessao.csm)) {
+    return erro(res, 403, 'fora_da_carteira', 'Este projeto não está na sua carteira.');
+  }
+  const estado = parseWaipeState(pai.description);
+  if (!estado.painelHub) return erro(res, 409, 'nao_migrado', 'Este projeto ainda está no painel antigo.');
+
+  let kickoff = sanearKickoff(estado.kickoff);
+  if (corpo.op === 'iniciar') {
+    if (!kickoff) kickoff = { iniciadoEm: Date.now(), roteiro: {} };
+  } else if (corpo.op === 'remover') {
+    kickoff = null;
+  } else {
+    if (!kickoff) return erro(res, 409, 'sem_kickoff', 'Este projeto não está no processo de kickoff.');
+    const chave = String(corpo.chave || '');
+    if (!CHAVE_ROTEIRO_RE.test(chave)) return erro(res, 400, 'chave_invalida', 'Passo do roteiro inválido.');
+    const roteiro = { ...kickoff.roteiro };
+    if (corpo.feito === true) {
+      if (!(chave in roteiro) && Object.keys(roteiro).length >= ROTEIRO_MAX) return erro(res, 400, 'roteiro_cheio', 'Passos demais no roteiro.');
+      roteiro[chave] = true;
+    } else delete roteiro[chave];
+    kickoff = { ...kickoff, roteiro };
+  }
+  await atualizarTask(pai.id, { markdown_description: stringifyWaipeState(pai.description, { ...estado, kickoff }) });
+  return res.status(200).json({ ok: true, kickoff });
+}
+
 /** Despacha as ações deste painel. `deps` traz o que vive em api/clickup.js (evita import circular). */
 export async function tratarPainelImplantacoes(req, res, sessao, acao, deps) {
   if (acao === 'implantacoes-hub' && req.method === 'GET') return listarHub(req, res, sessao, deps);
   if (acao === 'migrar-implantacao-hub' && req.method === 'POST') return migrarHub(req, res, sessao);
   if (acao === 'mover-fase-hub' && req.method === 'POST') return moverFaseHub(req, res, sessao, deps);
+  if (acao === 'kickoff-hub' && req.method === 'POST') return kickoffHub(req, res, sessao);
   return erro(res, 405, 'metodo_nao_permitido', 'Método não permitido para esta ação.');
 }
