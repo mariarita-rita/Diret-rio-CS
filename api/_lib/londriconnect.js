@@ -79,6 +79,18 @@ export async function cadastroParaFormulario(cnpj) {
   return razao ? { razao, aplicativos: melhor.aplicativos || [] } : null;
 }
 
+/**
+ * Clientes cuja razão social tem TODAS as palavras (só letras e números, sem
+ * acento — como a razão é gravada). Só o ID Núcleo e a razão.
+ */
+export async function clientesPorNome(palavras) {
+  const limpas = palavras.filter((p) => /^[a-z0-9]+$/i.test(p));
+  if (!limpas.length) return [];
+  const filtro = limpas.map((p) => `razao.ilike.*${p}*`).join(',');
+  const linhas = await consultar('clientes', `and=(${filtro})&select=empresa_id,razao&limit=50`);
+  return linhas.map((l) => ({ idNucleo: Number(l.empresa_id) || null, razao: String(l.razao || '').trim() }));
+}
+
 /** Mais de um cadastro para o mesmo documento: prefere o "Ativo". */
 function escolherCliente(linhas) {
   if (!linhas.length) return null;
