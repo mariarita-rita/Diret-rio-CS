@@ -156,7 +156,9 @@ td{padding:7px 8px;border-bottom:1px solid #F2F4F7}
 
 
 <script src="implantacoes-projeto.js"></script>
+<script src="implantacoes-mensagens.js"></script>
 <script src="implantacoes-aba-andamento.js"></script>
+<script src="implantacoes-aba-cronograma.js"></script>
 <script src="implantacoes-aba-itens.js"></script>
 <script src="implantacoes-aba-agentes.js"></script>
 <script src="implantacoes-aba-agenda.js"></script>
@@ -244,6 +246,8 @@ function podeEditar(c){
 const TILES=[
   ['abertos','Em aberto','',(c)=>!FINAIS.has(c.fase)],
   ['kickoff','Kickoff a agendar','amarelo',(c)=>c.kickoff?.etapa==='a_agendar'],
+  ['cron_planejar','Planejar cronograma','amarelo',(c)=>c.kickoff?.etapa==='realizado'&&(!c.cronograma||c.cronograma.status==='rascunho')&&!FINAIS.has(c.fase)],
+  ['cron_ajuste','Cliente pediu ajuste','vermelho',(c)=>!!c.cronograma?.ajustesAbertos&&!FINAIS.has(c.fase)],
   ['sla_atrasado','SLA estourado','vermelho',(c)=>c.sla?.status==='atrasado'],
   ['sla_proximo','SLA vencendo','amarelo',(c)=>c.sla?.status==='proximo'],
   ['aguardando_cliente','Aguardando cliente','',(c)=>c.fase==='aguardando_cliente'],
@@ -277,7 +281,14 @@ function slaSelo(c){
 }
 function kickoffSelo(c){
   const k=c.kickoff;if(!k)return '';
-  if(k.etapa==='realizado')return '<span class="selo verde" title="Kickoff realizado">🤝 Kickoff feito</span>';
+  if(k.etapa==='realizado'){
+    const cr=c.cronograma;
+    if(cr?.ajustesAbertos)return '<span class="selo vermelho" title="O cliente pediu ajuste no cronograma">✏️ Ajuste pedido</span>';
+    if(cr?.status==='aceito')return '<span class="selo verde" title="O cliente confirmou o cronograma">🗓️ Cronograma confirmado</span>';
+    if(cr?.status==='publicado')return '<span class="selo azul" title="Cronograma enviado, aguardando o cliente confirmar">🗓️ Cronograma enviado</span>';
+    if(cr?.status==='rascunho')return '<span class="selo amarelo" title="Cronograma em rascunho">🗓️ Cronograma em rascunho</span>';
+    return '<span class="selo amarelo" title="Kickoff feito: planejar o cronograma">🗓️ Planejar cronograma</span>';
+  }
   if(k.etapa==='agendado')return '<span class="selo azul" title="Kickoff agendado">🤝 Kickoff '+(k.quando?dataHora(k.quando):'agendado')+'</span>';
   return '<span class="selo amarelo" title="Ainda sem kickoff agendado">🤝 Kickoff a agendar</span>';
 }
@@ -400,7 +411,7 @@ async function migrar(id){
 }
 
 // ── Sino ──────────────────────────────────────────────────
-const ICONE={sla:'🔴',kickoff:'🤝',whatsapp:'💬',parado:'⏳',nao_compareceu:'📅'};
+const ICONE={sla:'🔴',kickoff:'🤝',cronograma:'🗓️',whatsapp:'💬',parado:'⏳',nao_compareceu:'📅'};
 const chaveVistos='impl-notif-vistos';
 const vistos=()=>{try{return new Set(JSON.parse(localStorage.getItem(chaveVistos)||'[]'));}catch(_){return new Set();}};
 function carregarNotifs(){

@@ -36,6 +36,7 @@
     ['operacao', 'Ouvir o cliente: a operação dele e o que precisa do sistema'],
     ['urgencia', 'Confirmar a urgência real (ajuste no cabeçalho do projeto se mudar)'],
     ['plano', 'Confirmar o plano contratado e o que o cliente vai realmente usar'],
+    ['responsaveis', 'Quem é o responsável pela implantação (dos dois lados) e quem participa de cada treinamento'],
     ['tributacao', 'Dados tributários: preencher aqui na reunião ou enviar o link ao cliente', 'tributarios'],
     ['certificado', 'Certificado digital: já possui? qual modelo?', 'tributarios'],
     ['diagnostico', 'Diagnóstico: ERP atual, estoque, notas fiscais, faturamento e focos específicos (ex.: montagem de kit)'],
@@ -60,22 +61,28 @@
     }
     const edita = ctx.podeEditar, etapa = ck ? ck.etapa : null, sla = ck && ck.sla;
     let status = '<span class="hp-dica">Carregando a situação do kickoff…</span>';
-    if (etapa === 'realizado') status = '<span class="selo verde">✅ Kickoff realizado</span> <span class="hp-dica">Próximo passo: combinar o cronograma de treinamentos com o cliente.</span>';
+    const cron = card && card.cronograma;
+    if (etapa === 'realizado') status = '<span class="selo verde">✅ Kickoff realizado</span> ' + (cron ? '<span class="hp-dica">Cronograma: <b>' + ({ rascunho: 'em rascunho', publicado: 'enviado ao cliente', ajuste_pedido: 'o cliente pediu ajuste', aceito: 'confirmado pelo cliente' }[cron.status] || cron.status) + '</b>.</span>' : '<span class="hp-dica">Próximo passo: planejar o cronograma com o que foi combinado.</span>');
     else if (etapa === 'agendado') status = '<span class="selo azul">📅 Kickoff agendado' + (ck.quando ? ' para ' + u.dataHoraCompleta(ck.quando) : '') + '</span> <span class="hp-dica">Depois da reunião, marque “Compareceu” na Agenda.</span>';
     else if (etapa === 'a_agendar') {
       status = (ck.faltou ? '<span class="selo vermelho">❌ O cliente não compareceu ao kickoff: reagende</span> ' : '<span class="selo amarelo">Kickoff ainda sem agendar</span> ')
         + (sla ? (sla.status === 'atrasado' ? '<span class="selo vermelho">Prazo estourado há ' + Math.abs(sla.diasUteisRestantes) + ' dia(s) útil(eis)</span>' : '<span class="hp-dica">Agendar até <b>' + u.dataBr(sla.limiteMs) + '</b> (' + sla.regua + ' dia(s) útil(eis), urgência ' + esc(K.URGENCIAS[p.urgencia] || p.urgencia).toLowerCase() + ')</span>') : '');
     }
     const ismId = (p.ismIds || [])[0], link = K.LINK_AGENDA_ISM[ismId] || (ismId ? '' : K.LINK_AGENDA_ISM[48933858]);
+    const sugerida = HP.componentes.mensagens ? HP.componentes.mensagens.sugerida(ctx) : null;
+    const enviadas = (k.mensagens || []).slice(-6);
     const feitos = ROTEIRO_KICKOFF.filter(([c]) => k.roteiro && k.roteiro[c]).length;
     const tribAba = ctx.projeto.precisaDadosTributarios;
     esq.insertAdjacentHTML('beforeend',
       '<div class="hp-card"><h3>🤝 Kickoff <span class="dica">primeira etapa: a reunião que define o cronograma</span>'
       + (ctx.ehGestao ? '<button class="hp-link" type="button" style="margin-left:auto" id="ko-remover" title="Tira este projeto do processo de kickoff">Remover do processo</button>' : '') + '</h3>'
       + '<div style="margin-bottom:10px">' + status + '</div>'
+      + (etapa === 'realizado' && edita ? '<div class="hp-acoes" style="margin-bottom:12px"><button class="btn peq prim" type="button" id="ko-planejar">🗓️ ' + (cron ? 'Abrir o cronograma' : 'Planejar cronograma') + '</button></div>' : '')
       + (etapa !== 'realizado' && (edita || link) ? '<div class="hp-acoes" style="margin-bottom:12px">'
         + (edita ? '<button class="btn peq prim" type="button" id="ko-agendar">📅 Agendar kickoff</button>' : '')
+        + (edita && HP.componentes.mensagens ? '<button class="btn peq' + (sugerida ? ' prim' : '') + '" type="button" id="ko-msg" title="Mensagem pronta para enviar ao cliente pelo WhatsApp">💬 ' + (sugerida ? 'Mensagem: ' + esc(HP.componentes.mensagens.MODELOS[sugerida].titulo) : 'Mensagem pronta') + '</button>' : '')
         + (link ? '<button class="btn peq" type="button" id="ko-link" title="Copia o link da agenda do ISM para mandar ao cliente escolher o horário">🔗 Copiar link de agendamento</button>' : '') + '</div>' : '')
+      + (enviadas.length ? '<div class="hp-dica" style="margin-bottom:10px">Enviadas: ' + enviadas.map((m) => esc((HP.componentes.mensagens ? (HP.componentes.mensagens.MODELOS[m.chave] || {}).titulo : '') || m.chave) + ' em ' + u.dataBr(m.em)).join(' · ') + '</div>' : '')
       + '<div class="hp-dica" style="margin-bottom:6px"><b>Roteiro da reunião</b> (30 a 45 min) · <span id="ko-cont">' + feitos + '/' + ROTEIRO_KICKOFF.length + '</span></div>'
       + ROTEIRO_KICKOFF.map(([chave, texto, aba]) => '<label style="display:flex;gap:8px;align-items:flex-start;padding:4px 0;font-size:12.5px;cursor:' + (edita ? 'pointer' : 'default') + '">'
         + '<input type="checkbox" data-roteiro="' + chave + '"' + (k.roteiro && k.roteiro[chave] ? ' checked' : '') + (edita ? '' : ' disabled') + ' style="margin-top:2px"> <span>' + esc(texto)
@@ -92,6 +99,16 @@
       if (!HP.componentes.agenda) { u.toast('A aba Agenda não carregou. Atualize a página.', true); return; }
       HP.componentes.agenda.agendarGeral(ctx, { titulo: 'Kickoff — ' + (p.clienteNome || (card && card.cliente) || ''), rotulo: 'Agendar kickoff',
         dica: 'Reunião de 30 a 45 minutos com o roteiro ao lado. Mantenha “Kickoff” no título: é assim que o painel sabe que é o kickoff.' });
+    };
+    const pl = esq.querySelector('#ko-planejar');
+    if (pl) pl.onclick = () => ctx.irParaAba('cronograma');
+    const ms = esq.querySelector('#ko-msg');
+    if (ms) ms.onclick = () => {
+      const M = HP.componentes.mensagens;
+      if (sugerida) { M.abrir(ctx, sugerida, { horaKickoff: ck && ck.quando }); return; }
+      const opcoes = ['boasvindas', 'lembrete1', 'lembrete3', 'faltou', 'vespera'];
+      const m = HP.modal({ titulo: '💬 Qual mensagem enviar?', largura: 480, corpo: opcoes.map((c) => '<button class="btn" type="button" data-msg="' + c + '" style="display:block;width:100%;text-align:left;margin-bottom:8px">' + esc(M.MODELOS[c].titulo) + '</button>').join('') });
+      m.el.querySelectorAll('[data-msg]').forEach((b) => { b.onclick = () => { m.fechar(); M.abrir(ctx, b.dataset.msg, { horaKickoff: ck && ck.quando }); }; });
     };
     const lk = esq.querySelector('#ko-link');
     if (lk) lk.onclick = async () => { const ok = await u.copiar(link); u.toast(ok ? 'Link de agendamento copiado.' : 'Não deu para copiar o link.', !ok); };

@@ -1,0 +1,349 @@
+// Aba "Cronograma" (trilha padrão): depois do kickoff o ISM planeja o cronograma de implantação com o cliente.
+//   1. Busca a transcrição do Meet (ou cola) e a IA ESTRUTURA o que foi combinado (módulos, tópicos, pessoas, datas em que
+//      o cliente não pode). As DATAS são calculadas pelo servidor com a agenda real do ISM.
+//   2. O ISM edita o rascunho (nada vai ao cliente nem à agenda antes de publicar).
+//   3. Publicar cria as reuniões na agenda (Meet incluso) e gera o link da página do cliente (cronograma.html), onde ele
+//      ajusta datas, pede ajuste de conteúdo e confirma. O ISM acompanha pedidos e aceite aqui e no sino.
+// Servidor: api/_lib/cronograma.js (ação cronograma-hub); IA: ação estruturar-cronograma em api/ia.js.
+(function () {
+  'use strict';
+  const HP = window.HubProjeto, u = HP.u, esc = u.esc;
+
+  u.css('cronograma', `
+.cr-linha{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:start}
+.cr-item{border:1px solid var(--border);border-radius:9px;padding:10px 12px;margin-bottom:10px;background:#fff}
+.cr-item.config{background:#F9FAFB;border-style:dashed}
+.cr-item .cab{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+.cr-item .cab .tipo{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.cr-item .cab .ex{margin-left:auto}
+.cr-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.cr-g label{font-size:10.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;display:flex;flex-direction:column;gap:3px}
+.cr-g .larga{grid-column:1/-1}
+.cr-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border-2);border-radius:999px;padding:3px 10px;font-size:11.5px;background:#fff;margin:0 6px 6px 0}
+.cr-chip button{border:0;background:none;cursor:pointer;color:var(--muted);padding:0}
+.cr-pessoa{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 8px;align-items:center;padding:8px 0;border-bottom:1px solid #F2F4F7}
+.cr-pessoa .ctl{grid-column:1/-1;display:flex;gap:10px;align-items:center}
+.cr-pessoa .ctl select{width:auto;min-width:120px}
+.cr-ev{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid #F2F4F7;font-size:12.5px}
+.cr-ev:last-child{border-bottom:0}
+.cr-ev .qd{min-width:106px;font-weight:800;font-size:12px}
+.cr-link{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--primary-50);border:1px solid var(--primary-100);border-radius:8px;padding:8px 10px;font-size:12px;word-break:break-all}
+.cr-pedido{border:1px solid #FCD34D;background:var(--yellow-bg);border-radius:8px;padding:10px 12px;margin-bottom:8px;font-size:12.5px}
+.cr-pedido.fechado{background:#F9FAFB;border-color:var(--border);color:var(--muted)}
+`);
+
+  const MODULOS = { cadastro: 'Cadastro', notas_fiscais: 'Notas Fiscais', financeiro: 'Financeiro', faturamento: 'Faturamento', outro: 'Outro' };
+  const DUR_PADRAO = { cadastro: 90, notas_fiscais: 90, financeiro: 60, faturamento: 120, outro: 60 };
+  const STATUS = {
+    rascunho: ['amarelo', 'Rascunho (o cliente ainda não vê)'], publicado: ['azul', 'Enviado ao cliente'],
+    ajuste_pedido: ['vermelho', 'O cliente pediu ajuste'], aceito: ['verde', 'Confirmado pelo cliente'],
+  };
+  const SIT = { agendado: 'agendado', realizado: 'realizado ✅', nao_compareceu: 'não compareceu', a_publicar: 'a publicar', sem_reserva: 'sem reunião na agenda' };
+  const dia = (iso) => (iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) : '—');
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const SP = { timeZone: 'America/Sao_Paulo' };
+  const semana = (ms) => new Date(ms).toLocaleDateString('pt-BR', { ...SP, weekday: 'short' }).replace('.', '');
+  const semanaIso = (iso) => (iso ? new Date(iso + 'T12:00:00-03:00').toLocaleDateString('pt-BR', { ...SP, weekday: 'short' }).replace('.', '') : '');
+
+  async function render(el, ctx) {
+    const p = ctx.projeto;
+    const est = { cron: null, link: null, edit: null, avisos: [], transcricao: '', buscando: false, estruturando: false };
+    el.innerHTML = '<div class="hp-vazio">Carregando o cronograma…</div>';
+    try { const r = await u.apiPost('cronograma-hub', { id: p.id, op: 'ler' }); est.cron = r.cronograma; est.link = r.link; }
+    catch (e) { el.innerHTML = '<div class="hp-erro">' + esc(u.erro(e)) + '</div>'; return; }
+    est.edit = est.cron && est.cron.status === 'rascunho' ? clone(est.cron) : null;
+    const edita = ctx.podeEditar;
+    const M = () => HP.componentes.mensagens;
+    const $ = (s) => el.querySelector(s);
+
+    // ── dados para as mensagens prontas ──
+    const extraMsg = () => {
+      const c = est.cron || {};
+      const itens = c.itens || [];
+      const futuros = itens.filter((i) => i.tipo !== 'config' && i.inicio && i.inicio > Date.now() && i.situacao === 'agendado').sort((a, b) => a.inicio - b.inicio);
+      const notas = futuros.find((i) => i.modulo === 'notas_fiscais') || futuros[0];
+      const pend = p.linkFormularioTributario ? location.origin + p.linkFormularioTributario : '';
+      return {
+        linkCronograma: est.link || '', linkTributario: pend, dataLimite: c.dataLimiteDados || null, dataReuniao: c.kickoffEm || null,
+        treinamento: notas ? { titulo: notas.titulo, inicio: notas.inicio } : null, proximoEncontro: futuros[0] ? futuros[0].inicio : null,
+        aoEnviar: () => {},
+      };
+    };
+
+    function topo() {
+      const c = est.cron;
+      if (!c) return '';
+      const [cls, rot] = STATUS[c.status] || ['cinza', c.status];
+      return '<div class="hp-linha" style="margin-bottom:12px"><span class="selo ' + cls + '">' + esc(rot) + '</span>'
+        + (c.status !== 'rascunho' ? '<span class="hp-dica">versão ' + c.versao + (c.publicadoEm ? ' · publicada em ' + u.dataHoraCompleta(c.publicadoEm) : '') + (c.abriuEm ? ' · o cliente abriu em ' + u.dataHoraCompleta(c.abriuEm) : ' · o cliente ainda não abriu') + '</span>' : '')
+        + (c.aceite ? '<span class="selo verde">✅ confirmado em ' + u.dataHoraCompleta(c.aceite.em) + '</span>' : '') + '</div>';
+    }
+
+    // ══════════ 1) Sem cronograma: planejar ══════════
+    function desenharPlanejar() {
+      const ck = ctx.card && ctx.card.kickoff;
+      const aviso = !ck || ck.etapa !== 'realizado'
+        ? '<div class="hp-aviso atencao">O cronograma costuma ser planejado <b>depois do kickoff</b>' + (ck && ck.etapa === 'agendado' ? ' (que está agendado' + (ck.quando ? ' para ' + u.dataHoraCompleta(ck.quando) : '') + ')' : '') + '. Você pode montar agora assim mesmo, mas sem a transcrição a IA não tem o que estruturar.</div>' : '';
+      el.innerHTML = aviso + '<div class="hp-card"><h3>🗓️ Planejar cronograma <span class="dica">a IA só estrutura o que foi combinado; as datas saem da sua agenda real</span></h3>'
+        + (edita ? '<div class="hp-acoes" style="margin-bottom:10px"><button class="btn peq" type="button" id="cr-buscar">🔎 Buscar transcrição do kickoff no Meet</button>'
+          + '<span class="hp-dica" id="cr-busca-st"></span></div>'
+          + '<div class="hp-campo"><label>Transcrição ou anotações da reunião</label><textarea id="cr-trans" class="hp-ta" style="min-height:200px" placeholder="Cole aqui a transcrição ou as anotações do kickoff (ou use o botão acima)">' + esc(est.transcricao) + '</textarea></div>'
+          + '<div class="hp-acoes"><button class="btn prim" type="button" id="cr-ia">✨ Estruturar com IA e montar o rascunho</button>'
+          + '<button class="btn" type="button" id="cr-manual">Montar do zero (sem IA)</button></div>'
+          + '<div class="hp-dica" style="margin-top:8px">Nada vai ao cliente nem à agenda antes de você revisar e publicar. A IA não escolhe datas: ela só lê módulos, tópicos, pessoas e as datas em que o cliente não pode.</div>'
+          : '<div class="hp-vazio">Ainda não há cronograma neste projeto.</div>')
+        + '</div>';
+      if (!edita) return;
+      const trans = $('#cr-trans'); trans.addEventListener('input', () => { est.transcricao = trans.value; });
+      $('#cr-buscar').onclick = async (ev) => {
+        const b = ev.currentTarget, st = $('#cr-busca-st'); b.disabled = true; st.textContent = 'Buscando…';
+        try {
+          const r = await u.apiPost('cronograma-hub', { id: p.id, op: 'transcricao' });
+          if (r.encontrada) { est.transcricao = r.texto; trans.value = r.texto; st.textContent = 'Encontrada: ' + (r.reserva ? r.reserva.nome : 'kickoff') + '.'; }
+          else {
+            const msg = { sem_reuniao: 'Não há reunião de kickoff já realizada neste projeto. Agende o kickoff na aba Andamento.', sem_google: 'A agenda do Google do ISM não está conectada, ou o kickoff não foi criado pelo painel. Cole a transcrição.',
+              sem_anotacao_ainda: 'O Google ainda não anexou a anotação desta reunião (costuma levar alguns minutos). Tente de novo mais tarde ou cole a transcrição.', anotacao_vazia: 'A anotação do Meet está vazia. Cole a transcrição.', google_erro: 'Não consegui ler o Google agora. Cole a transcrição.' }[r.motivo] || 'Não encontrei a transcrição. Cole-a abaixo.';
+            st.textContent = msg;
+          }
+        } catch (e) { st.textContent = ''; u.toast(u.erro(e), true); }
+        finally { b.disabled = false; }
+      };
+      $('#cr-ia').onclick = async (ev) => {
+        const b = ev.currentTarget, t = trans.value.trim();
+        if (t.length < 20) { u.toast('Cole ou busque a transcrição do kickoff primeiro.', true); return; }
+        b.disabled = true; b.textContent = 'Lendo a reunião…';
+        try {
+          const a = await u.apiIa('estruturar-cronograma', { id: p.id, transcricao: t });
+          b.textContent = 'Montando as datas com a sua agenda…';
+          const r = await u.apiPost('cronograma-hub', { id: p.id, op: 'rascunho', estrutura: a.estrutura });
+          est.cron = r.cronograma; est.edit = clone(r.cronograma); est.avisos = r.avisos || [];
+          desenhar();
+        } catch (e) { u.toast(u.erro(e), true); b.disabled = false; b.textContent = '✨ Estruturar com IA e montar o rascunho'; }
+      };
+      $('#cr-manual').onclick = async (ev) => {
+        const b = ev.currentTarget; b.disabled = true;
+        try {
+          const r = await u.apiPost('cronograma-hub', { id: p.id, op: 'rascunho', manual: true, estrutura: { treinamentos: [{ modulo: 'cadastro' }, { modulo: 'notas_fiscais' }], acompanhamento: true } });
+          est.cron = r.cronograma; est.edit = clone(r.cronograma); est.avisos = r.avisos || [];
+          desenhar();
+        } catch (e) { u.toast(u.erro(e), true); b.disabled = false; }
+      };
+    }
+
+    // ══════════ 2) Editor (rascunho ou edição de um publicado) ══════════
+    const novoId = () => 'n' + Math.floor(Math.random() * 1e6).toString(36);
+    function linhaItem(i, k) {
+      const config = i.tipo === 'config', reun = !config;
+      return '<div class="cr-item ' + (config ? 'config' : '') + '" data-i="' + k + '">'
+        + '<div class="cab"><span class="tipo">' + (i.tipo === 'treinamento' ? 'Treinamento' : i.tipo === 'acompanhamento' ? 'Acompanhamento' : 'Configuração interna (sem o cliente)') + '</span>'
+        + (i.reservaId ? '<span class="selo azul" title="Já tem reunião na agenda: mudar data ou hora remarca a reunião ao publicar">na agenda</span>' : '')
+        + '<button class="hp-link ex" type="button" data-rm="' + k + '">remover</button></div>'
+        + '<div class="cr-g">'
+        + '<label class="larga">Título<input class="hp-in" data-f="titulo" value="' + esc(i.titulo) + '"></label>'
+        + (i.tipo === 'treinamento' ? '<label>Módulo<select class="hp-sel" data-f="modulo">' + Object.entries(MODULOS).map(([c, n]) => '<option value="' + c + '"' + (i.modulo === c ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label>' : '')
+        + '<label>' + (config ? 'Pronto até' : 'Data') + '<input class="hp-in" type="date" data-f="data" value="' + esc(i.data || '') + '"></label>'
+        + (reun ? '<label>Horário<input class="hp-in" type="time" data-f="hora" value="' + esc(i.hora || '') + '"></label>'
+          + '<label>Duração (min)<input class="hp-in" type="number" min="15" max="480" step="15" data-f="duracaoMin" value="' + (i.duracaoMin || '') + '"></label>' : '')
+        + (config ? '<label style="flex-direction:row;align-items:center;gap:6px;text-transform:none;font-size:12px"><input type="checkbox" data-f="dependeDados"' + (i.dependeDados ? ' checked' : '') + '> depende da tributação e do certificado</label>' : '')
+        + (reun ? '<label class="larga">Tópicos (um por linha)<textarea class="hp-ta" style="min-height:64px" data-f="topicos">' + esc((i.topicos || []).join('\n')) + '</textarea></label>'
+          + '<label class="larga">Quem participa (separe por vírgula)<input class="hp-in" data-f="participantes" value="' + esc((i.participantes || []).join(', ')) + '"></label>' : '')
+        + '</div></div>';
+    }
+
+    function desenharEditor() {
+      const c = est.edit, r = c.resumo;
+      const pend = est.cron && est.cron.status !== 'rascunho';
+      const opt = (valor, lista) => lista.map(([v, n]) => '<option value="' + v + '"' + (valor === v ? ' selected' : '') + '>' + n + '</option>').join('');
+      el.innerHTML = topo()
+        + (est.avisos.length ? '<div class="hp-aviso atencao">' + est.avisos.map((a) => '⚠️ ' + esc(a)).join('<br>') + '</div>' : '')
+        + '<div class="hp-aviso">' + (pend ? 'Você está <b>editando um cronograma já enviado</b>. Ao publicar, as reuniões mudadas são remarcadas na agenda, o cliente recebe a nova versão no mesmo link e precisa confirmar de novo.'
+          : 'Este é um <b>rascunho</b>: o cliente ainda não vê nada e a agenda não foi tocada. As datas foram calculadas com a sua agenda real, em dias úteis, entre 08h e 18h, sem o almoço e fora das datas em que o cliente disse que não pode.') + '</div>'
+        + '<div class="hp-grid2"><div>'
+        + '<div class="hp-card"><h3>📌 O que foi combinado</h3><div class="hp-form2">'
+        + '<div class="hp-campo" style="grid-column:1/-1"><label>Operação do cliente</label><textarea class="hp-ta" data-r="operacao">' + esc(r.operacao) + '</textarea></div>'
+        + '<div class="hp-campo"><label>Tributação</label><select class="hp-sel" data-r="tributacao">' + opt(r.tributacao, [['pendente', 'Pendente: o cliente ainda vai enviar'], ['recebida', 'Recebida'], ['nao_informada', 'Não informada']]) + '</select></div>'
+        + '<div class="hp-campo"><label>Certificado digital</label><select class="hp-sel" data-r="certificado">' + opt(r.certificado, [['pendente', 'Pendente: falta enviar com a senha'], ['recebido', 'Recebido'], ['nao_possui', 'Não possui'], ['nao_informado', 'Não informado']]) + '</select></div>'
+        + '<div class="hp-campo"><label>Modelo do certificado</label><input class="hp-in" data-r="certificadoModelo" value="' + esc(r.certificadoModelo) + '" placeholder="A1, A3…"></div>'
+        + '<div class="hp-campo"><label>Prazo para o cliente enviar os dados</label><input class="hp-in" type="date" data-c="dataLimiteDados" value="' + esc(c.dataLimiteDados || '') + '"></div>'
+        + '<div class="hp-campo" style="grid-column:1/-1"><label>Diagnóstico</label><textarea class="hp-ta" data-r="diagnostico">' + esc(r.diagnostico) + '</textarea></div></div></div>'
+        + '<div class="hp-card"><h3>🗓️ Encontros e configurações <span class="dica">revise datas, tópicos e participantes</span></h3>'
+        + c.itens.map(linhaItem).join('')
+        + '<div class="hp-acoes"><button class="btn peq" type="button" data-add="treinamento">+ Treinamento</button><button class="btn peq" type="button" data-add="config">+ Configuração interna</button><button class="btn peq" type="button" data-add="acompanhamento">+ Acompanhamento</button><button class="hp-link" type="button" id="cr-ordenar">ordenar por data</button></div></div>'
+        + '</div><div>'
+        + '<div class="hp-card"><h3>👥 Pessoas <span class="dica">aparecem no resumo do cliente</span></h3>'
+        + (c.pessoas.length ? '<div class="hp-dica" style="margin-bottom:2px">Nome e papel de cada pessoa. Marque quem é o responsável pela implantação de cada lado.</div>' : '')
+        + c.pessoas.map((x, k) => '<div class="cr-pessoa" data-p="' + k + '"><input class="hp-in" data-pf="nome" value="' + esc(x.nome) + '"><input class="hp-in" data-pf="papel" value="' + esc(x.papel) + '" placeholder="papel"><div class="ctl"><select class="hp-sel" data-pf="lado"><option value="cliente"' + (x.lado === 'cliente' ? ' selected' : '') + '>Cliente</option><option value="londrisoft"' + (x.lado === 'londrisoft' ? ' selected' : '') + '>Londrisoft</option></select><label style="font-size:12px;display:flex;gap:4px;align-items:center"><input type="checkbox" data-pf="responsavel"' + (x.responsavel ? ' checked' : '') + '>responsável pela implantação</label><button class="hp-link" type="button" data-prm="' + k + '" style="margin-left:auto">remover</button></div></div>').join('')
+        + '<button class="btn peq" type="button" id="cr-add-pessoa">+ Pessoa</button></div>'
+        + '<div class="hp-card"><h3>🚫 Quando o cliente NÃO pode</h3>'
+        + (c.indisponibilidades.length ? c.indisponibilidades.map((x, k) => '<span class="cr-chip">' + (x.de ? dia(x.de) + (x.ate && x.ate !== x.de ? ' a ' + dia(x.ate) : '') : 'toda ' + ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][x.diaSemana]) + (x.periodo === 'manha' ? ' (manhã)' : x.periodo === 'tarde' ? ' (tarde)' : '') + (x.motivo ? ' · ' + esc(x.motivo) : '') + ' <button type="button" data-irm="' + k + '">✕</button></span>').join('') : '<div class="hp-dica">Nenhuma data informada.</div>')
+        + '<div class="hp-linha" style="margin-top:8px"><input class="hp-in" type="date" id="cr-ind-de" style="width:140px"><input class="hp-in" type="date" id="cr-ind-ate" style="width:140px" title="até (opcional)"><select class="hp-sel" id="cr-ind-per" style="width:110px"><option value="dia">dia todo</option><option value="manha">manhã</option><option value="tarde">tarde</option></select><button class="btn peq" type="button" id="cr-ind-add">Adicionar</button></div>'
+        + '<div class="hp-dica" style="margin-top:6px">Depois de mudar aqui, as datas dos encontros <b>não</b> são recalculadas sozinhas: ajuste-as nos cartões ao lado.</div></div>'
+        + '</div></div>'
+        + '<div class="hp-acoes" style="position:sticky;bottom:0;background:var(--bg);padding:10px 0">'
+        + '<button class="btn" type="button" id="cr-salvar">💾 Salvar' + (pend ? ' alterações' : ' rascunho') + '</button>'
+        + '<button class="btn prim" type="button" id="cr-publicar">' + (pend ? '📤 Publicar atualização e remarcar reuniões' : '📤 Publicar: criar as reuniões e gerar o link do cliente') + '</button>'
+        + (pend ? '<button class="btn" type="button" id="cr-cancelar-edicao">Cancelar edição</button>' : '<button class="btn" type="button" id="cr-descartar" style="color:var(--red)">Descartar rascunho</button>') + '</div>';
+      ligarEditor();
+    }
+
+    function ligarEditor() {
+      const c = est.edit;
+      el.querySelectorAll('[data-r]').forEach((x) => { x.addEventListener('input', () => { c.resumo[x.dataset.r] = x.value; }); });
+      el.querySelectorAll('[data-c]').forEach((x) => { x.addEventListener('input', () => { c[x.dataset.c] = x.value || null; }); });
+      el.querySelectorAll('.cr-item').forEach((card) => {
+        const i = c.itens[Number(card.dataset.i)];
+        card.querySelectorAll('[data-f]').forEach((x) => {
+          const evento = () => {
+            const f = x.dataset.f;
+            if (x.type === 'checkbox') i[f] = x.checked;
+            else if (f === 'topicos') i[f] = x.value.split('\n').map((s) => s.trim()).filter(Boolean);
+            else if (f === 'participantes') i[f] = x.value.split(',').map((s) => s.trim()).filter(Boolean);
+            else if (f === 'duracaoMin') i[f] = Number(x.value) || null;
+            else if (f === 'data') i[f] = x.value || null;
+            else if (f === 'hora') i[f] = x.value || null;
+            else i[f] = x.value;
+            if (f === 'modulo' && !i.duracaoMin) i.duracaoMin = DUR_PADRAO[x.value];
+          };
+          x.addEventListener('input', evento); x.addEventListener('change', evento);
+        });
+      });
+      el.querySelectorAll('[data-pf]').forEach((x) => {
+        const k = Number(x.closest('[data-p]').dataset.p);
+        const evento = () => { c.pessoas[k][x.dataset.pf] = x.type === 'checkbox' ? x.checked : x.value; };
+        x.addEventListener('input', evento); x.addEventListener('change', evento);
+      });
+      el.querySelectorAll('[data-rm]').forEach((b) => { b.onclick = () => {
+        const i = c.itens[Number(b.dataset.rm)];
+        if (i.reservaId && !u.confirmar('Este encontro já está na agenda. Remover do cronograma NÃO cancela a reunião na agenda (cancele-a na aba Agenda). Remover do cronograma mesmo assim?')) return;
+        c.itens.splice(Number(b.dataset.rm), 1); desenharEditor();
+      }; });
+      el.querySelectorAll('[data-add]').forEach((b) => { b.onclick = () => {
+        const t = b.dataset.add;
+        c.itens.push(t === 'config' ? { id: novoId(), tipo: 'config', titulo: 'Configuração interna', data: null, topicos: [], participantes: [], dependeDados: false }
+          : t === 'acompanhamento' ? { id: novoId(), tipo: 'acompanhamento', titulo: 'Acompanhamento pós-implantação', topicos: [], duracaoMin: 30, data: null, hora: null, participantes: [] }
+            : { id: novoId(), tipo: 'treinamento', modulo: 'outro', titulo: 'Treinamento', topicos: [], duracaoMin: 60, data: null, hora: null, participantes: [] });
+        desenharEditor();
+      }; });
+      $('#cr-ordenar').onclick = () => { c.itens.sort((a, b) => (a.data || '9999').localeCompare(b.data || '9999') || (a.hora || '').localeCompare(b.hora || '')); desenharEditor(); };
+      $('#cr-add-pessoa').onclick = () => { c.pessoas.push({ nome: '', papel: '', lado: 'cliente', responsavel: false }); desenharEditor(); };
+      el.querySelectorAll('[data-prm]').forEach((b) => { b.onclick = () => { c.pessoas.splice(Number(b.dataset.prm), 1); desenharEditor(); }; });
+      el.querySelectorAll('[data-irm]').forEach((b) => { b.onclick = () => { c.indisponibilidades.splice(Number(b.dataset.irm), 1); desenharEditor(); }; });
+      $('#cr-ind-add').onclick = () => {
+        const de = $('#cr-ind-de').value, ate = $('#cr-ind-ate').value;
+        if (!de) { u.toast('Escolha a data.', true); return; }
+        c.indisponibilidades.push({ de, ate: ate && ate >= de ? ate : null, diaSemana: null, periodo: $('#cr-ind-per').value, motivo: '' }); desenharEditor();
+      };
+      const salvar = async () => {
+        const r = await u.apiPost('cronograma-hub', { id: p.id, op: 'salvar', cronograma: est.edit });
+        est.cron = r.cronograma; est.link = r.link; est.edit = clone(r.cronograma);
+      };
+      $('#cr-salvar').onclick = async (ev) => {
+        const b = ev.currentTarget; b.disabled = true;
+        try { await salvar(); est.avisos = []; u.toast('Cronograma salvo.'); desenharEditor(); } catch (e) { u.toast(u.erro(e), true); b.disabled = false; }
+      };
+      $('#cr-publicar').onclick = async (ev) => {
+        const pendente = est.cron && est.cron.status !== 'rascunho';
+        if (!u.confirmar(pendente ? 'Publicar a atualização? As reuniões que mudaram de data serão remarcadas na agenda e o cliente precisará confirmar de novo.'
+          : 'Publicar o cronograma? As reuniões serão criadas na agenda (com Meet e convite por e-mail ao cliente) e o link da página do cliente será gerado.')) return;
+        const b = ev.currentTarget; b.disabled = true; b.textContent = 'Publicando…';
+        try {
+          await salvar();
+          const r = await u.apiPost('cronograma-hub', { id: p.id, op: 'publicar' });
+          est.cron = r.cronograma; est.link = r.link; est.edit = null; est.avisos = [];
+          u.toast('Cronograma publicado: ' + r.criadas + ' reunião(ões) criada(s)' + (r.remarcadas ? ', ' + r.remarcadas + ' remarcada(s)' : '') + '.');
+          HP.recarregar({ quadro: true }).catch(() => {});
+          desenhar();
+          if (M()) M().abrir(ctx, pendente ? 'ajuste' : 'cronograma', { ...extraMsg(), aoEnviar: () => HP.recarregar({ aba: true }) });
+        } catch (e) {
+          const falhas = e.dados && e.dados.falhas;
+          u.toast(u.erro(e) + (falhas && falhas.length > 1 ? ' (' + falhas.length + ' reuniões com problema)' : ''), true);
+          b.disabled = false; b.textContent = '📤 Publicar';
+          try { const r = await u.apiPost('cronograma-hub', { id: p.id, op: 'ler' }); est.cron = r.cronograma; est.edit = clone(r.cronograma); } catch (_) { /* mantém a edição */ }
+        }
+      };
+      const dsc = $('#cr-descartar');
+      if (dsc) dsc.onclick = async () => {
+        if (!u.confirmar('Descartar este rascunho? Ele ainda não criou nada na agenda.')) return;
+        try { await u.apiPost('cronograma-hub', { id: p.id, op: 'descartar' }); est.cron = null; est.edit = null; est.avisos = []; desenhar(); HP.recarregar({ quadro: true }).catch(() => {}); } catch (e) { u.toast(u.erro(e), true); }
+      };
+      const cx = $('#cr-cancelar-edicao');
+      if (cx) cx.onclick = () => { est.edit = null; desenhar(); };
+    }
+
+    // ══════════ 3) Publicado: acompanhamento ══════════
+    function desenharPublicado() {
+      const c = est.cron, itens = c.itens;
+      const pendente = c.pedidos.filter((x) => x.status === 'aberto');
+      const msg = (chave, rot, prim) => (edita && M() ? '<button class="btn peq' + (prim ? ' prim' : '') + '" type="button" data-msg="' + chave + '">💬 ' + rot + '</button>' : '');
+      const tribPend = c.resumo.tributacao === 'pendente' || c.resumo.certificado === 'pendente';
+      el.innerHTML = topo()
+        + (pendente.length ? '<div class="hp-card"><h3>✏️ Pedidos de ajuste do cliente</h3>' + pendente.map((x) => '<div class="cr-pedido"><div style="white-space:pre-wrap">' + esc(x.texto) + '</div><div class="hp-dica" style="margin:4px 0 8px">Enviado em ' + u.dataHoraCompleta(x.em) + '</div>'
+          + (edita ? '<div class="hp-acoes"><button class="btn peq prim" type="button" data-ped="' + x.id + '" data-st="aplicado">Apliquei no cronograma</button><button class="btn peq" type="button" data-ped="' + x.id + '" data-st="respondido">Respondi sem alterar</button></div>' : '') + '</div>').join('')
+          + '<div class="hp-dica">Edite o cronograma abaixo, publique a atualização e marque “Apliquei”. O cliente recebe a nova versão no mesmo link.</div></div>' : '')
+        + '<div class="hp-grid2"><div>'
+        + '<div class="hp-card"><h3>🔗 Link do cliente <span class="dica">a página onde ele vê, ajusta datas, pede ajuste e confirma</span></h3>'
+        + '<div class="cr-link"><span id="cr-link-txt">' + esc(est.link || '') + '</span></div>'
+        + '<div class="hp-acoes" style="margin-top:8px"><button class="btn peq" type="button" id="cr-copiar">Copiar link</button><a class="btn peq" href="' + esc(est.link || '#') + '" target="_blank" rel="noopener">Abrir como o cliente vê ↗</a>'
+        + (edita ? '<button class="btn peq" type="button" id="cr-novo-link" title="Gera um link novo; o anterior deixa de funcionar">Gerar novo link</button>' : '') + '</div>'
+        + (edita && M() ? '<div class="hp-acoes" style="margin-top:10px">' + msg('cronograma', 'Enviar o cronograma', c.status === 'publicado' && !c.abriuEm) + msg('ajuste', 'Avisar que atualizei', !!c.pedidos.some((x) => x.status === 'aplicado') && c.status === 'publicado') + (tribPend ? msg('tributacao', 'Cobrar tributação e certificado') : '') + (c.aceite ? msg('confirmado', 'Agradecer a confirmação') : '') + '</div>' : '') + '</div>'
+        + '<div class="hp-card"><h3>🗓️ Encontros e configurações</h3>'
+        + itens.map((i) => {
+          if (i.tipo === 'config') return '<div class="cr-ev"><div class="qd">' + dia(i.data) + ' <span class="hp-dica">' + esc(semanaIso(i.data)) + '</span></div><div style="flex:1"><div><b>' + esc(i.titulo) + '</b> <span class="selo cinza">interno</span>' + (i.dependeDados ? ' <span class="selo amarelo">depende da tributação/certificado</span>' : '') + '</div></div>'
+            + (edita ? '<label style="font-size:12px;display:flex;gap:4px;align-items:center"><input type="checkbox" data-cfg="' + i.id + '"' + (i.feito ? ' checked' : '') + '> pronto</label>' : (i.feito ? '<span class="selo verde">pronto</span>' : '')) + '</div>';
+          const sit = SIT[i.situacao] || i.situacao;
+          return '<div class="cr-ev"><div class="qd">' + (i.inicio ? u.dataBr(i.inicio).slice(0, 5) + ' ' + u.hora(i.inicio) + ' <span class="hp-dica">' + esc(semana(i.inicio)) + '</span>' : '—') + '</div><div style="flex:1"><div><b>' + esc(i.titulo) + '</b> <span class="selo ' + (i.situacao === 'realizado' ? 'verde' : i.situacao === 'nao_compareceu' ? 'vermelho' : 'azul') + '">' + esc(sit) + '</span> <span class="hp-dica">' + (i.duracaoMin || '') + ' min</span></div>'
+            + ((i.topicos || []).length ? '<div class="hp-dica">' + i.topicos.map(esc).join(' · ') + '</div>' : '') + ((i.participantes || []).length ? '<div class="hp-dica">Participam: ' + esc(i.participantes.join(', ')) + '</div>' : '') + '</div>'
+            + (i.linkReuniao ? '<a class="hp-link" href="' + esc(i.linkReuniao) + '" target="_blank" rel="noopener">Meet ↗</a>' : '') + '</div>';
+        }).join('')
+        + (edita ? '<div class="hp-acoes" style="margin-top:10px"><button class="btn" type="button" id="cr-editar">✏️ Editar cronograma</button></div><div class="hp-dica" style="margin-top:6px">As datas mostradas são as da <b>agenda</b>: se você ou o cliente remarcar uma reunião, ela aparece aqui.</div>' : '') + '</div>'
+        + '</div><div>'
+        + '<div class="hp-card"><h3>📌 Combinado</h3><div class="hp-kv"><div><small>Tributação</small><b>' + ({ pendente: 'Pendente', recebida: 'Recebida', nao_informada: 'Não informada' }[c.resumo.tributacao]) + '</b></div><div><small>Certificado</small><b>' + ({ pendente: 'Pendente', recebido: 'Recebido', nao_possui: 'Não possui', nao_informado: 'Não informado' }[c.resumo.certificado]) + (c.resumo.certificadoModelo ? ' (' + esc(c.resumo.certificadoModelo) + ')' : '') + '</b></div><div><small>Prazo dos dados</small><b>' + dia(c.dataLimiteDados) + '</b></div></div>'
+        + (c.resumo.operacao ? '<div class="hp-dica" style="margin-top:8px">' + esc(c.resumo.operacao) + '</div>' : '') + '</div>'
+        + (c.pessoas.length ? '<div class="hp-card"><h3>👥 Pessoas</h3>' + c.pessoas.map((x) => '<div style="font-size:12.5px;margin-bottom:4px"><b>' + esc(x.nome) + '</b> <span class="hp-dica">' + (x.lado === 'londrisoft' ? 'Londrisoft' : 'Cliente') + (x.papel ? ' · ' + esc(x.papel) : '') + (x.responsavel ? ' · responsável' : '') + '</span></div>').join('') + '</div>' : '')
+        + (c.pedidos.some((x) => x.status !== 'aberto') ? '<div class="hp-card"><h3>Pedidos anteriores</h3>' + c.pedidos.filter((x) => x.status !== 'aberto').map((x) => '<div class="cr-pedido fechado">' + esc(x.texto) + '<div class="hp-dica">' + (x.status === 'aplicado' ? 'Aplicado' : 'Respondido') + (x.resolvidoEm ? ' em ' + u.dataBr(x.resolvidoEm) : '') + '</div></div>').join('') + '</div>' : '')
+        + '</div></div>';
+      ligarPublicado();
+    }
+
+    function ligarPublicado() {
+      const cp = $('#cr-copiar'); if (cp) cp.onclick = async () => { const ok = await u.copiar(est.link); u.toast(ok ? 'Link copiado.' : 'Não deu para copiar.', !ok); };
+      const nl = $('#cr-novo-link');
+      if (nl) nl.onclick = async () => {
+        if (!u.confirmar('Gerar um link novo? O link que você já enviou ao cliente deixa de funcionar e você precisará reenviar.')) return;
+        try { const r = await u.apiPost('cronograma-hub', { id: p.id, op: 'novo-link' }); est.cron = r.cronograma; est.link = r.link; desenhar(); u.toast('Novo link gerado.'); } catch (e) { u.toast(u.erro(e), true); }
+      };
+      const ed = $('#cr-editar'); if (ed) ed.onclick = () => { est.edit = clone(est.cron); est.avisos = []; desenharEditor(); };
+      el.querySelectorAll('[data-msg]').forEach((b) => { b.onclick = () => M().abrir(ctx, b.dataset.msg, { ...extraMsg(), aoEnviar: () => HP.recarregar({ aba: true }) }); });
+      el.querySelectorAll('[data-ped]').forEach((b) => { b.onclick = async () => {
+        b.disabled = true;
+        try { const r = await u.apiPost('cronograma-hub', { id: p.id, op: 'pedido', pedidoId: b.dataset.ped, status: b.dataset.st }); est.cron = r.cronograma; est.link = r.link; desenhar(); HP.recarregar({ quadro: true }).catch(() => {}); u.toast('Pedido de ajuste marcado.'); }
+        catch (e) { u.toast(u.erro(e), true); b.disabled = false; }
+      }; });
+      el.querySelectorAll('[data-cfg]').forEach((cb) => { cb.onchange = async () => {
+        try { const r = await u.apiPost('cronograma-hub', { id: p.id, op: 'config-feito', itemId: cb.dataset.cfg, feito: cb.checked }); est.cron = r.cronograma; }
+        catch (e) { u.toast(u.erro(e), true); cb.checked = !cb.checked; }
+      }; });
+    }
+
+    function desenhar() {
+      if (est.edit) desenharEditor();
+      else if (est.cron && est.cron.status !== 'rascunho') desenharPublicado();
+      else if (est.cron) { est.edit = clone(est.cron); desenharEditor(); }
+      else desenharPlanejar();
+    }
+    desenhar();
+  }
+
+  HP.registrarAba({
+    id: 'cronograma', titulo: 'Cronograma', icone: '🗓️', ordem: 12,
+    visivel: (ctx) => ctx.trilha === 'padrao' && !!(ctx.projeto && (ctx.projeto.kickoff || (ctx.card && ctx.card.cronograma))),
+    badge: (ctx) => {
+      const c = ctx.card && ctx.card.cronograma;
+      if (c && c.ajustesAbertos) return 'ajuste';
+      if (c && c.status === 'rascunho') return 'rascunho';
+      if (!c && ctx.card && ctx.card.kickoff && ctx.card.kickoff.etapa === 'realizado') return 'planejar';
+      return null;
+    },
+    render,
+  });
+})();

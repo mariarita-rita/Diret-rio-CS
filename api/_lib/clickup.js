@@ -999,6 +999,36 @@ export function verificarTokenProjeto(token) {
 }
 
 /**
+ * Token do link do CRONOGRAMA do cliente: amarra o link a UM projeto e a uma versão de link
+ * (`linkVersao` no estado do cronograma). Trocar a versão no painel derruba o link antigo. Assinatura própria
+ * (prefixo "cronograma:"), então o token do formulário tributário NÃO abre esta página, nem o contrário.
+ */
+export function assinarTokenCronograma(taskId, versao = 1) {
+  const corpo = b64Token(JSON.stringify({ t: String(taskId), v: Number(versao) || 1 }));
+  return `${corpo}.${b64Token(hmacToken(`cronograma:${corpo}`))}`;
+}
+
+/** Valida o token do cronograma; devolve `{ taskId, versao }` ou null. */
+export function verificarTokenCronograma(token) {
+  if (typeof token !== 'string' || token.length > 512) return null;
+  const ponto = token.indexOf('.');
+  if (ponto < 1 || ponto === token.length - 1) return null;
+  const corpo = token.slice(0, ponto);
+  const assinatura = Buffer.from(token.slice(ponto + 1));
+  const esperada = Buffer.from(b64Token(hmacToken(`cronograma:${corpo}`)));
+  if (assinatura.length !== esperada.length) return null;
+  if (!crypto.timingSafeEqual(assinatura, esperada)) return null;
+  let p;
+  try {
+    p = JSON.parse(Buffer.from(corpo, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (!p || typeof p.t !== 'string' || !p.t || !Number.isInteger(p.v)) return null;
+  return { taskId: p.t, versao: p.v };
+}
+
+/**
  * Versão CURTA do token acima — pra link de WhatsApp/SMS, onde tamanho
  * importa e o destino (formulario-tributario.html) já reaplica a mesma
  * verificação de sempre (verificarTokenProjeto) depois do redirect; este

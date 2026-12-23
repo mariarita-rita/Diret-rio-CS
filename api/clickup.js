@@ -137,6 +137,7 @@ import { ACOES_PAINEL_ACOMPANHAMENTO, tratarPainelAcompanhamento } from './_lib/
 import { ACOES_PAINEL_RENOVACAO, tratarPainelRenovacao } from './_lib/renovacao-painel.js';
 import { ACOES_PLANEJAR_DIA, tratarPlanejarDia } from './_lib/planejar-dia.js';
 import { ACOES_PAINEL_IMPLANTACOES, sanearKickoff, tratarPainelImplantacoes, trilhaDoItem } from './_lib/implantacoes-hub.js';
+import { acaoCronogramaHub, sanearCronograma } from './_lib/cronograma.js';
 import { ACOES_IMPL_ANALISES, tratarImplAnalises } from './_lib/implantacoes-analises.js';
 import { ACOES_IMPL_SITUACAO, tratarImplSituacao } from './_lib/implantacoes-situacao.js';
 import {
@@ -362,6 +363,18 @@ export function depsPainelImplantacoes() {
   };
 }
 
+/** O que o cronograma da implantação (_lib/cronograma.js) usa e que vive neste arquivo (evita import circular). */
+export function depsCronograma() {
+  return {
+    criarReservaCore,
+    reagendarReservaCore,
+    disponibilidadeIsmCore,
+    ismIdsDoProjeto,
+    SITE_ORIGEM,
+    linkTributario: (pai) => `${SITE_ORIGEM}/formulario-tributario.html?id=${pai.id}&token=${assinarTokenProjeto(pai.id)}`,
+  };
+}
+
 export default async function handler(req, res) {
   // req.query, como req.body, e getter lazy no runtime da Vercel: fica dentro
   // do try junto com todo o resto.
@@ -413,6 +426,8 @@ export default async function handler(req, res) {
     // Vendedor não entra aqui (a allowlist ACOES_VENDEDOR acima já o barra).
     if (ACOES_PAINEL_IMPLANTACOES.has(acao)) return await tratarPainelImplantacoes(req, res, sessao, acao, depsPainelImplantacoes());
     // Abas Análises e Situação do cliente do projeto aberto (módulos próprios; ver implantacoes-analises.js / implantacoes-situacao.js).
+    // Cronograma da implantação (planejar, publicar, pedidos de ajuste), em _lib/cronograma.js.
+    if (acao === 'cronograma-hub') return await acaoCronogramaHub(req, res, sessao, depsCronograma());
     if (ACOES_IMPL_ANALISES.has(acao)) return await tratarImplAnalises(req, res, sessao, acao);
     if (ACOES_IMPL_SITUACAO.has(acao)) return await tratarImplSituacao(req, res, sessao, acao);
 
@@ -2029,6 +2044,7 @@ async function obterImplantacaoAcao(req, res, sessao) {
       painelHub: estadoProjeto.painelHub === true,
       // Processo de kickoff (ver _lib/implantacoes-hub.js): null nos projetos que não entraram nele.
       kickoff: sanearKickoff(estadoProjeto.kickoff),
+      cronograma: estadoProjeto.cronograma ? { status: (sanearCronograma(estadoProjeto.cronograma) || {}).status || null } : null,
       anexos: mapearAnexos(pai.attachments),
       // Alertas (🚨) — campo NATIVO do ClickUp (não é WaipeState), lido
       // direto de pai.custom_fields; ver alertasDaTask/CAMPO_ALERTAS. É o
@@ -3977,11 +3993,21 @@ async function criarReservaAcao(req, res, sessao) {
     if (!item) return erro(res, 400, 'item_invalido', 'O item não pertence a este projeto.');
   }
 
-  const resultado = await criarReservaComGoogle({ titulo, ismId, inicio, fim, convidados, projetoId, observacao });
-  if (resultado.erro) {
+  const criada = await criarReservaCore({ titulo, ismId, inicio, fim, convidados, projetoId, observacao, serie, interna, item });
+  if (criada.erro) {
     res.setHeader('Cache-Control', 'no-store');
-    return res.status(resultado.erro.status).json(resultado.erro.corpo);
+    return res.status(criada.erro.status).json(criada.erro.corpo);
   }
+  return res.status(200).json({ ok: true, id: criada.id, linkReuniao: criada.linkReuniao, convidados });
+}
+
+/**
+ * Núcleo de "criar-reserva", sem req/res: reaproveitado pelo cronograma da implantação (api/_lib/cronograma.js).
+ * Devolve `{ erro: { status, corpo } }` (conflito de horário) ou `{ ok: true, id, linkReuniao }`.
+ */
+export async function criarReservaCore({ titulo, ismId, inicio, fim, convidados, projetoId, observacao, serie = null, interna = false, item = null }) {
+  const resultado = await criarReservaComGoogle({ titulo, ismId, inicio, fim, convidados, projetoId, observacao });
+  if (resultado.erro) return { erro: resultado.erro };
   const linkReuniao = resultado.linkReuniao;
 
   const nova = await criarReserva({
@@ -3998,7 +4024,7 @@ async function criarReservaAcao(req, res, sessao) {
     const pularFaseDoProjeto = item ? await aplicarRegrasDoItemNaReserva(item) : false;
     if (!pularFaseDoProjeto) await autoDefinirFaseAgendado(projetoId);
   }
-  return res.status(200).json({ ok: true, id: nova.id, linkReuniao, convidados });
+  return { ok: true, id: nova.id, linkReuniao };
 }
 
 async function atualizarReservaAcao(req, res, sessao) {
@@ -4134,13 +4160,27 @@ async function reagendarReservaAcao(req, res, sessao) {
     return erro(res, 400, 'horario_invalido', 'Reserva não pode passar de 24h.');
   }
 
-  const tarefa = await obterTask(corpo.id);
+  const r = await reagendarReservaCore({ id: corpo.id, reagendadoPor, novoInicio, novoFim });
+  if (r.erro) {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(r.erro.status).json(r.erro.corpo);
+  }
+  return res.status(200).json({ ok: true, id: r.id, linkReuniao: r.linkReuniao });
+}
+
+/**
+ * Núcleo de "reagendar-reserva", sem req/res: reaproveitado pelo cronograma (ISM e página do cliente).
+ * Cria a reserva nova, marca a antiga como "reagendado" (histórico) e tira o evento antigo do Google.
+ * Devolve `{ erro: { status, corpo } }` ou `{ ok: true, id, linkReuniao }`.
+ */
+export async function reagendarReservaCore({ id, reagendadoPor, novoInicio, novoFim }) {
+  const tarefa = await obterTask(id);
   if (!tarefa || String(tarefa.list?.id || '') !== LISTA_RESERVAS_AGENDA) {
-    return erro(res, 404, 'nao_encontrado', 'Reserva não encontrada.');
+    return { erro: { status: 404, corpo: { error: 'Reserva não encontrada.', code: 'nao_encontrado' } } };
   }
   const statusAtual = statusDaDescricaoReserva(tarefa.description);
   if (statusAtual !== 'agendado') {
-    return erro(res, 409, 'reserva_ja_resolvida', 'Esta reserva já foi marcada como comparecida/não comparecida/reagendada.');
+    return { erro: { status: 409, corpo: { error: 'Esta reserva já foi marcada como comparecida/não comparecida/reagendada.', code: 'reserva_ja_resolvida' } } };
   }
 
   const ismId = responsavelIdDaReserva(tarefa);
@@ -4149,10 +4189,7 @@ async function reagendarReservaAcao(req, res, sessao) {
   const convidados = convidadosDaDescricaoReserva(tarefa.description);
 
   const resultado = await criarReservaComGoogle({ titulo, ismId, inicio: novoInicio, fim: novoFim, convidados, projetoId });
-  if (resultado.erro) {
-    res.setHeader('Cache-Control', 'no-store');
-    return res.status(resultado.erro.status).json(resultado.erro.corpo);
-  }
+  if (resultado.erro) return { erro: resultado.erro };
 
   const nova = await criarReserva({
     name: titulo,
@@ -4164,7 +4201,7 @@ async function reagendarReservaAcao(req, res, sessao) {
     markdown_description: linhasDescricaoReserva({ projetoId, linkReuniao: resultado.linkReuniao, convidados, responsavelId: ismId, googleEventId: resultado.googleEventId, serie: serieDaDescricaoReserva(tarefa.description), interna: internaDaDescricaoReserva(tarefa.description), itemId: itemDaDescricaoReserva(tarefa.description) }),
   });
 
-  await atualizarTask(corpo.id, {
+  await atualizarTask(id, {
     markdown_description: linhasDescricaoReserva({
       projetoId,
       linkReuniao: linkDaDescricaoReserva(tarefa.description),
@@ -4187,7 +4224,7 @@ async function reagendarReservaAcao(req, res, sessao) {
   await cancelarEventoGoogleDaReserva(tarefa);
 
   await autoDefinirFaseAgendado(projetoId);
-  return res.status(200).json({ ok: true, id: nova.id, linkReuniao: resultado.linkReuniao });
+  return { ok: true, id: nova.id, linkReuniao: resultado.linkReuniao };
 }
 
 const DISPONIBILIDADE_JANELA_MAX_MS = 60 * 24 * 60 * 60 * 1000; // 60 dias — teto pra nao virar varredura enorme
@@ -4216,6 +4253,12 @@ async function disponibilidadeIsmAcao(req, res, sessao) {
     return erro(res, 400, 'intervalo_invalido', 'Intervalo não pode passar de 60 dias.');
   }
 
+  const ocupados = await disponibilidadeIsmCore(ismId, inicio, fim);
+  return res.status(200).json({ ocupados });
+}
+
+/** Núcleo de "disponibilidade-ism", sem req/res (reaproveitado pelo cronograma): blocos ocupados [{inicio, fim, titulo}]. */
+export async function disponibilidadeIsmCore(ismId, inicio, fim) {
   const reservas = await listarReservas();
   const ocupados = reservas
     .filter((t) => responsavelIdDaReserva(t) === ismId && reservaOcupaHorario(t))
@@ -4246,7 +4289,7 @@ async function disponibilidadeIsmAcao(req, res, sessao) {
     }
   }
 
-  return res.status(200).json({ ocupados });
+  return ocupados;
 }
 
 /** Início/fim (epoch ms) do dia de hoje em América/Sao_Paulo — Brasil não tem

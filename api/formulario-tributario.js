@@ -40,7 +40,8 @@ import {
   assinarTokenProjeto,
   LISTA_IMPLANTACOES_WAIPE,
 } from './_lib/clickup.js';
-import { sanearDadosTributarios, dadosTributariosParaGravar, lerArquivoAnexo } from './clickup.js';
+import { sanearDadosTributarios, dadosTributariosParaGravar, lerArquivoAnexo, depsCronograma } from './clickup.js';
+import { tratarPaginaCronograma } from './_lib/cronograma.js';
 import { tratarFormularioCancelamento } from './_lib/cancelamento.js';
 import { tratarConfirmacaoCancelamento } from './_lib/confirmacao-cancelamento.js';
 import { tratarAberturaEmail, tratarPaginaRenovacao, tratarWaipeRenovacao } from './_lib/renovacao-cliente.js';
@@ -67,6 +68,8 @@ export default async function handler(req, res) {
     if (req.query?.form === 'renovacao') return await tratarPaginaRenovacao(req, res);
     if (req.query?.form === 'renovacao-abertura') return await tratarAberturaEmail(req, res);
     if (req.query?.form === 'renovacao-waipe') return await tratarWaipeRenovacao(req, res);
+    // Cronograma da implantação (link assinado enviado ao cliente), em _lib/cronograma.js.
+    if (req.query?.form === 'cronograma') return await tratarPaginaCronograma(req, res, depsCronograma());
 
     if (req.query?.codigo !== undefined) return await linkCurtoAcao(res, req.query.codigo);
 

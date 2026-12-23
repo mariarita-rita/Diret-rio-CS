@@ -105,6 +105,7 @@ import {
 import { atividadeCsqParaFora, atividadesVirtuaisNaoComparecimento, atividadesVirtuaisParadas } from './clickup.js';
 import { telefoneParaE164, buscarHistoricoConversa, ErroUmbler, ErroConfigUmbler } from './_lib/umbler.js';
 import { tratarAssistente } from './_lib/assistente.js';
+import { INSTRUCOES_ESTRUTURAR_CRONOGRAMA, sanearEstruturaIa } from './_lib/cronograma.js';
 
 const MODELO = 'claude-sonnet-5';
 const ANTHROPIC_VERSION = '2023-06-01';
@@ -654,6 +655,44 @@ async function analisarReuniaoImplantacaoAcao(req, res, sessao) {
   return res.status(200).json({ ok: true, resumo });
 }
 
+// ── Ação: estruturar-cronograma ────────────────────────────────────────────
+// A IA só ESTRUTURA a reunião de kickoff (módulos, tópicos, pessoas, datas em que o cliente não pode). As datas
+// do cronograma são calculadas por código em _lib/cronograma.js (ação cronograma-hub op=rascunho) e nada é gravado aqui.
+async function estruturarCronogramaAcao(req, res, sessao) {
+  let corpo;
+  try {
+    corpo = await lerCorpo(req, { limiteBytes: LIMITE_CORPO_BYTES });
+  } catch (e) {
+    if (e instanceof ErroCorpo) return erro(res, 400, 'corpo_invalido', e.message);
+    throw e;
+  }
+  if (!taskIdValido(corpo.id)) return erro(res, 400, 'task_invalida', 'id inválido.');
+  const transcricao = texto(corpo.transcricao, MAX_TRANSCRICAO);
+  if (transcricao.length < 20) return erro(res, 400, 'transcricao_invalida', 'Cole ou busque a transcrição do kickoff antes de estruturar.');
+
+  const resolvido = await resolverImplantacao(corpo.id);
+  if (!resolvido) return erro(res, 404, 'nao_encontrado', 'Projeto não encontrado.');
+  const negado = checarPosseProjeto(sessao, resolvido.projeto);
+  if (negado) return erro(res, 403, 'fora_da_carteira', negado);
+
+  const hojeMs = Date.now();
+  const hoje = new Date(hojeMs).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+  let bruto;
+  try {
+    bruto = await chamarClaudeTexto({
+      system: INSTRUCOES_ESTRUTURAR_CRONOGRAMA,
+      mensagem: `Data de hoje: ${hoje}.\n\nTranscrição do kickoff:\n${transcricao}`,
+      maxTokens: 3000,
+    });
+  } catch (e) {
+    if (e instanceof ErroUpstreamIa) return erro(res, 502, 'falha_ia', 'A IA não respondeu — tente novamente em instantes.');
+    throw e;
+  }
+  const estrutura = sanearEstruturaIa(jsonTolerante(bruto), hojeMs);
+  if (!estrutura) return erro(res, 502, 'falha_ia', 'Não consegui identificar treinamentos na transcrição. Monte o cronograma à mão.');
+  return res.status(200).json({ ok: true, estrutura });
+}
+
 // ── Ação: gerar-relatorio-finalizacao ──────────────────────────────────────
 
 const INSTRUCOES_RELATORIO_FINAL = `Você vai gerar o RASCUNHO de um relatório de finalização de um projeto de implantação de soluções do ecossistema Londrisoft (Waipe, Gestor, Simplaz, Unique, BIME APP, entre outros — o projeto pode ser só de um desses sistemas, não necessariamente o Waipe), com base no HISTÓRICO COMPLETO de comentários do projeto (notas do ISM, atividades registradas, resumos de conversa/reunião, e-mails, sinalizações de risco de relatórios anteriores etc. — tudo que ficou registrado ao longo do projeto, não só os resumos gerados por IA) e nos dados objetivos informados. Não invente além do que o histórico e os dados objetivos dizem — mas TAMBÉM não exija uma frase explícita quando o comportamento registrado já é um sinal claro (ex: cliente que some, recusa repetida de agendamento, ou pede cancelamento, é sinal de insatisfação mesmo que ele nunca tenha dito literalmente "estou insatisfeito").
@@ -1125,6 +1164,7 @@ const ACOES_IA = {
   'analisar-transcricao': analisarTranscricaoAcao,
   'resumir-conversa-umbler': resumirConversaUmblerAcao,
   'analisar-reuniao-implantacao': analisarReuniaoImplantacaoAcao,
+  'estruturar-cronograma': estruturarCronogramaAcao,
   'gerar-relatorio-finalizacao': gerarRelatorioFinalizacaoAcao,
   'analise-atencao-equipe': analiseAtencaoEquipeAcao,
   'gerar-secoes-proposta': gerarSecoesPropostaAcao,

@@ -27,6 +27,7 @@
 
 import { erro, lerCorpo, taskIdValido, ErroCorpo } from './http.js';
 import { pertenceAoCsm } from './auth.js';
+import { resumoCronograma } from './cronograma.js';
 import {
   LISTA_IMPLANTACOES_WAIPE,
   alertasDaTask,
@@ -61,6 +62,7 @@ const FASES_FINAIS = new Set(['entregue', 'cancelado']);
 const REGUA_KICKOFF = { urgente: 1, alta: 2, normal: 3, baixa: 3 };
 const KICKOFF_RE = /kick-?off/i;
 const CHAVE_ROTEIRO_RE = /^[a-z]{3,24}$/;
+const CHAVE_MSG_RE = /^[a-z0-9_]{3,30}$/;
 const ROTEIRO_MAX = 20;
 
 /** Estado do kickoff que o front recebe (só o que importa; nunca devolve lixo gravado à mão). */
@@ -70,7 +72,9 @@ export function sanearKickoff(k) {
   for (const [chave, v] of Object.entries(k.roteiro && typeof k.roteiro === 'object' ? k.roteiro : {}).slice(0, ROTEIRO_MAX)) {
     if (CHAVE_ROTEIRO_RE.test(chave) && v === true) roteiro[chave] = true;
   }
-  return { iniciadoEm: Number(k.iniciadoEm) || null, roteiro };
+  const mensagens = (Array.isArray(k.mensagens) ? k.mensagens : []).slice(-40).map((m) => (m && typeof m === 'object' && CHAVE_MSG_RE.test(String(m.chave || '')) && Number(m.em)
+    ? { chave: String(m.chave), em: Number(m.em), por: String(m.por || '').slice(0, 60) } : null)).filter(Boolean);
+  return { iniciadoEm: Number(k.iniciadoEm) || null, roteiro, mensagens };
 }
 
 /**
@@ -84,7 +88,8 @@ export function etapaDoKickoff(projetoId, reservas) {
     && !itemDaDescricaoReserva(r.description));
   const status = (r) => statusDaDescricaoReserva(r.description);
   const inicio = (r) => Number(r.start_date) || Number(r.due_date) || 0;
-  if (doKickoff.some((r) => status(r) === 'compareceu')) return { etapa: 'realizado', quando: null, faltou: false };
+  const feitos = doKickoff.filter((r) => status(r) === 'compareceu');
+  if (feitos.length) return { etapa: 'realizado', quando: null, realizadoEm: Math.max(...feitos.map(inicio)) || null, faltou: false };
   const pendentes = doKickoff.filter((r) => status(r) === 'agendado').sort((a, b) => inicio(a) - inicio(b));
   if (pendentes.length) return { etapa: 'agendado', quando: inicio(pendentes[0]) || null, faltou: false };
   return { etapa: 'a_agendar', quando: null, faltou: doKickoff.some((r) => status(r) === 'nao_compareceu') };
@@ -320,6 +325,7 @@ export function construirCardsHub({ tasks, trilha, sessao, agora = Date.now(), d
       progresso: a.progresso[trilha],
       sla: slaCard,
       kickoff,
+      cronograma: trilha === 'padrao' ? resumoCronograma(a.estado.cronograma) : null,
       fimEm: final ? fimEm : null,
       outra: a.trilhas.includes(outraTrilha)
         ? { trilha: outraTrilha, fase: a.fases[outraTrilha], progresso: a.progresso[outraTrilha] }
@@ -342,6 +348,27 @@ export function eventosDoSino({ cards, tasks, reservas, agora = Date.now(), deps
   const porId = new Map(abertos.map((c) => [c.id, c]));
   const dataBr = (ms) => new Date(ms).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' });
   for (const c of abertos) {
+    if (c.kickoff?.etapa === 'realizado' && !c.cronograma) {
+      eventos.push({
+        id: `cron:${c.id}:planejar`,
+        tipo: 'cronograma', titulo: 'Kickoff realizado: planejar o cronograma', projetoId: c.id, cliente: c.cliente,
+        texto: 'Use a aba Cronograma para montar o plano com o cliente', data: c.kickoff.realizadoEm || agora,
+      });
+    }
+    if (c.cronograma?.ajustesAbertos) {
+      eventos.push({
+        id: `cron:${c.id}:ajuste:${c.cronograma.pedidoAbertoEm}`,
+        tipo: 'cronograma', titulo: 'Cliente pediu ajuste no cronograma', projetoId: c.id, cliente: c.cliente,
+        texto: String(c.cronograma.pedidoAbertoTexto || '').slice(0, 140), data: c.cronograma.pedidoAbertoEm || agora,
+      });
+    }
+    if (c.cronograma?.aceitoEm && agora - c.cronograma.aceitoEm <= JANELA_EVENTOS_MS) {
+      eventos.push({
+        id: `cron:${c.id}:aceito:${c.cronograma.aceitoEm}`,
+        tipo: 'cronograma', titulo: 'Cliente confirmou o cronograma', projetoId: c.id, cliente: c.cliente,
+        texto: `Versão ${c.cronograma.versao}`, data: c.cronograma.aceitoEm,
+      });
+    }
     if (c.kickoff?.etapa === 'a_agendar') {
       // O prazo do kickoff substitui o aviso genérico de SLA enquanto o kickoff não está agendado.
       const k = c.kickoff, s = k.sla;
@@ -508,8 +535,8 @@ async function kickoffHub(req, res, sessao) {
   const corpo = await corpoJson(req, res);
   if (!corpo) return undefined;
   if (!taskIdValido(corpo.id)) return erro(res, 400, 'task_invalida', 'id inválido.');
-  if (!['iniciar', 'roteiro', 'remover'].includes(corpo.op)) return erro(res, 400, 'op_invalida', 'Operação inválida.');
-  if (corpo.op !== 'roteiro' && sessao.nivel !== 'gestao') {
+  if (!['iniciar', 'roteiro', 'remover', 'mensagem'].includes(corpo.op)) return erro(res, 400, 'op_invalida', 'Operação inválida.');
+  if (!['roteiro', 'mensagem'].includes(corpo.op) && sessao.nivel !== 'gestao') {
     return erro(res, 403, 'somente_gestao', 'Só a Gestão inclui ou tira um projeto do processo de kickoff.');
   }
   const { pai } = await obterTaskComSubtasks(corpo.id).catch(() => ({ pai: null }));
@@ -527,6 +554,12 @@ async function kickoffHub(req, res, sessao) {
     if (!kickoff) kickoff = { iniciadoEm: Date.now(), roteiro: {} };
   } else if (corpo.op === 'remover') {
     kickoff = null;
+  } else if (corpo.op === 'mensagem') {
+    // Só registra que uma mensagem pronta foi enviada (o envio em si é o iniciar-conversa-umbler do Hub).
+    if (!kickoff) return erro(res, 409, 'sem_kickoff', 'Este projeto não está no processo de kickoff.');
+    const chave = String(corpo.chave || '');
+    if (!CHAVE_MSG_RE.test(chave)) return erro(res, 400, 'chave_invalida', 'Mensagem inválida.');
+    kickoff = { ...kickoff, mensagens: [...kickoff.mensagens, { chave, em: Date.now(), por: String(sessao.nome || '').slice(0, 60) }].slice(-40) };
   } else {
     if (!kickoff) return erro(res, 409, 'sem_kickoff', 'Este projeto não está no processo de kickoff.');
     const chave = String(corpo.chave || '');
