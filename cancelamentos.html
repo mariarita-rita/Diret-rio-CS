@@ -382,7 +382,18 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
 .contato-cab .dir{margin-left:auto}
 .contato .campos{grid-template-columns:repeat(3,minmax(0,1fr))}
 
+.btn-falta{display:inline-flex;align-items:center;height:38px;padding:0 13px;border:1px solid #FECDCA;border-radius:7px;background:var(--red-bg);color:var(--red);font-size:12px;font-weight:700;cursor:pointer}
+.btn-falta[hidden]{display:none}
+.falta-lista{display:grid;gap:8px;max-height:46vh;overflow-y:auto}
+.falta-item{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--border);border-radius:8px}
+.falta-item>div{flex:1;min-width:0}
+.falta-item b{display:block;font-size:12.5px;color:var(--strong)}
+.falta-item small{display:block;margin-top:2px;font-size:11.5px;color:var(--muted);line-height:1.4}
 /* Desfecho */
+.falta>label{color:var(--red)}
+.falta input:not([type=checkbox]),.falta select,.falta textarea,.falta .servicos-edit{border-color:#F04438}
+.falta .servicos-edit{outline:1px solid #F04438;outline-offset:4px;border-radius:7px}
+.falta-msg{color:var(--red);font-size:11px;font-weight:700}
 .escolha{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:18px}
 .op{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border:1.5px solid var(--border);border-radius:10px;background:#fff;cursor:pointer;text-align:left}
 .op.on{border-color:var(--primary);background:var(--primary-50)}
@@ -476,7 +487,8 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
       <label><input type="checkbox" id="f-backup" onchange="render()"> Só backup pendente</label>
       <label><input type="checkbox" id="f-acomp" onchange="render()"> Só sem acompanhamento real</label>
       <label><input type="checkbox" id="f-encerrados" onchange="render()" checked> Mostrar retidos e cancelados (últimos 90 dias)</label>
-<button type="button" class="btn-plano" onclick="abrirPlanejador()"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>Planejar meu dia</button>
+<button type="button" class="btn-falta" id="btn-falta" hidden onclick="abrirAvisoFalta()"></button>
+        <button type="button" class="btn-plano" onclick="abrirPlanejador()"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>Planejar meu dia</button>
       <div class="sino-wrap">
         <button type="button" class="sino" id="sino" aria-label="Notificações" aria-expanded="false" onclick="alternarNotifs()"><svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="num" id="sino-num" hidden></span></button>
         <div class="notifs" id="notifs" hidden role="dialog" aria-label="Notificações"></div>
@@ -508,6 +520,7 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
   </section>
 </div>
 
+<div class="modal" id="modal-falta" role="dialog" aria-modal="true" aria-labelledby="falta-tit"><div class="modal-box" id="modal-falta-box"></div></div>
 <div class="modal" id="modal-backup">
   <div class="modal-box" id="modal-backup-box"></div>
 </div>
@@ -826,6 +839,33 @@ document.addEventListener('click',ev=>{const w=document.querySelector('.sino-wra
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&!document.getElementById('notifs').hidden)alternarNotifs(true);});
 setInterval(()=>{if(session&&!document.hidden)carregarNotifs();},5*60*1000);
 
+// ── aviso: finalizados sem desfecho ─────────────────────────
+// Abre sozinho uma vez por dia para cada pessoa; o botão vermelho ao lado dos filtros reabre quando quiser.
+let veioDoAviso=false;
+function semDesfecho(){return casos.filter(c=>ENCERRADOS.has(c.status)&&faltasDoCaso(c).length).sort((a,b)=>String(a.gerente||'').localeCompare(String(b.gerente||''))||(b.fechadoEm||0)-(a.fechadoEm||0));}
+function renderBotaoFalta(){
+  const b=document.getElementById('btn-falta'),n=semDesfecho().length;
+  b.hidden=!n;b.textContent=n+' sem desfecho';
+}
+function avisarSemDesfecho(){
+  const q=new URLSearchParams(location.search);
+  if(atual||q.has('abrir')||q.has('novo')||!semDesfecho().length)return;
+  // Aba ainda escondida no CS Hub: espera a pessoa abrir, para o aviso não contar como visto.
+  if(!window.innerWidth){window.addEventListener('resize',avisarSemDesfecho,{once:true});return;}
+  const chave='cshub-aviso-desfecho:'+ACAO_NOTIF+':'+((session&&session.nome)||''),hoje=new Date().toLocaleDateString('pt-BR');
+  try{if(localStorage.getItem(chave)===hoje)return;localStorage.setItem(chave,hoje);}catch(_){}
+  abrirAvisoFalta();
+}
+function abrirAvisoFalta(){
+  const l=semDesfecho();if(!l.length)return;
+  document.getElementById('modal-falta-box').innerHTML=`<h3 id="falta-tit">${l.length===1?'1 cliente finalizado sem desfecho completo':l.length+' clientes finalizados sem desfecho completo'}</h3>
+    <div class="msg">Preencha o que falta para o caso contar certo nos indicadores.</div>
+    <div class="falta-lista">${l.map(c=>`<div class="falta-item"><div><b>${esc(c.razao||c.nome)}</b><small>${esc(nomeEtapa(c.status))}${c.fechadoEm?' em '+dataBr(c.fechadoEm):''}${session.nivel==='gestao'?' · '+esc(c.gerente||'Sem gerente'):''}</small><small>Falta: ${faltasDoCaso(c).map(x=>esc(x[1])).join(', ')}</small></div><button class="btn prim peq" type="button" onclick="completarDesfecho('${esc(c.id)}')">Preencher</button></div>`).join('')}</div>
+    <div class="modal-acoes"><button class="btn" type="button" onclick="fecharAvisoFalta()">Lembrar amanhã</button></div>`;
+  document.getElementById('modal-falta').classList.add('aberto');
+}
+function fecharAvisoFalta(){document.getElementById('modal-falta').classList.remove('aberto');}
+function completarDesfecho(id){fecharAvisoFalta();veioDoAviso=true;abrir(id,'desfecho');}
 async function carregar(){
   const board=document.getElementById('board');
   if(!casos.length)board.innerHTML='<div class="estado">Carregando…</div>';
@@ -834,7 +874,7 @@ async function carregar(){
     casos=d.casos||[];meta=d.meta;
     carregarNotifs();
     {const ab=new URLSearchParams(location.search).get('abrir');if(ab&&!window._abrirFeito&&casos.some(c=>c.id===ab)){window._abrirFeito=true;abrir(ab);}}
-    montarFiltros();render();
+    montarFiltros();render();avisarSemDesfecho();
   }catch(e){
     if(e.message==='sessao')return;
     board.innerHTML='<div class="estado">Não foi possível carregar: '+esc(e.message)+'</div>';
@@ -877,6 +917,7 @@ function filtrados(){
 }
 
 function render(){
+  if(meta)renderBotaoFalta();
   if(!meta)return;
   const lista=filtrados();
   const mostrarEnc=document.getElementById('f-encerrados').checked;
@@ -980,7 +1021,7 @@ function eventosDoOS(com){
 // Estado do caso aberto: o que veio do servidor (atual), o que mudou e ainda
 // não foi salvo (sujo = campos do card, painelSujo = parte do JSON do painel),
 // a situação do LondriConnect (situ) e a aba aberta.
-let situEdit=null, contatoAberto=-1, conversaDados=null, conversaErro='', conversaTel='', painelSujo={}, situ=null, situErro='', abaAtual='acompanhamento', desfechoSel=null, histAberto=false, histFiltro='tudo', iaSel=0, canalContato='Ligação';
+let situEdit=null, contatoAberto=-1, conversaDados=null, conversaErro='', conversaTel='', painelSujo={}, situ=null, situErro='', abaAtual='acompanhamento', desfechoSel=null, fechandoComo=null, histAberto=false, histFiltro='tudo', iaSel=0, canalContato='Ligação';
 const ABAS=[['acompanhamento','Acompanhamento'],['conversa','Conversa no WhatsApp'],['situacao','Situação do cliente'],['analises','Histórico de análises'],['desfecho','Desfecho']];
 const ACAO_ANALISES='analises-cancelamento';
 // ── aba Histórico de análises (lista Análises - ISSUE, buscadas pelo ID Núcleo) ──
@@ -1041,8 +1082,9 @@ function tagGerente(nome){return `<span class="tag-g" style="${estiloGerente(nom
 
 /** Painel = o que está salvo + o que mudou nesta abertura. */
 function painelAtual(){return {...(atual?.caso.painel||{}),...painelSujo};}
-function marcarPainel(parte){Object.assign(painelSujo,parte);mostrarSujo();}
-function temSujo(){return Object.keys(sujo).length||Object.keys(painelSujo).length||(statusNovo&&statusNovo!==atual?.caso.status);}
+function marcarPainel(parte){Object.assign(painelSujo,parte);mostrarSujo();mostrarFaltas();}
+function temSujo(){return !!textoContato()||temCampoSujo();}
+function temCampoSujo(){return Object.keys(sujo).length||Object.keys(painelSujo).length||(statusNovo&&statusNovo!==atual?.caso.status);}
 function mostrarSujo(){
   const r=document.getElementById('rodape');if(!r)return;
   r.classList.toggle('com-sujo',!!temSujo());
@@ -1066,7 +1108,7 @@ function valorEmRiscoCard(c){
 
 async function abrir(id,aba){
   {const ids=notifs.filter(n=>n.casoId===id).map(n=>n.id);if(ids.length)marcarLidas(ids);}
-  sujo={};painelSujo={};statusNovo=null;atual=null;situ=null;situErro='';conversaDados=null;conversaErro='';conversaTel='';contatoAberto=-1;situEdit=null;histAberto=false;histFiltro='tudo';iaSel=0;desfechoSel=null;analisesDados=null;analisesErro='';analisesDoId=null;analisesFiltro='abertas';
+  sujo={};painelSujo={};statusNovo=null;atual=null;situ=null;situErro='';conversaDados=null;conversaErro='';conversaTel='';contatoAberto=-1;situEdit=null;histAberto=false;histFiltro='tudo';iaSel=0;desfechoSel=null;fechandoComo=null;analisesDados=null;analisesErro='';analisesDoId=null;analisesFiltro='abertas';
   abaAtual=aba||'acompanhamento';
   document.body.classList.add('caso-aberto');
   const c=casos.find(x=>x.id===id);
@@ -1084,10 +1126,13 @@ async function abrir(id,aba){
     document.getElementById('caso-corpo').innerHTML='<div class="aviso vermelho">'+esc(e.message)+'</div>';
   }
 }
+// Fechar ou recarregar a página com o caso alterado: o navegador pede confirmação.
+window.addEventListener('beforeunload',e=>{if(atual&&temSujo()){e.preventDefault();e.returnValue='';}});
 function fecharCaso(forcar){
   if(!forcar&&atual&&temSujo()&&!confirm('Há alterações não salvas. Fechar mesmo assim?'))return;
   sujo={};painelSujo={};statusNovo=null;atual=null;situ=null;
   document.body.classList.remove('caso-aberto');
+  if(veioDoAviso){veioDoAviso=false;abrirAvisoFalta();}
 }
 const fecharDrawer=fecharCaso;
 
@@ -1124,7 +1169,7 @@ function selLista(opcoes,atualV,onchange,vazio){
   return `<select onchange="${onchange}"><option value="">${esc(vazio||'Selecione…')}</option>${opcoes.map(o=>`<option ${o===atualV?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
 }
 function marcar(chave,valor){
-  sujo[chave]=valor;mostrarSujo();
+  sujo[chave]=valor;mostrarSujo();mostrarFaltas();
   if(chave==='naoCobrarMulta'||chave==='motivoIsencao')atualizarIsencao();
   if(chave==='planoGestor')atualizarBackupUi();
   if(chave==='gerente')renderCabecalho();
@@ -1589,15 +1634,15 @@ function renderDesfecho(){
   const c=atual.caso,p=painelAtual(),d=desfechoSel;
   const OPS=[['retido','Cliente retido','Ação de retenção e novo valor.'],['cancelamento','Cliente confirmou o cancelamento','Pedido, link de confirmação, multa e backup.'],['naorisco','Não era risco real','O sinal não se confirmou no contato com o cliente.']];
   const temNaoRisco=meta.etapas.some(e=>e.nome==='não era risco');
-  const dif=(chave)=>`<div class="campo"><label>O que dificultou reter</label>${selLista(meta.dificultouReter,p.dificultouReter||'',"marcarPainel({dificultouReter:this.value})")}</div>`;
+  const dif=(chave)=>`<div class="campo" data-obr="dificultouReter"><label>O que dificultou reter *</label>${selLista(meta.dificultouReter,p.dificultouReter||'',"marcarPainel({dificultouReter:this.value})")}</div>`;
   let corpo='';
   if(!d)corpo='<div class="msg">Escolha como o caso terminou. Enquanto não houver desfecho, ele segue no quadro.</div>';
   if(d==='retido')corpo=`<div class="bloco"><h3>Retenção</h3><div class="campos">
-      <div class="campo"><label>Ação de retenção</label>${sel('acaoRetencao',c.acaoRetencaoId)}</div>
-      <div class="campo"><label>Novo valor mensal (R$)</label><input type="number" min="0" step="0.01" value="${valorAtual('novoValor')??''}" oninput="marcar('novoValor',this.value===''?null:Number(this.value))"></div>
+      <div class="campo" data-obr="acaoRetencao"><label>Ação de retenção *</label>${sel('acaoRetencao',c.acaoRetencaoId)}</div>
+      <div class="campo" data-obr="novoValor"><label>Novo valor mensal (R$) *</label><input type="number" min="0" step="0.01" value="${valorAtual('novoValor')??''}" oninput="marcar('novoValor',this.value===''?null:Number(this.value))"><span class="msg">Se o valor não mudou, repita a mensalidade atual${c.mensalidade!=null?' ('+reais(c.mensalidade)+')':''}.</span></div>
       ${dif()}
       <label class="check" style="align-self:end;min-height:36px"><input type="checkbox" ${valorAtual('formFinanceiro')?'checked':''} onchange="marcar('formFinanceiro',this.checked)"> Formulário ao financeiro enviado</label>
-      <div class="campo full ditavel"><label>Detalhamento do gerente</label><textarea placeholder="Como foi a negociação, o que fez o cliente ficar…" oninput="marcarPainel({detalheDesfecho:this.value})">${esc(p.detalheDesfecho||'')}</textarea></div>
+      <div class="campo full ditavel" data-obr="detalheDesfecho"><label>Detalhamento do gerente *</label><textarea placeholder="Como foi a negociação, o que fez o cliente ficar…" oninput="marcarPainel({detalheDesfecho:this.value})">${esc(p.detalheDesfecho||'')}</textarea></div>
     </div>
     ${c.status==='retido'?'<div class="aviso azul" style="margin-top:12px">Caso encerrado como retido.</div>':`<div class="acoes"><button class="btn prim" type="button" onclick="encerrar('retido')">Encerrar como retido</button>
       <button class="btn sec" type="button" onclick="encerrar('ajuste financeiro')">Retido com ajuste financeiro</button><span class="msg">Com desconto ou troca de plano, use "ajuste financeiro" até o financeiro aplicar.</span></div>`}</div>`;
@@ -1611,33 +1656,76 @@ function renderDesfecho(){
     corpo=`<div class="bloco"><h3>Não era risco real</h3>
       ${temNaoRisco?'':'<div class="aviso amarelo" style="margin-bottom:12px">A etapa "não era risco" ainda não existe na lista Cancelamentos do ClickUp. Os dados podem ser salvos, mas o encerramento só funciona depois de criada.</div>'}
       <div class="campos">
-        <div class="campo"><label>Por que não era risco *</label>${selLista(meta.motivosNaoRisco,n.motivo||'',"editarNaoRisco('motivo',this.value)")}</div>
-        <div class="campo"><label>Data do contato que confirmou</label><input type="date" value="${isoDeMs(n.dataContato)}" onchange="editarNaoRisco('dataContato',msDeIso(this.value))"></div>
-        <div class="campo full ditavel"><label>Descrição *</label><textarea placeholder="Ex.: liguei para o cliente, ele está em acompanhamento dessa solicitação, porém não é risco de cancelamento." oninput="editarNaoRisco('descricao',this.value)">${esc(n.descricao||'')}</textarea></div>
+        <div class="campo" data-obr="nrMotivo"><label>Por que não era risco *</label>${selLista(meta.motivosNaoRisco,n.motivo||'',"editarNaoRisco('motivo',this.value)")}</div>
+        <div class="campo" data-obr="nrData"><label>Data do contato que confirmou *</label><input type="date" value="${isoDeMs(n.dataContato)}" onchange="editarNaoRisco('dataContato',msDeIso(this.value))"></div>
+        <div class="campo full ditavel" data-obr="nrDescricao"><label>Descrição *</label><textarea placeholder="Ex.: liguei para o cliente, ele está em acompanhamento dessa solicitação, porém não é risco de cancelamento." oninput="editarNaoRisco('descricao',this.value)">${esc(n.descricao||'')}</textarea></div>
         <label class="check full"><input type="checkbox" ${n.seguirCarteira!==false?'checked':''} onchange="editarNaoRisco('seguirCarteira',this.checked)"> Seguir no acompanhamento da carteira (painel dos gerentes de contas)</label>
       </div>
       ${c.status==='não era risco'?'<div class="aviso azul" style="margin-top:12px">Caso encerrado: não era risco.</div>':`<div class="acoes"><button class="btn prim" type="button" onclick="encerrar('não era risco')">Encerrar: não era risco</button><span class="msg">Sai do quadro e conta à parte nos indicadores (não é retido nem cancelado).</span></div>`}</div>`;
   }
   el.innerHTML=`<div class="escolha">${OPS.map(([k,t,s])=>`<button class="op ${k===d?'on':''}" type="button" onclick="desfechoSel='${k}';renderDesfecho()"><span class="radio"></span><span><b>${t}</b><span>${s}</span></span></button>`).join('')}</div>${corpo}`;
-  ativarDitado(el);
+  ativarDitado(el);mostrarFaltas();
   if(d==='cancelamento'){atualizarIsencao();atualizarBackupUi();}
+}
+/** Campos do desfecho que faltam para encerrar em `status`: [[chave,rótulo]]. Mesma regra do servidor (faltaDesfecho em cancelamento-painel.js). */
+function faltaDesfecho(status){
+  return faltasDoCaso({status,acaoRetencaoId:valorAtual('acaoRetencao','acaoRetencaoId'),novoValor:valorAtual('novoValor'),servicosIds:valorAtual('servicos','servicosIds'),
+    fatorId:valorAtual('fator','fatorId'),valorServicos:valorAtual('valorServicos'),dataConsiderada:valorAtual('dataConsiderada'),detalhe:valorAtual('detalhe'),painel:painelAtual()});
+}
+/** A regra, para um caso qualquer do quadro. */
+function faltasDoCaso(c){
+  const p=c.painel||{},n=p.naoRisco||{};
+  const vazio=v=>v===null||v===undefined||String(v).trim()==='';
+  const regras={
+    'retido':[['acaoRetencao','Ação de retenção',c.acaoRetencaoId],['novoValor','Novo valor mensal',c.novoValor],
+      ['dificultouReter','O que dificultou reter',p.dificultouReter],['detalheDesfecho','Detalhamento do gerente',p.detalheDesfecho]],
+    'cancelado':[['servicos','Serviços a cancelar',(c.servicosIds||[]).length?'ok':''],['fator','Fator (motivo)',c.fatorId],
+      ['valorServicos','Valor dos serviços cancelados',c.valorServicos],['dataConsiderada','Data considerada do pedido',c.dataConsiderada],
+      ['dificultouReter','O que dificultou reter',p.dificultouReter],['detalhe','Detalhamento',c.detalhe]],
+    'não era risco':[['nrMotivo','Por que não era risco',n.motivo],['nrData','Data do contato que confirmou',n.dataContato],['nrDescricao','Descrição',n.descricao]],
+  };
+  return (regras[c.status]||[]).filter(x=>vazio(x[2])).map(x=>[x[0],x[1]]);
+}
+/** Marca em vermelho o que falta: depois de tentar encerrar, ou em caso já encerrado e incompleto. */
+function mostrarFaltas(){
+  const el=document.getElementById('p-desfecho');if(!el||!atual)return;
+  const st=fechandoComo||(ENCERRADOS.has(atual.caso.status)?atual.caso.status:null);
+  const falta=new Set(st?faltaDesfecho(st).map(x=>x[0]):[]);
+  el.querySelectorAll('[data-obr]').forEach(d=>{
+    const f=falta.has(d.dataset.obr);
+    d.classList.toggle('falta',f);
+    let m=d.querySelector('.falta-msg');
+    if(f&&!m){m=document.createElement('span');m.className='falta-msg';m.textContent='Obrigatório';d.appendChild(m);}
+    if(!f&&m)m.remove();
+  });
+}
+/** true = pode encerrar. Senão abre o Desfecho, marca o que falta e avisa. */
+function conferirDesfecho(status,msgEl){
+  const falta=faltaDesfecho(status);
+  if(!falta.length)return true;
+  fechandoComo=status;desfechoSel=desfechoDoStatus(status);
+  renderDesfecho();irAba('desfecho');
+  const texto=`Nada foi salvo ainda. ${falta.length===1?'Falta 1 campo obrigatório':'Faltam '+falta.length+' campos obrigatórios'} do desfecho, em vermelho.`;
+  for(const m of new Set([msgEl,document.getElementById('msg-salvar')]))if(m){m.className='msg erro';m.textContent=texto;}
+  document.querySelector('#p-desfecho .falta')?.scrollIntoView({block:'center'});
+  return false;
 }
 function editarNaoRisco(k,v){const n={...(painelAtual().naoRisco||{seguirCarteira:true})};n[k]=v;marcarPainel({naoRisco:n});}
 
 function passoPedido(c,p,dif){
   return `<article class="passo aberto"><button class="passo-cab" type="button" onclick="this.parentNode.classList.toggle('aberto')"><span class="n">1</span><b>Dados do pedido</b>${c.fatorId&&(c.servicos||[]).length?'<span class="bdg grn">preenchido</span>':'<span class="bdg yel">a preencher</span>'}</button>
     <div class="passo-corpo">
-      <div class="campo"><label>Serviços a cancelar</label>
+      <div class="campo" data-obr="servicos"><label>Serviços a cancelar *</label>
         <div class="servicos-edit">${(meta.opcoes.servicos||[]).map(o=>`<label><input type="checkbox" value="${esc(o.id)}" ${(valorAtual('servicos','servicosIds')||[]).includes(o.id)?'checked':''} onchange="marcarServicos()"> ${esc(o.nome)}</label>`).join('')}</div>
         <span class="msg">Marcar os produtos em "Serviços em risco" (Acompanhamento) preenche aqui e o valor.</span></div>
       <div class="campos" style="margin-top:12px">
-        <div class="campo"><label>Fator (motivo)</label>${sel('fator',c.fatorId,'Não informado')}</div>
-        <div class="campo"><label>Valor dos serviços cancelados (R$)</label><input type="number" min="0" step="0.01" value="${valorAtual('valorServicos')??''}" oninput="marcar('valorServicos',this.value===''?null:Number(this.value));renderCabecalho()"></div>
-        <div class="campo"><label>Data considerada do pedido</label><input type="date" id="in-data-pedido" value="${isoDeMs(valorAtual('dataConsiderada'))}" onchange="marcar('dataConsiderada',msDeIso(this.value))">
+        <div class="campo" data-obr="fator"><label>Fator (motivo) *</label>${sel('fator',c.fatorId,'Não informado')}</div>
+        <div class="campo" data-obr="valorServicos"><label>Valor dos serviços cancelados (R$) *</label><input type="number" min="0" step="0.01" value="${valorAtual('valorServicos')??''}" oninput="marcar('valorServicos',this.value===''?null:Number(this.value));renderCabecalho()"></div>
+        <div class="campo" data-obr="dataConsiderada"><label>Data considerada do pedido *</label><input type="date" id="in-data-pedido" value="${isoDeMs(valorAtual('dataConsiderada'))}" onchange="marcar('dataConsiderada',msDeIso(this.value))">
           ${c.dataMencao?`<button class="btn peq" type="button" style="margin-top:4px;align-self:flex-start" onclick="usarDataMencao()">Usar data da menção</button>`:''}
-          <span class="msg">Vazia = data em que o cliente confirmar. Define o boleto do mês (dias 1 a 3) e a multa.</span></div>
+          <span class="msg">Se ficar vazia, recebe a data em que o cliente confirmar pelo link. Obrigatória para encerrar como cancelado. Define o boleto do mês (dias 1 a 3) e a multa.</span></div>
         ${dif()}
-        <div class="campo full ditavel"><label>Detalhamento (o que o cliente disse e o que foi tentado)</label><textarea oninput="marcar('detalhe',this.value)">${esc(valorAtual('detalhe')||'')}</textarea></div>
+        <div class="campo full ditavel" data-obr="detalhe"><label>Detalhamento (o que o cliente disse e o que foi tentado) *</label><textarea oninput="marcar('detalhe',this.value)">${esc(valorAtual('detalhe')||'')}</textarea></div>
       </div></div></article>`;
 }
 function passoConfirmacao(c){
@@ -1677,17 +1765,17 @@ function passoCobranca(c){
 
 async function encerrar(status){
   const p=painelAtual();
-  if(status==='não era risco'){
-    const n=p.naoRisco||{};
-    if(!n.motivo||!String(n.descricao||'').trim()){alert('Informe por que não era risco e descreva o contato.');return;}
-  }
+  if(!conferirDesfecho(status))return;
   if(!confirm(`Mover o caso para "${nomeEtapa(status)}"?`))return;
   let registro='';
   if(status==='não era risco'){const n=p.naoRisco;registro=`[Desfecho: não era risco] ${n.motivo}. ${n.descricao}${n.seguirCarteira!==false?'\nSegue no acompanhamento da carteira.':''}`;}
   else if(status==='retido'||status==='ajuste financeiro')registro=`[Desfecho: retido]${p.dificultouReter?' O que dificultou: '+p.dificultouReter+'.':''}${p.detalheDesfecho?' '+p.detalheDesfecho:''}`;
   else if(status==='cancelado')registro=`[Desfecho: cancelado]${p.dificultouReter?' O que dificultou reter: '+p.dificultouReter+'.':''}`;
+  // Contato digitado em Acompanhamento e ainda não registrado vai junto, para não se perder.
+  const contato=textoContato();
+  if(contato)registro+=`\n[Contato · ${canalContato}] ${contato}`;
   statusNovo=status;
-  await salvar({registro:registro.trim()});
+  await salvar({registro:registro.trim(),limparRegistro:true});
 }
 
 // ── ditado (Chrome/Edge) ───────────────────────────────────
@@ -1762,7 +1850,7 @@ function usarDataMencao(){
 function soDigitos(v){return String(v||'').replace(/\D/g,'');}
 async function gerarLinkConfirmacao(){
   const msg=document.getElementById('msg-link-conf'),btn=document.getElementById('btn-link-conf');
-  if(temSujo()){msg.className='msg erro';msg.textContent='Salve as alterações antes de gerar o link.';return;}
+  if(temCampoSujo()){msg.className='msg erro';msg.textContent='Salve as alterações antes de gerar o link.';return;}
   const lista=contatosAtuais();
   const dest=lista[Number(document.getElementById('conf-dest')?.value||0)]||null;
   const canal=document.querySelector('input[name=canal-conf]:checked')?.value||'copiar';
@@ -1803,16 +1891,19 @@ async function pedirAtualizacaoOs(){
   }
 }
 
+function textoContato(){return (document.getElementById('novo-coment')?.value||'').trim();}
 /** Salva campos, dados do painel e etapa. opts.registro vira comentário no card. */
 async function salvar(opts){
   if(!atual)return;
   opts=opts||{};
   const msg=opts.msgEl||document.getElementById('msg-salvar'),btn=document.getElementById('btn-salvar');
+  // Etapa de encerramento só com o desfecho completo (vale também para a etapa escolhida em Acompanhamento).
+  if(statusNovo&&statusNovo!==atual.caso.status&&!conferirDesfecho(statusNovo,opts.msgEl))return;
   const corpo={id:atual.caso.id,campos:{...sujo,...(opts.campos||{})}};
   if(Object.keys(painelSujo).length)corpo.campos.painel={...painelSujo};
   if(statusNovo&&statusNovo!==atual.caso.status)corpo.status=statusNovo;
   if(opts.registro)corpo.registro=opts.registro;
-  if(!Object.keys(corpo.campos).length&&!corpo.status&&!corpo.registro){msg.className='msg';msg.textContent='Nada para salvar.';return;}
+  if(!Object.keys(corpo.campos).length&&!corpo.status&&!corpo.registro){msg.className='msg';msg.textContent=textoContato()?'O contato digitado em Acompanhamento é salvo pelo botão Registrar.':'Nada para salvar.';return;}
   // Mesma regra do servidor, aqui só para avisar antes.
   if(valorAtual('naoCobrarMulta')){
     if(!valorAtual('motivoIsencao','motivoIsencaoId')){msg.className='msg erro';msg.textContent='Informe o motivo da isenção da multa (Desfecho > Cobrança e multa).';return;}
@@ -1823,11 +1914,12 @@ async function salvar(opts){
   try{
     const r=await apiPost('/api/clickup?action=salvar-cancelamento',corpo);
     const i=casos.findIndex(x=>x.id===r.caso.id);if(i>=0)casos[i]=r.caso;
-    sujo={};painelSujo={};statusNovo=null;contatoAberto=-1;
-    const aba=abaAtual,s=situ,ds=desfechoSel;
+    sujo={};painelSujo={};statusNovo=null;fechandoComo=null;contatoAberto=-1;
+    const aba=abaAtual,s=situ,ds=desfechoSel,pendente=opts.limparRegistro?'':textoContato();
     const d=await api('/api/clickup?action=obter-cancelamento&id='+encodeURIComponent(r.caso.id));
     atual=d;situ=s;abaAtual=aba;desfechoSel=ds||desfechoDoStatus(d.caso.status);
     renderCaso();render();
+    if(pendente)document.getElementById('novo-coment').value=pendente;
     const m=document.getElementById('msg-salvar');m.className='msg ok';m.textContent=opts.registro?'Registrado e salvo.':'Salvo.';
   }catch(e){
     if(e.message==='sessao')return;
@@ -1883,7 +1975,7 @@ async function confirmarBackup(){
   }catch(e){if(e.message!=='sessao'){m.className='msg erro';m.textContent=e.message;}b.disabled=false;}
 }
 
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(document.getElementById('modal-backup').classList.contains('aberto'))fecharModal();else if(atual)fecharCaso();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(document.getElementById('modal-falta').classList.contains('aberto'))fecharAvisoFalta();else if(document.getElementById('modal-backup').classList.contains('aberto'))fecharModal();else if(atual)fecharCaso();}});
 restaurarSessao();
 </script>
 </body>

@@ -463,6 +463,20 @@ const EDITAVEIS = {
   painel: { chave: 'painel', tipo: 'painel' },
 };
 
+/**
+ * O que falta para finalizar o acompanhamento. A tela tem a mesma lista
+ * (faltasDoCaso em acompanhamentos.html): mudou aqui, mude lá.
+ */
+export function faltaFinalizar(tipoId, p = {}) {
+  return [
+    ['Tipo de acompanhamento', tipoId],
+    ['Objetivo', p.objetivo],
+    ['Resultado', p.resultado],
+    ['Oportunidade identificada', p.oportunidade],
+    ['Resumo', p.resumoFinal],
+  ].filter(([, v]) => !String(v ?? '').trim()).map(([rotulo]) => rotulo);
+}
+
 async function salvar(req, res, sessao) {
   const corpo = await corpoOuErro(req, res);
   if (!corpo) return undefined;
@@ -500,8 +514,13 @@ async function salvar(req, res, sessao) {
     if (status === caso.status) status = null;
   }
   const finalizando = status === STATUS_FINAL;
-  if (finalizando && !painelFinal.resultado) return erro(res, 400, 'resultado', 'Informe o resultado do acompanhamento.');
-  if (finalizando && !String(painelFinal.resumoFinal || '').trim()) return erro(res, 400, 'resumo', 'Escreva um resumo de como terminou.');
+  // Finalizar exige tudo. Em finalizado antigo e incompleto, só impede apagar o que já havia.
+  if (finalizando || (caso.encerrado && !status)) {
+    const mudouTipo = mudancas.find((x) => x.chave === 'tipo');
+    const jaFaltava = finalizando ? [] : faltaFinalizar(caso.tipoId, caso.painel);
+    const falta = faltaFinalizar(mudouTipo ? mudouTipo.valor : caso.tipoId, painelFinal).filter((r) => !jaFaltava.includes(r));
+    if (falta.length) return erro(res, 400, 'desfecho_incompleto', `Para finalizar, preencha: ${falta.join(', ')}. Nada foi salvo.`);
+  }
 
   const registro = texto(corpo.registro, 4000);
   const agora = Date.now();

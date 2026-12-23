@@ -393,7 +393,17 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
 .contato-cab .dir{margin-left:auto}
 .contato .campos{grid-template-columns:repeat(3,minmax(0,1fr))}
 
+.btn-falta{display:inline-flex;align-items:center;height:38px;padding:0 13px;border:1px solid #FECDCA;border-radius:7px;background:var(--red-bg);color:var(--red);font-size:12px;font-weight:700;cursor:pointer}
+.btn-falta[hidden]{display:none}
+.falta-lista{display:grid;gap:8px;max-height:46vh;overflow-y:auto}
+.falta-item{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--border);border-radius:8px}
+.falta-item>div{flex:1;min-width:0}
+.falta-item b{display:block;font-size:12.5px;color:var(--strong)}
+.falta-item small{display:block;margin-top:2px;font-size:11.5px;color:var(--muted);line-height:1.4}
 /* Desfecho */
+.falta>label{color:var(--red)}
+.falta input:not([type=checkbox]),.falta select,.falta textarea{border-color:#F04438}
+.falta-msg{color:var(--red);font-size:11px;font-weight:700}
 .escolha{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:18px}
 .op{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border:1.5px solid var(--border);border-radius:10px;background:#fff;cursor:pointer;text-align:left}
 .op.on{border-color:var(--primary);background:var(--primary-50)}
@@ -489,7 +499,8 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
       <select id="f-tipo" onchange="render()"><option value="">Todos os tipos</option></select>
       <label><input type="checkbox" id="f-alerta" onchange="render()"> Só com alerta</label>
       <label><input type="checkbox" id="f-encerrados" onchange="render()"> Mostrar finalizados (últimos 90 dias)</label>
-<button type="button" class="btn-plano" onclick="abrirPlanejador()"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>Planejar meu dia</button>
+<button type="button" class="btn-falta" id="btn-falta" hidden onclick="abrirAvisoFalta()"></button>
+        <button type="button" class="btn-plano" onclick="abrirPlanejador()"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>Planejar meu dia</button>
       <div class="sino-wrap">
         <button type="button" class="sino" id="sino" aria-label="Notificações" aria-expanded="false" onclick="alternarNotifs()"><svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="num" id="sino-num" hidden></span></button>
         <div class="notifs" id="notifs" hidden role="dialog" aria-label="Notificações"></div>
@@ -522,6 +533,7 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
   </section>
 </div>
 
+<div class="modal" id="modal-falta" role="dialog" aria-modal="true" aria-labelledby="falta-tit"><div class="modal-box" id="modal-falta-box"></div></div>
 <div class="modal" id="modal-novo"><div class="modal-box" id="modal-novo-box"></div></div>
 
 <script>
@@ -687,7 +699,7 @@ function renderSlack(){
     <div class="campo"><label for="in-canal">Canal do projeto</label><input id="in-canal" value="${esc(nomeCanal(cs))}" placeholder="#projeto-cliente ou link do canal"></div>
     <div class="campo" style="margin-top:10px"><label>Vai junto, preenchido pelo card</label><div class="pre slack-previa">${previaSlack().map(esc).join('\n')}</div></div>
     <div class="campo ditavel" style="margin-top:10px"><label for="in-slack">Comentário da atualização</label><textarea id="in-slack" placeholder="O que andou, o que ficou combinado e o que falta. Digite ou dite."></textarea></div>
-    ${sujoAgora?'<div class="aviso amarelo" style="margin-top:10px">Há alterações não salvas neste card. Salve antes, para a atualização sair com o status e as datas certas.</div>':''}
+    ${sujoAgora?'<div class="aviso amarelo" style="margin-top:10px">Há alterações não salvas ou um contato não registrado neste card. Salve ou registre antes, para a atualização sair com o status e as datas certas.</div>':''}
     <div class="acoes"><button class="btn prim" type="button" id="btn-slack" onclick="enviarSlack()" ${sujoAgora?'disabled':''}>Enviar no Slack</button>
       <button class="btn sec" type="button" onclick="slackAberto=false;renderSlack()">Cancelar</button><span class="msg" id="msg-slack">Sai no canal com o seu nome. O envio fica registrado nos movimentos.</span></div>`;
   ativarDitado(el);
@@ -1015,6 +1027,33 @@ document.addEventListener('click',ev=>{const w=document.querySelector('.sino-wra
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&!document.getElementById('notifs').hidden)alternarNotifs(true);});
 setInterval(()=>{if(session&&!document.hidden)carregarNotifs();},5*60*1000);
 
+// ── aviso: finalizados sem desfecho ─────────────────────────
+// Abre sozinho uma vez por dia para cada pessoa; o botão vermelho ao lado dos filtros reabre quando quiser.
+let veioDoAviso=false;
+function semDesfecho(){return casos.filter(c=>c.encerrado&&faltasDoCaso(c).length).sort((a,b)=>String(a.gerente||'').localeCompare(String(b.gerente||''))||(b.fechadoEm||0)-(a.fechadoEm||0));}
+function renderBotaoFalta(){
+  const b=document.getElementById('btn-falta'),n=semDesfecho().length;
+  b.hidden=!n;b.textContent=n+' sem desfecho';
+}
+function avisarSemDesfecho(){
+  const q=new URLSearchParams(location.search);
+  if(atual||q.has('abrir')||q.has('novo')||!semDesfecho().length)return;
+  // Aba ainda escondida no CS Hub: espera a pessoa abrir, para o aviso não contar como visto.
+  if(!window.innerWidth){window.addEventListener('resize',avisarSemDesfecho,{once:true});return;}
+  const chave='cshub-aviso-desfecho:'+ACAO_NOTIF+':'+((session&&session.nome)||''),hoje=new Date().toLocaleDateString('pt-BR');
+  try{if(localStorage.getItem(chave)===hoje)return;localStorage.setItem(chave,hoje);}catch(_){}
+  abrirAvisoFalta();
+}
+function abrirAvisoFalta(){
+  const l=semDesfecho();if(!l.length)return;
+  document.getElementById('modal-falta-box').innerHTML=`<h3 id="falta-tit">${l.length===1?'1 acompanhamento finalizado sem desfecho completo':l.length+' acompanhamentos finalizados sem desfecho completo'}</h3>
+    <div class="msg">Preencha o que falta para ficar registrado como terminou.</div>
+    <div class="falta-lista">${l.map(c=>`<div class="falta-item"><div><b>${esc(c.razao||c.nome)}</b><small>${'Finalizado'}${c.fechadoEm?' em '+dataBr(c.fechadoEm):''}${session.nivel==='gestao'?' · '+esc(c.gerente||'Sem gerente'):''}</small><small>Falta: ${faltasDoCaso(c).map(x=>esc(x[1])).join(', ')}</small></div><button class="btn prim peq" type="button" onclick="completarDesfecho('${esc(c.id)}')">Preencher</button></div>`).join('')}</div>
+    <div class="modal-acoes"><button class="btn" type="button" onclick="fecharAvisoFalta()">Lembrar amanhã</button></div>`;
+  document.getElementById('modal-falta').classList.add('aberto');
+}
+function fecharAvisoFalta(){document.getElementById('modal-falta').classList.remove('aberto');}
+function completarDesfecho(id){fecharAvisoFalta();veioDoAviso=true;abrir(id,'finalizar');}
 async function carregar(){
   const board=document.getElementById('board');
   if(!casos.length)board.innerHTML='<div class="estado">Carregando…</div>';
@@ -1023,7 +1062,7 @@ async function carregar(){
     casos=d.casos||[];meta=d.meta;
     carregarNotifs();
     {const ab=new URLSearchParams(location.search).get('abrir');if(ab&&!window._abrirFeito&&casos.some(c=>c.id===ab)){window._abrirFeito=true;abrir(ab);}}
-    montarFiltros();renderAvisoConfig();render();
+    montarFiltros();renderAvisoConfig();render();avisarSemDesfecho();
     const novo=new URLSearchParams(location.search).get('novo');
     if(novo&&!window._novoAberto){window._novoAberto=true;abrirNovo({carteiraId:novo});}
   }catch(e){
@@ -1066,6 +1105,7 @@ function filtrados(){
 }
 function render(){
   if(!meta)return;
+  renderBotaoFalta();
   const lista=filtrados();
   const mostrarFim=document.getElementById('f-encerrados').checked;
   renderResumo(lista);
@@ -1135,10 +1175,11 @@ function rotulo(chave,id){return (meta.opcoes[chave]||[]).find(o=>o.id===id)?.no
 // ── detalhe (modal em abas) ────────────────────────────────
 let situ=null, situErro='', abaAtual='acompanhamento', conversaDados=null, conversaErro='', conversaTel='', contatoAberto=-1, histAberto=false, histFiltro='tudo', canalContato='Ligação';
 function painelAtual(){return {...(atual?.caso.painel||{}),...painelSujo};}
-function marcarPainel(parte){Object.assign(painelSujo,parte);mostrarSujo();}
+function marcarPainel(parte){Object.assign(painelSujo,parte);mostrarSujo();mostrarFaltas();}
 function marcar(chave,valor){sujo[chave]=valor;mostrarSujo();if(chave==='gerente'||chave==='tipo')renderCabecalho();}
 function valorAtual(chave,idKey){return chave in sujo?sujo[chave]:atual.caso[idKey||chave];}
-function temSujo(){return Object.keys(sujo).length||Object.keys(painelSujo).length||(statusNovo&&statusNovo!==atual?.caso.status);}
+function textoContato(){return (document.getElementById('novo-coment')?.value||'').trim();}
+function temSujo(){return !!textoContato()||Object.keys(sujo).length||Object.keys(painelSujo).length||(statusNovo&&statusNovo!==atual?.caso.status);}
 function mostrarSujo(){
   const r=document.getElementById('rodape');if(!r)return;
   r.classList.toggle('com-sujo',!!temSujo());
@@ -1156,7 +1197,7 @@ function kv(rot,val,full){return `<div class="kv ${full?'full':''}"><small>${esc
 
 async function abrir(id,aba){
   {const ids=notifs.filter(n=>n.casoId===id).map(n=>n.id);if(ids.length)marcarLidas(ids);}
-  sujo={};painelSujo={};statusNovo=null;atual=null;situ=null;situErro='';conversaDados=null;conversaErro='';conversaTel='';contatoAberto=-1;histAberto=false;histFiltro='tudo';analisesDados=null;analisesErro='';analisesDoId=null;analisesFiltro='abertas';osSel=0;slackAberto=false;slackEnviado=null;
+  sujo={};painelSujo={};statusNovo=null;atual=null;situ=null;situErro='';conversaDados=null;conversaErro='';conversaTel='';contatoAberto=-1;histAberto=false;histFiltro='tudo';finalizando=false;analisesDados=null;analisesErro='';analisesDoId=null;analisesFiltro='abertas';osSel=0;slackAberto=false;slackEnviado=null;
   abaAtual=aba||'acompanhamento';
   document.body.classList.add('caso-aberto');
   const c=casos.find(x=>x.id===id);
@@ -1173,10 +1214,13 @@ async function abrir(id,aba){
     document.getElementById('caso-corpo').innerHTML='<div class="aviso vermelho">'+esc(e.message)+'</div>';
   }
 }
+// Fechar ou recarregar a página com algo não salvo: o navegador pede confirmação.
+window.addEventListener('beforeunload',e=>{if(atual&&temSujo()){e.preventDefault();e.returnValue='';}});
 function fecharCaso(forcar){
   if(!forcar&&atual&&temSujo()&&!confirm('Há alterações não salvas. Fechar mesmo assim?'))return;
   sujo={};painelSujo={};statusNovo=null;atual=null;situ=null;
   document.body.classList.remove('caso-aberto');
+  if(veioDoAviso){veioDoAviso=false;abrirAvisoFalta();}
 }
 async function carregarSituacao(forcar){
   if(!atual)return;const id=atual.caso.id;situErro='';
@@ -1308,7 +1352,7 @@ async function registrarContato(){
   const partes=[`[Contato · ${canalContato}] ${txt}`];
   if(ret)partes.push(`Próximo retorno: ${ret.split('-').reverse().join('/')}`);
   if(ret!==isoDeMs(painelAtual().proximoRetorno))marcarPainel({proximoRetorno:ret?msDeIso(ret):null});
-  await salvar({registro:partes.join('\n'),msgEl:m});
+  await salvar({registro:partes.join('\n'),msgEl:m,limparRegistro:true});
 }
 
 // ── aba Conversa no WhatsApp (uTalk) ───────────────────────
@@ -1449,27 +1493,56 @@ function renderSituacao(){
 }
 
 // ── aba Finalizar ──────────────────────────────────────────
+let finalizando=false;
+/** O que falta para finalizar: [[chave,rótulo]]. Mesma regra do servidor (faltaFinalizar em acompanhamento-painel.js). */
+function faltasDoCaso(c){
+  const p=c.painel||{};
+  return [['tipo','Tipo de acompanhamento',c.tipoId],['objetivo','Objetivo',p.objetivo],['resultado','Resultado',p.resultado],
+    ['oportunidade','Oportunidade identificada',p.oportunidade],['resumoFinal','Resumo',p.resumoFinal]].filter(x=>!String(x[2]??'').trim()).map(x=>[x[0],x[1]]);
+}
+function faltasAgora(){return faltasDoCaso({tipoId:'tipo' in sujo?sujo.tipo:atual.caso.tipoId,painel:painelAtual()});}
+function mostrarFaltas(){
+  const el=document.getElementById('p-finalizar');if(!el||!atual)return;
+  const falta=new Set(finalizando||atual.caso.encerrado?faltasAgora().map(x=>x[0]):[]);
+  el.querySelectorAll('[data-obr]').forEach(d=>{
+    const f=falta.has(d.dataset.obr);
+    d.classList.toggle('falta',f);
+    let m=d.querySelector('.falta-msg');
+    if(f&&!m){m=document.createElement('span');m.className='falta-msg';m.textContent='Obrigatório';d.appendChild(m);}
+    if(!f&&m)m.remove();
+  });
+}
+function semOportunidade(){const i=document.getElementById('in-oport');i.value='Nenhuma';marcarPainel({oportunidade:'Nenhuma'});}
 function renderFinalizar(){
   const el=document.getElementById('p-finalizar');if(!el||!atual)return;
   const c=atual.caso,p=painelAtual();
   el.innerHTML=`<div class="bloco"><h3>Como terminou</h3>
     <div class="campos">
-      <div class="campo"><label>Resultado *</label>${selLista(meta.resultados,p.resultado||'',"marcarPainel({resultado:this.value})")}</div>
-      <div class="campo"><label>Oportunidade identificada <span class="leve">(opcional)</span></label><input value="${esc(p.oportunidade||'')}" placeholder="Ex.: interesse no Waipe, mais usuários…" oninput="marcarPainel({oportunidade:this.value})"></div>
-      <div class="campo full ditavel"><label>Resumo *</label><textarea placeholder="O que foi feito, o que mudou para o cliente e se ficou algo pendente." oninput="marcarPainel({resumoFinal:this.value})">${esc(p.resumoFinal||'')}</textarea></div>
+      <div class="campo" data-obr="resultado"><label>Resultado *</label>${selLista(meta.resultados,p.resultado||'',"marcarPainel({resultado:this.value})")}</div>
+      <div class="campo" data-obr="oportunidade"><label for="in-oport">Oportunidade identificada *</label><div style="display:flex;gap:8px"><input id="in-oport" value="${esc(p.oportunidade||'')}" placeholder="Ex.: interesse no Waipe, mais usuários…" oninput="marcarPainel({oportunidade:this.value})"><button class="btn sec" type="button" onclick="semOportunidade()">Nenhuma</button></div></div>
+      <div class="campo full ditavel" data-obr="resumoFinal"><label>Resumo *</label><textarea placeholder="O que foi feito, o que mudou para o cliente e se ficou algo pendente." oninput="marcarPainel({resumoFinal:this.value})">${esc(p.resumoFinal||'')}</textarea></div>
     </div>
     ${c.encerrado?`<div class="aviso azul" style="margin-top:12px">Acompanhamento finalizado em ${dataBr(c.fechadoEm||c.atualizadoEm)}.</div>
       <div class="acoes"><button class="btn sec" type="button" onclick="reabrir()">Reabrir acompanhamento</button></div>`
     :`<div class="acoes"><button class="btn prim" type="button" onclick="finalizar()">Finalizar acompanhamento</button><span class="msg">Sai do quadro. Se não houver outro acompanhamento aberto do cliente, a marca "Em acompanhamento" sai da Carteira CSM.</span></div>`}
   </div>`;
-  ativarDitado(el);
+  ativarDitado(el);mostrarFaltas();
 }
 async function finalizar(){
   const p=painelAtual();
-  if(!p.resultado||!String(p.resumoFinal||'').trim()){alert('Informe o resultado e escreva o resumo.');return;}
+  const falta=faltasAgora();
+  if(falta.length){
+    finalizando=true;mostrarFaltas();
+    const m=document.getElementById('msg-salvar');m.className='msg erro';
+    m.textContent=`Nada foi salvo ainda. Para finalizar, preencha: ${falta.map(x=>x[1]).join(', ')}.`;
+    document.querySelector('#p-finalizar .falta')?.scrollIntoView({block:'center'});
+    return;
+  }
   if(!confirm('Finalizar este acompanhamento?'))return;
   statusNovo=FINAL;
-  await salvar({registro:`[Finalizado: ${p.resultado}] ${p.resumoFinal}${p.oportunidade?'\nOportunidade: '+p.oportunidade:''}`});
+  // Contato digitado e ainda não registrado vai junto, para não se perder.
+  const contato=textoContato();
+  await salvar({registro:`[Finalizado: ${p.resultado}] ${p.resumoFinal}\nOportunidade: ${p.oportunidade}${contato?`\n[Contato · ${canalContato}] ${contato}`:''}`,limparRegistro:true});
 }
 async function reabrir(){
   const volta=meta.etapas.find(e=>e.nome==='em andamento')?.nome||meta.etapas[0]?.nome;
@@ -1507,15 +1580,16 @@ async function salvar(opts){
   if(Object.keys(painelSujo).length)corpo.campos.painel={...painelSujo};
   if(statusNovo&&statusNovo!==atual.caso.status)corpo.status=statusNovo;
   if(opts.registro)corpo.registro=opts.registro;
-  if(!Object.keys(corpo.campos).length&&!corpo.status&&!corpo.registro){msg.className='msg';msg.textContent='Nada para salvar.';return;}
+  if(!Object.keys(corpo.campos).length&&!corpo.status&&!corpo.registro){msg.className='msg';msg.textContent=textoContato()?'O contato digitado em Acompanhamento é salvo pelo botão Registrar.':'Nada para salvar.';return;}
   btn.disabled=true;msg.className='msg';msg.textContent='Salvando…';
   try{
     const r=await apiPost('/api/clickup?action=salvar-acompanhamento',corpo);
     const i=casos.findIndex(x=>x.id===r.caso.id);if(i>=0)casos[i]=r.caso;
     sujo={};painelSujo={};statusNovo=null;contatoAberto=-1;
-    const aba=abaAtual,s=situ;
+    const aba=abaAtual,s=situ,pendente=opts.limparRegistro?'':textoContato();finalizando=false;
     atual=await api('/api/clickup?action=obter-acompanhamento&id='+encodeURIComponent(r.caso.id));
     situ=s;abaAtual=aba;renderCaso();render();
+    if(pendente)document.getElementById('novo-coment').value=pendente;
     const m=document.getElementById('msg-salvar');m.className='msg ok';m.textContent=opts.registro?'Registrado e salvo.':'Salvo.';
   }catch(e){
     if(e.message==='sessao')return;
@@ -1580,7 +1654,7 @@ async function criarNovo(repetir){
   }
 }
 
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(document.getElementById('modal-novo').classList.contains('aberto'))fecharNovo();else if(atual)fecharCaso();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(document.getElementById('modal-falta').classList.contains('aberto'))fecharAvisoFalta();else if(document.getElementById('modal-novo').classList.contains('aberto'))fecharNovo();else if(atual)fecharCaso();}});
 restaurarSessao();
 </script>
 </body>

@@ -147,6 +147,38 @@ export const DIFICULTOU_RETER = [
   'Demora no contato',
   'Outro',
 ];
+/**
+ * O que falta no desfecho para o caso poder ficar em `status`. Só vale para as
+ * três etapas de encerramento; nas outras devolve []. A tela tem a mesma lista
+ * (faltaDesfecho em cancelamentos.html): mudou aqui, mude lá.
+ */
+export function faltaDesfecho(status, c) {
+  const p = c.painel || {};
+  const n = p.naoRisco || {};
+  const vazio = (v) => v === null || v === undefined || String(v).trim() === '';
+  const regras = {
+    retido: [
+      ['Ação de retenção', c.acaoRetencaoId],
+      ['Novo valor mensal', c.novoValor],
+      ['O que dificultou reter', p.dificultouReter],
+      ['Detalhamento do gerente', p.detalheDesfecho],
+    ],
+    cancelado: [
+      ['Serviços a cancelar', (c.servicos || []).length ? 'ok' : ''],
+      ['Fator (motivo)', c.fatorId],
+      ['Valor dos serviços cancelados', c.valorServicos],
+      ['Data considerada do pedido', c.dataConsiderada],
+      ['O que dificultou reter', p.dificultouReter],
+      ['Detalhamento', c.detalhe],
+    ],
+    [STATUS_NAO_RISCO]: [
+      ['Por que não era risco', n.motivo],
+      ['Data do contato que confirmou', n.dataContato],
+      ['Descrição', n.descricao],
+    ],
+  };
+  return (regras[status] || []).filter(([, v]) => vazio(v)).map(([rotulo]) => rotulo);
+}
 const CANAIS_CONTATO = ['Ligação', 'WhatsApp', 'E-mail', 'Reunião', 'Tentativa sem resposta'];
 
 const normNome = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
@@ -610,11 +642,6 @@ async function salvar(req, res, sessao) {
     }
   }
   const painelFinal = mudancas.find((x) => x.chave === 'painel')?.painel || caso.painel || {};
-  if (status === STATUS_NAO_RISCO && status !== caso.status) {
-    const n = painelFinal.naoRisco;
-    if (!n?.motivo) return erro(res, 400, 'motivo_nao_risco', 'Informe por que não era risco.');
-    if (!n?.descricao) return erro(res, 400, 'descricao_nao_risco', 'Descreva o contato que confirmou que não era risco.');
-  }
   const registro = texto(corpo.registro, 4000);
 
   // Estado final (atual + mudanças) para as regras que cruzam campos.
@@ -624,6 +651,14 @@ async function salvar(req, res, sessao) {
     else if (x.def.tipo === 'rotulos') { final.servicosNovos = x.valor || []; final.servicos = x.valor || []; }
     else if (x.def.tipo === 'painel') final.painel = x.painel;
     else final[x.chave] = x.valor;
+  }
+  // Encerrar exige o desfecho completo. Em caso já encerrado, só impede apagar
+  // o que estava preenchido (os antigos, incompletos, continuam editáveis).
+  const statusFinal = status || caso.status;
+  const jaFaltava = statusFinal === caso.status ? faltaDesfecho(caso.status, caso) : [];
+  const falta = faltaDesfecho(statusFinal, final).filter((r) => !jaFaltava.includes(r));
+  if (falta.length) {
+    return erro(res, 400, 'desfecho_incompleto', `Para encerrar como "${statusFinal}", preencha no Desfecho: ${falta.join(', ')}. Nada foi salvo.`);
   }
   if (final.naoCobrarMulta) {
     if (!final.motivoIsencaoId) {
