@@ -468,7 +468,7 @@ function indicadores(casos){
   const respondeu=casos.filter((c)=>c.painel?.retorno||c.painel?.proposta||c.painel?.recusa);
   const enviados=casos.filter((c)=>['enviado ao financeiro','efetivado'].includes(c.status));
   const pagos=casos.filter((c)=>c.painel?.boleto?.situacao==='pago_reajustado'||(c.status==='efetivado'&&Number.isFinite(c.painel?.boleto?.reajustePago)));
-  const motivos={};for(const c of fora){const m=MOTIVO_NOME[c.painel?.recusa?.motivo]||c.motivo||'Sem motivo';motivos[m]=motivos[m]||{qtd:0,valor:0};motivos[m].qtd++;motivos[m].valor+=c.calc.atual;}
+  const motivos={};for(const c of fora){const m=MOTIVO_NOME[c.painel?.recusa?.motivo]||c.motivo||(c.painel?.cancelado?'Cancelou no LondriConnect':'Sem motivo');motivos[m]=motivos[m]||{qtd:0,valor:0};motivos[m].qtd++;motivos[m].valor+=c.calc.atual;}
   return {
     base:casos.length,previsto:soma(ativos,(c)=>c.calc.final.reajuste),
     aceitos:aceitos.length,incremento:soma(aceitos,(c)=>c.calc.final.reajuste),porLink:por('link'),porProposta:por('proposta'),porPagamento:por('pagamento'),porManual:por('manual'),porPlanilha,
@@ -528,7 +528,7 @@ function renderPainel(){
     <div class="tile destaque"><small>Aceitos</small><b>${k.aceitos} · +${reais(k.incremento)}</b><span>${k.porLink} pelo link · ${k.porProposta} por proposta · ${k.porPagamento} pagando o boleto${k.porManual?` · ${k.porManual} pelo CS`:''}${k.porPlanilha?` · ${k.porPlanilha} pela planilha`:''}</span></div>
     <div class="tile alerta" style="cursor:pointer" onclick="filtrarEtapa('proposta do cliente')"><small>Propostas esperando você</small><b>${k.propostas}</b><span>${k.aguardandoContra} aguardando resposta à contraproposta</span></div>
     <div class="tile perda"><small>Não aceitaram</small><b>${k.naoAceitou} · ${reais(k.emRisco)}/mês</b><span>mensalidade em risco · reajuste perdido ${reais(k.reajustePerdido)}</span></div>
-    <div class="tile"><small>Enviados ao Financeiro</small><b>${k.enviados}</b><span>${filaWaipe} aptos na fila do Waipe</span></div>
+    <div class="tile"><small>Enviados ao Financeiro</small><b>${k.enviados}</b><span>${filaWaipe} apto${filaWaipe===1?'':'s'} para enviar</span></div>
     <div class="tile"><small>Sem resposta</small><b>${k.semResposta}</b><span>${k.email} já foram para o e-mail</span></div>
     <div class="tile perda"><small>Inadimplentes na base</small><b>${k.inad} · ${reais(k.inadValor)}</b><span>em aberto · ${k.inadFora} fora do fluxo (mais de ${dados.config.parametros.corteParcelas} parcelas)</span></div>
   </div>
@@ -548,7 +548,7 @@ function renderPainel(){
         <tr><td><b>E-mail para quem não respondeu</b><br><span class="leve">depois de ${lote.diasEmail||5} dias sem resposta, ou sem celular</span></td><td class="num"><button class="btn sec peq" type="button" onclick="abrirListaEmail()">Ver e enviar</button></td></tr>
         ${k.mail.env?`<tr><td colspan="2"><div class="mail-num"><div><b>${k.mail.env}</b><small>enviados</small></div><div><b>${pctDe(k.mail.abriu,k.mail.env)}</b><small>abriram (${k.mail.abriu})</small></div><div><b>${pctDe(k.mail.clicou,k.mail.env)}</b><small>clicaram (${k.mail.clicou})</small></div><div><b>${pctDe(k.mail.aceitou,k.mail.env)}</b><small>aceitaram (${k.mail.aceitou})</small></div></div><span class="leve">A abertura é aproximada: alguns aplicativos bloqueiam ou carregam a imagem sozinhos. Clique e aceite são exatos.</span></td></tr>`:''}
         ${k.diag?`<tr><td><b>Diagnóstico gratuito</b><br><span class="leve">clientes que pediram na página de renovação</span></td><td class="num"><button class="btn sec peq" type="button" onclick="filtro.alerta='diag';render()">${k.diag} · ver</button></td></tr>`:''}
-        <tr><td><b>Envio ao Forms (Waipe Flow)</b><br><span class="leve">rotina agendada envia os Aptos e marca "Enviado ao Financeiro"</span></td><td class="num"><span class="selo ${filaWaipe?'amarelo':'verde'}">${filaWaipe} na fila</span></td></tr>
+        <tr><td><b>Envio ao Forms do Financeiro</b><br><span class="leve">${filaWaipe?`${filaWaipe} apto${filaWaipe===1?'':'s'} para enviar`:'nenhum apto na fila'}</span></td><td class="num"><button class="btn ${filaWaipe?'prim':'sec'} peq" type="button" ${filaWaipe?'':'disabled'} onclick="abrirForms()">Ver e enviar</button></td></tr>
       </table>
       <div class="mini" style="margin-top:8px">Lotes pequenos para não bloquear o número: no máximo 5 por clique.</div>
     </div>
@@ -587,7 +587,7 @@ function renderFechamento(casos){
   const conf=dados.config.ultimaConferencia;if(conf?.resumo)nv=conf.resumo.naoVerificados||0;
   const porPag=casos.filter((c)=>c.painel?.aceitePor==='pagamento').length;
   const soma=(l)=>l.reduce((t,c)=>t+c.calc.final.reajuste,0);
-  const pend=[...cont.gerado_sem_reajuste,...cont.pago_sem_reajuste];
+  const pend=daLista('menor'),semBol=daLista('nao_gerado'),canc=daLista('cancelados');
   const pagoOk=pend.filter((c)=>c.status==='efetivado'&&Number.isFinite(c.painel.boleto.reajustePago));
   const mesAtual=dados.meses.find((x)=>x.mes===mesSel);
   return `<div class="kvs" style="margin-bottom:10px"><div class="kv"><small>Incremento do mês ${/fecha/.test(mesAtual?.estado)?'(boletos com reajuste pagos)':'(previsto: reajustes já aceitos)'}</small><b style="color:var(--green)">+${reais(mesAtual?.incremento)}</b></div></div><table>
@@ -595,19 +595,22 @@ function renderFechamento(casos){
     <tr ${abre('pagamento',{length:porPag})}><td><b>Pagou o valor reajustado sem ter aceitado</b><br><span class="leve">conta como aceite; sem Forms vai para Apto, com Forms vai para Efetivado</span></td><td class="num"><span class="selo azul">${porPag}</span></td></tr>
     <tr ${abre('menor',pend)}><td><b>Boleto gerado sem reajuste ou com reajuste menor</b><br><span class="leve">pendência para o Financeiro, com o valor certo${pagoOk.length?`. ${pagoOk.length} com ok e já pago${pagoOk.length===1?'':'s'}: +${reais(pagoOk.reduce((t,c)=>t+c.painel.boleto.reajustePago,0))} no incremento`:''}</span></td><td class="num">${seloConferir(pend,'vermelho')}</td></tr>
     <tr ${abre('a_vencer',cont.gerado_reajustado)}><td><b>Boleto com reajuste a vencer</b></td><td class="num"><span class="selo">${cont.gerado_reajustado.length}</span></td></tr>
-    <tr ${abre('nao_gerado',cont.nao_gerado)}><td><b>Boleto ainda não gerado</b><br><span class="leve">${cont.nao_gerado.filter((c)=>foiAoFinanceiro(c)).length} de ${cont.nao_gerado.length} já tinham ido ao Financeiro</span></td><td class="num">${seloConferir(cont.nao_gerado,'amarelo')}</td></tr>
+    <tr ${abre('nao_gerado',semBol)}><td><b>Boleto ainda não gerado</b><br><span class="leve">${semBol.filter((c)=>foiAoFinanceiro(c)).length} de ${semBol.length} já tinham ido ao Financeiro</span></td><td class="num">${seloConferir(semBol,'amarelo')}</td></tr>
+    ${canc.length?`<tr ${abre('cancelados',canc)}><td><b>Cancelados no LondriConnect</b><br><span class="leve">não contam como pendência; falta mover para "Não aceitou"</span></td><td class="num"><span class="selo vermelho">${canc.length}</span></td></tr>`:''}
     <tr><td><b>Não verificado</b> <span class="leve">(falha na consulta, não conta como "não encontrado")</span></td><td class="num"><span class="selo">${nv}</span></td></tr>
   </table>${pendenciasFinanceiro().length?`<div class="linha-acoes"><button class="btn sec peq" type="button" onclick="copiarPendencias()">Copiar ${pendenciasFinanceiro().length} pendência(s) para o Financeiro</button><span class="mini">Boletos menores e não gerados, sem os que já têm ok.</span></div>`:''}`;
 }
 // Listas do fechamento: cada item abre os clientes, e o que foi conferido
 // recebe um "ok" com o motivo e sai da contagem de pendências.
 const SIT_MENOR=['gerado_sem_reajuste','pago_sem_reajuste'];
+const foraPorCancelar=(c)=>!!c.painel?.cancelado&&c.status!=='efetivado';
 const LISTAS_BOLETO={
   pagos:{t:'Boleto com reajuste pago',f:(s)=>s==='pago_reajustado'},
   pagamento:{t:'Pagou o valor reajustado sem ter aceitado',f:(s,c)=>c.painel?.aceitePor==='pagamento'},
-  menor:{t:'Boleto sem reajuste ou com reajuste menor',f:(s)=>SIT_MENOR.includes(s),motivos:['Renegociação com o gerente de contas','Retenção de imposto','Outro motivo'],dica:'Se o valor menor estiver certo, marque "Está certo" e diga o motivo. Com ok e já pago, o cliente vai para Efetivado e soma no incremento. O que ficar sem ok é pendência para o Financeiro.'},
+  menor:{t:'Boleto sem reajuste ou com reajuste menor',f:(s,c)=>SIT_MENOR.includes(s)&&!foraPorCancelar(c),motivos:['Renegociação com o gerente de contas','Retenção de imposto','Outro motivo'],dica:'Se o valor menor estiver certo, marque "Está certo" e diga o motivo. Com ok e já pago, o cliente vai para Efetivado e soma no incremento. O que ficar sem ok é pendência para o Financeiro.'},
   a_vencer:{t:'Boleto com reajuste a vencer',f:(s)=>s==='gerado_reajustado'},
-  nao_gerado:{t:'Boleto ainda não gerado',f:(s)=>s==='nao_gerado',motivos:['Vencimento combinado para outra data','Outro motivo'],dica:'Se o vencimento foi combinado para depois, marque "Está certo" com a data. Se a data passar e o boleto não existir, o cliente volta para a lista.'},
+  cancelados:{t:'Cancelados no LondriConnect',f:(s,c)=>foraPorCancelar(c)&&c.status!=='não aceitou',dica:'O cadastro destes clientes está como "Cancelado" no LondriConnect. Eles não contam como pendência. Ao mover para "Não aceitou", o cliente sai do fluxo e continua contando nos que não renovaram.'},
+  nao_gerado:{t:'Boleto ainda não gerado',f:(s,c)=>s==='nao_gerado'&&!foraPorCancelar(c),motivos:['Vencimento combinado para outra data','Outro motivo'],dica:'Se o vencimento foi combinado para depois, marque "Está certo" com a data. Se a data passar e o boleto não existir, o cliente volta para a lista.'},
 };
 const foiAoFinanceiro=(c)=>/^enviado/i.test(c.forms||'')||['enviado ao financeiro','efetivado'].includes(c.status);
 const hojeIso=()=>new Date(Date.now()-3*3600e3).toISOString().slice(0,10);
@@ -648,9 +651,61 @@ function desenharBoletos(){
   const md=document.getElementById('modal'),pos=md.querySelector('.corpo')?.scrollTop||0;
   md.innerHTML=`<div class="cab" style="padding-bottom:14px"><div class="cab-linha"><div><h2 id="titulo-card">${L.t} · ${esc(dados.rotulo)}</h2><div class="sub">${L.dica||`${todos.length} cliente(s).`}</div></div><div class="cab-dados"><button class="x" type="button" aria-label="Fechar" onclick="fecharCard()">✕</button></div></div></div>
     <div class="corpo">${L.motivos?`<h3 class="sub-lista">A conferir · ${pend.length}</h3>`:''}${pend.length?tab(pend):'<div class="mini">Nada a conferir aqui.</div>'}${oks.length?`<h3 class="sub-lista" style="margin-top:18px">Conferidos, está certo · ${oks.length}</h3>${tab(oks)}`:''}</div>
-    <div class="rodape"><span class="msg"></span><button class="btn sec" type="button" ${pend.length?'':'disabled'} onclick="copiarLista()">Copiar lista${L.motivos?' a conferir':''}</button><button class="btn prim" type="button" onclick="fecharCard()">Fechar</button></div>`;
+    <div class="rodape"><span class="msg"></span>${k==='cancelados'&&todos.length?`<button class="btn prim" type="button" onclick="moverCancelados(this)">Mover ${todos.length} para "Não aceitou"</button>`:''}<button class="btn sec" type="button" ${pend.length?'':'disabled'} onclick="copiarLista()">Copiar lista${L.motivos?' a conferir':''}</button><button class="btn prim" type="button" onclick="fecharCard()">Fechar</button></div>`;
   md.querySelector('.corpo').scrollTop=pos;
   if(editando)document.getElementById('ok-motivo')?.focus();
+}
+/** Repete a chamada até acabar a fila, esperando o limite do ClickUp entre os lotes. */
+async function emLotes(acao,corpo,btn,somar){
+  for(let i=0;i<60;i++){
+    let r;
+    try{r=await apiPost(acao,corpo);}
+    catch(e){if(e.code!=='limite_clickup')throw e;r={restantes:1,esperarSegundos:e.espera||60};}
+    const andou=somar(r);
+    if(!r.restantes||(!andou&&!r.esperarSegundos))return;
+    for(let s=r.esperarSegundos||1;s>0;s--){btn.textContent=`Próximo lote em ${s}s`;await new Promise((ok)=>setTimeout(ok,1000));}
+    btn.textContent='Continuando…';
+  }
+}
+async function moverCancelados(btn){
+  const n=daLista('cancelados').length;
+  if(!confirm(`Mover ${n} cliente(s) cancelado(s) no LondriConnect para "Não aceitou"? Nenhuma mensagem é enviada.`))return;
+  btn.disabled=true;btn.textContent='Movendo…';let feitos=0,falhas=0;
+  try{await emLotes('cancelados-renovacao',{mes:mesSel},btn,(r)=>{feitos+=r.movidos||0;falhas=r.falhas||0;return r.movidos;});toast(`${feitos} cliente(s) movidos para "Não aceitou".${falhas?` ${falhas} não foram gravados: tente de novo.`:''}`,!!falhas);}
+  catch(e){toast(e.message,true);}
+  fecharCard();carregar();
+}
+// ── Envio dos Aptos ao Forms do Financeiro ───────────────
+const formsDuvida=(c)=>/^(enviando|conferir)/i.test(c.forms||'');
+const filaForms=()=>{const l=dados.casos.filter((c)=>c.status==='apto');return {duvida:l.filter(formsDuvida),prontos:l.filter((c)=>!formsDuvida(c)&&!canceladoNoPortal(c)&&!c.formsFalta?.length),falta:l.filter((c)=>!formsDuvida(c)&&(canceladoNoPortal(c)||c.formsFalta?.length))};};
+function abrirForms(){
+  const {prontos,falta,duvida}=filaForms(),md=document.getElementById('modal');
+  const cli=(c)=>`<button class="link-cliente" type="button" onclick="abrirCard('${c.id}','financeiro')">${esc(c.razao)}</button>`;
+  const tab=(l,col)=>`<div class="rola"><table class="tabela-email"><tbody>${l.map((c)=>`<tr><td>${cli(c)}</td><td class="num">${reais(c.calc.final.nova)}</td><td>${col(c)}</td></tr>`).join('')}</tbody></table></div>`;
+  document.getElementById('overlay').classList.remove('oculto');
+  md.innerHTML=`<div class="cab" style="padding-bottom:14px"><div class="cab-linha"><div><h2 id="titulo-card">Envio ao Forms do Financeiro · ${esc(dados.rotulo)}</h2><div class="sub">Cada cliente vira uma resposta no Forms "Comercial - Financeiro - CS" e vai para "Enviado ao Financeiro".</div></div><div class="cab-dados"><button class="x" type="button" aria-label="Fechar" onclick="fecharCard()">✕</button></div></div></div>
+    <div class="corpo"><h3 class="sub-lista">Prontos para enviar · ${prontos.length}</h3>${prontos.length?tab(prontos,(c)=>/^erro/i.test(c.forms||'')?`<span class="selo vermelho">${esc(c.forms)}</span>`:c.formsVencimento&&c.formsVencimento<hojeIso()?`<span class="selo amarelo">1º vencimento ${isoBr(c.formsVencimento)} já passou</span>`:'<span class="selo verde">Completo</span>'):'<div class="mini">Nenhum cliente pronto.</div>'}
+    ${falta.length?`<h3 class="sub-lista" style="margin-top:18px">Faltam dados · ${falta.length}</h3>${tab(falta,(c)=>`<span class="selo vermelho">${canceladoNoPortal(c)?'Cancelado no LondriConnect':'Falta: '+esc(c.formsFalta.join(', '))}</span>`)}`:''}
+    ${duvida.length?`<h3 class="sub-lista" style="margin-top:18px">Confirmar com o Financeiro se chegou · ${duvida.length}</h3><div class="mini">O Google não confirmou estes envios. Para não duplicar, eles não são reenviados sozinhos.</div>${tab(duvida,(c)=>`<button class="btn sec peq" type="button" onclick="resolverForms('${c.id}',true,this)">Chegou</button> <button class="btn sec peq" type="button" onclick="resolverForms('${c.id}',false,this)">Não chegou, enviar de novo</button>`)}`:''}</div>
+    <div class="rodape"><span class="msg"></span><button class="btn sec" type="button" onclick="fecharCard()">Fechar</button><button class="btn prim" type="button" ${prontos.length?'':'disabled'} onclick="enviarForms(this)">Enviar ${prontos.length} ao Financeiro</button></div>`;
+}
+const avisoForms=(env,falhas)=>toast(`${env} enviado(s) ao Financeiro.${falhas.length?` Com problema: ${falhas.map((x)=>`${x.razao} (${x.erro})`).join('; ')}.`:''}`,falhas.length>0);
+async function enviarForms(btn){
+  const n=filaForms().prontos.length;
+  if(!confirm(`Enviar ${n} cliente(s) ao Forms do Financeiro? O Financeiro recebe na hora, e o envio não pode ser desfeito por aqui.`))return;
+  btn.disabled=true;btn.textContent='Enviando…';let env=0;const falhas=[];
+  try{await emLotes('enviar-forms-renovacao',{mes:mesSel},btn,(r)=>{env+=r.enviados?.length||0;falhas.push(...(r.falhas||[]));return r.enviados?.length;});avisoForms(env,falhas);}
+  catch(e){toast(`${env?`${env} enviado(s) antes do erro. `:''}${e.message}`,true);}
+  fecharCard();carregar();
+}
+async function resolverForms(id,chegou,btn){
+  if(!chegou&&!confirm('Confirmou com o Financeiro que não chegou? O cliente será enviado de novo ao Forms.'))return;
+  btn.disabled=true;
+  try{
+    if(chegou){await apiPost('salvar-renovacao',{id,status:'enviado ao financeiro',registro:'Envio ao Forms confirmado com o Financeiro.'});toast('Marcado como enviado.');}
+    else{const r=await apiPost('enviar-forms-renovacao',{mes:mesSel,reenviar:id});avisoForms(r.enviados.length,r.falhas);}
+    fecharCard();carregar();
+  }catch(e){toast(e.message,true);btn.disabled=false;}
 }
 function copiarLista(){const k=listaBol.k;copiarLinhas(daLista(k).filter((c)=>!LISTAS_BOLETO[k].motivos||!okValido(c)),'Lista copiada.');}
 function camposOk(){const m=document.getElementById('ok-motivo').value,d=document.getElementById('ok-data');if(d)d.classList.toggle('oculto',m==='Outro motivo');document.getElementById('ok-nota').placeholder=m==='Outro motivo'?'Escreva o motivo':'Opcional';}
@@ -715,7 +770,7 @@ function cardHtml(c,perda){
   if(c.painel?.proposta&&c.status==='proposta do cliente')tags.push(`<span class="selo amarelo">${c.painel.contra?'Contraproposta '+reais(c.painel.contra.valor):'Propôs '+reais(c.painel.proposta.valor)}</span>`);
   if(c.painel?.inadimplencia?.parcelas)tags.push(`<span class="selo vermelho">${c.painel.inadimplencia.parcelas} em aberto</span>`);
   if(c.painel?.abriuEm&&SEM_RESPOSTA.has(c.status))tags.push('<span class="selo azul">Abriu o link</span>');
-  if(canceladoNoPortal(c))tags.push('<span class="selo vermelho">Cancelado no Portal</span>');
+  if(canceladoNoPortal(c))tags.push('<span class="selo vermelho">Cancelado</span>');
   if(c.painel?.os?.grupo)tags.push(`<span class="selo">Grupo · ${c.painel.os.grupo.empresas.length} empresas</span>`);
   if(c.painel?.diagnostico)tags.push('<span class="selo roxo">Quer diagnóstico</span>');
   const nova=c.status==='proposta do cliente'&&c.painel?.proposta&&!c.painel?.contra;
@@ -728,7 +783,7 @@ function cardHtml(c,perda){
 async function dispararLote(btn){
   if(!confirm('Disparar o próximo lote de WhatsApp (até 5 mensagens) pelo número do uTalk?'))return;
   btn.disabled=true;
-  try{const r=await apiPost('disparar-lote-renovacao',{mes:mesSel,quantidade:5});toast(`${r.enviados.length} enviada(s)${r.falhas.length?`, ${r.falhas.length} com falha`:''}. Restam ${r.restantes} na fila${r.semWhats?` e ${r.semWhats} sem WhatsApp`:''}.`,r.falhas.length>0);await carregar();}
+  try{const r=await apiPost('disparar-lote-renovacao',{mes:mesSel,quantidade:5});toast(`${r.enviados.length} enviada(s)${r.falhas.length?`, ${r.falhas.length} com falha`:''}. Restam ${r.restantes} na fila${r.semWhats?` e ${r.semWhats} sem WhatsApp`:''}.${r.cancelados?` ${r.cancelados} cancelado(s) no LondriConnect não receberam.`:''}`,r.falhas.length>0);await carregar();}
   catch(e){toast(e.message,true);btn.disabled=false;}
 }
 // Conferência de boletos em lotes: o ClickUp limita as gravações por minuto,
@@ -789,7 +844,7 @@ const paraEnviar=()=>listaMail.linhas.filter((x)=>!x.envio&&x.email&&!cancMail(x
 const cancMail=(id)=>{const c=casoPorId(id);return c&&canceladoNoPortal(c);};
 function desenharListaEmail(){
   const l=listaMail.linhas,n=paraEnviar().length,sem=l.filter((x)=>!x.email).length;
-  const situacao=(x)=>x.erro?`<span class="selo vermelho">${esc(x.erro)}</span>`:!x.envio&&cancMail(x.id)?'<span class="selo vermelho">Cancelado no Portal</span>':!x.envio?(x.email?'<span class="selo">A enviar</span>':'<span class="selo vermelho">Sem e-mail</span>'):x.envio.clicouEm?`<span class="selo verde">Clicou em ${dataBr(x.envio.clicouEm)}</span>`:x.envio.abriuEm?`<span class="selo azul">Abriu em ${dataBr(x.envio.abriuEm)}</span>`:`<span class="selo amarelo">Enviado em ${dataBr(x.envio.em)}</span>`;
+  const situacao=(x)=>x.erro?`<span class="selo vermelho">${esc(x.erro)}</span>`:!x.envio&&cancMail(x.id)?'<span class="selo vermelho">Cancelado</span>':!x.envio?(x.email?'<span class="selo">A enviar</span>':'<span class="selo vermelho">Sem e-mail</span>'):x.envio.clicouEm?`<span class="selo verde">Clicou em ${dataBr(x.envio.clicouEm)}</span>`:x.envio.abriuEm?`<span class="selo azul">Abriu em ${dataBr(x.envio.abriuEm)}</span>`:`<span class="selo amarelo">Enviado em ${dataBr(x.envio.em)}</span>`;
   document.getElementById('modal').innerHTML=`<div class="cab" style="padding-bottom:14px"><div class="cab-linha"><div><h2 id="titulo-card">E-mail de renovação · ${esc(dados.rotulo)}</h2><div class="sub">Quem recebeu WhatsApp há mais de ${listaMail.dias} dias sem responder, e quem não tem celular. Sai pelo Gmail conectado, com o nome "${esc(listaMail.remetente)}".</div></div><div class="cab-dados"><button class="fechar" type="button" aria-label="Fechar" onclick="fecharListaEmail()">✕</button></div></div></div>
     <div class="corpo"><table class="tabela-email"><thead><tr><th>Razão social</th><th>Plano</th><th class="num">Nova mensalidade</th><th>E-mail</th><th>Situação</th></tr></thead><tbody>${l.map((x)=>`<tr><td>${esc(x.razao)}</td><td>${esc(x.plano)}</td><td class="num">${reais(x.nova)}</td><td>${esc(x.email)}</td><td>${situacao(x)}</td></tr>`).join('')||'<tr><td colspan="5" class="mini">Ninguém na lista agora.</td></tr>'}</tbody></table></div>
     <div class="rodape"><span class="msg" role="status" id="mail-msg">${enviandoMail?esc(enviandoMail.texto):`${n} para enviar${sem?` · ${sem} sem e-mail cadastrado`:''}`}</span>${enviandoMail?`<button class="btn sec" type="button" onclick="enviandoMail.parar=true;this.disabled=true;this.textContent='Parando…'">Parar</button>`:`<button class="btn prim" type="button" ${n?'':'disabled'} onclick="enviarEmails()">Enviar para ${n} cliente${n===1?'':'s'}</button>`}</div>`;
@@ -1234,7 +1289,7 @@ async function contatosOsCard(btn){
   catch(e){toast(e.message,true);btn.disabled=false;}
 }
 
-const canceladoNoPortal=(c)=>/^cancelad/i.test(c.painel?.os?.situacao||'');
+const canceladoNoPortal=(c)=>!!c.painel?.cancelado||/^cancelad/i.test(c.painel?.os?.situacao||'');
 const nomeChave=(n)=>String(n||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 /** Card de renovação de uma empresa do grupo, em qualquer mês carregado. */
 function renovacaoDaEmpresa(e){
@@ -1384,7 +1439,7 @@ function salvarForms(btn){
 }
 function abaFinanceiro(){
   const c=aberto.caso,f=aberto.forms,b=c.painel?.boleto,nomes=f.nomes,foi=/^enviado/i.test(c.forms||'')||['enviado ao financeiro','efetivado'].includes(c.status);
-  return `<div class="grade"><div class="bloco"><h3>Forms Financeiro <span class="dica">o que a rotina do Waipe envia quando o card está Apto</span><span class="dir">${foi?'<span class="selo verde">Enviado</span>':f.falta.length?`<span class="selo vermelho">Falta: ${esc(f.falta.join(', '))}</span>`:'<span class="selo verde">Completo</span>'}</span></h3>
+  return `<div class="grade"><div class="bloco"><h3>Forms Financeiro <span class="dica">o que vai ao Financeiro quando o card está Apto</span><span class="dir">${foi?'<span class="selo verde">Enviado</span>':f.falta.length?`<span class="selo vermelho">Falta: ${esc(f.falta.join(', '))}</span>`:'<span class="selo verde">Completo</span>'}</span></h3>
     ${foi?'<div class="aviso">Este card já foi enviado ao Financeiro. Editar aqui atualiza só o painel: avise o Financeiro sobre a mudança.</div>':''}
     ${formsEd?'<div class="mini">Mudar a mensalidade (MRR) também muda o valor da renovação no card, e a conferência do boleto passa a esperar o novo valor.</div>':''}
     <table class="forms">${Object.entries(f.colunas).map(([k,v])=>`<tr><td>${k}</td><td>${esc(nomes[k]||k)}${f.editados.includes(k)?' <span class="selo amarelo">editado</span>':''}</td><td>${formsEd?campoForms(k,v):esc(FORMS_MOEDA.has(k)?reais(v):v)}${formsEd&&f.editados.includes(k)?`<button class="btn sec peq" type="button" style="margin-top:4px" onclick="gravarForms({${k}:null},this)">Voltar ao automático</button>`:''}</td></tr>`).join('')}</table>

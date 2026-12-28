@@ -211,6 +211,11 @@ para escritório contábil quando o cliente usa o Unique. Dá para ir direto à 
   valor (Gestor ou Unique), e os outros produtos seguem na observação. O plano do Simplaz também vai na
   observação, porque a opção "Simplaz" do Forms não leva à pergunta do plano.
 
+- **Envio pelo painel (28/12/2026):** "Ver e enviar", em Disparos e rotinas, manda os Aptos completos direto ao
+  Forms (`api/_lib/renovacao-forms.js`) e move para "Enviado ao Financeiro". O card é marcado "Enviando" antes do
+  envio. Sem confirmação do Google, fica em "Confirmar com o Financeiro se chegou" e nunca é reenviado sozinho.
+  A rotina do Waipe abaixo não foi criada; os endpoints dela continuam disponíveis.
+
 - **Rotina agendada no Waipe Flow**, nos dias e horários escolhidos:
   1. busca os Aptos no CS Hub;
   2. envia cada um ao Forms "Comercial - Financeiro - CS", de 10 em 10;
@@ -264,6 +269,9 @@ Saídas: Não aceitou (com card em Cancelamentos), Inadimplente fora do fluxo.
 - **Funil do mês:** base → WhatsApp enviado → abriu o link → respondeu → aceitou → enviado ao
   Financeiro → boleto pago, com as saídas ao lado (não aceitou, proposta esperando, negociação
   interna, inadimplente fora do fluxo).
+- **Cadastro duplicado e cancelados na conferência:** sem boleto no cadastro do card, a conferência procura nos
+  outros cadastros do mesmo CNPJ e corrige o card. Cliente "Cancelado" no LondriConnect (`painel.cancelado`) sai das
+  pendências, vai para uma lista própria com "Mover para Não aceitou" e não entra no lote de WhatsApp nem no Forms.
 - **Situação do mês:** A iniciar → Fluxo rodando → Em fechamento → Fechado. Conferir boletos não muda a
   situação. O mês entra em fechamento quando ele chega e não há mais cliente para comunicar, responder ou enviar
   ao Financeiro. "Fechado" é marcado pela gestão no bloco Fechamento (OUT/26 e NOV/26 já nasceram fechados).

@@ -36,6 +36,8 @@ import { PARAMETROS_PADRAO, parametros, formatar } from './renovacao-calculo.js'
 import { catalogoDeItens, linhasDaTabela } from './renovacao-precos.js';
 import {
   boletosDaRenovacao,
+  boletosDeOutrosCadastros,
+  docsCancelados,
   boletosDoCliente,
   contagemProximos,
   formaPagamento,
@@ -74,6 +76,7 @@ import {
   opcaoPorNome,
   urlDoLink,
 } from './renovacao-nucleo.js';
+import { divergencia, enviarAoForms, faltaParaEnviar, lerForms } from './renovacao-forms.js';
 import { celularDoChatUtalk, telefoneParaE164 } from './umbler.js';
 import {
   ErroEmailRenovacao,
@@ -93,6 +96,7 @@ export const ACOES_PAINEL_RENOVACAO = new Set([
   'obter-renovacao', 'salvar-renovacao', 'atualizar-itens-renovacao', 'link-renovacao', 'whatsapp-renovacao',
   'disparar-lote-renovacao', 'responder-proposta-renovacao', 'contatos-os-renovacao', 'atualizar-boletos-renovacao',
   'email-renovacao', 'enviar-email-renovacao', 'notificacoes-renovacao', 'previa-renovacao',
+  'enviar-forms-renovacao', 'cancelados-renovacao',
 ]);
 
 const { brl, r2 } = formatar;
@@ -142,6 +146,12 @@ function situacaoValidacao(caso, excecoes, calc, config) {
 }
 const liberado = (proj) => ['ok', 'validado'].includes(proj.validacao?.situacao);
 
+/** O que a lista de envio ao Forms precisa mostrar de cada Apto. */
+function dadosDoEnvio(caso, calc) {
+  const f = colunasForms(caso, calc);
+  return { formsFalta: faltaParaEnviar(f), formsVencimento: String(f.colunas.M || '').split('/').reverse().join('-') };
+}
+
 function projetar(caso, config, compartilhado) {
   const calc = calculoDoCaso(caso, config);
   const excecoes = [...calc.excecoes];
@@ -149,6 +159,7 @@ function projetar(caso, config, compartilhado) {
   return {
     ...caso,
     excecoes,
+    ...(caso.status === ETAPA.apto ? dadosDoEnvio(caso, calc) : {}),
     validacao: situacaoValidacao(caso, excecoes, calc, config),
     boletoCerto: r2(calc.final.nova * mensalidadesPorBoleto(caso.painel?.contrato)),
     calc: {
@@ -860,8 +871,8 @@ async function whatsapp(req, res, sessao) {
   return res.status(200).json({ ok: true, caso: projetar(atualizado, config) });
 }
 
-/** O Portal, pelo Londrisoft OS, mostra este cliente como cancelado: fica fora dos disparos em lote. */
-const canceladoNoPortal = (c) => /^cancelad/i.test(c.painel?.os?.situacao || '');
+/** Cliente cancelado (LondriConnect ou Portal pelo Londrisoft OS): fica fora dos disparos em lote. */
+const canceladoNoPortal = (c) => !!c.painel?.cancelado || /^cancelad/i.test(c.painel?.os?.situacao || '');
 
 /** Próximo lote de WhatsApp do mês (botão do painel ou rotina do Waipe). */
 export async function dispararLote(mes, quantidade, autor) {
@@ -869,7 +880,11 @@ export async function dispararLote(mes, quantidade, autor) {
   const config = await configDoMes(mes, m);
   if (!config.fluxoIniciado) return { erro: [409, 'fluxo_nao_iniciado', 'Inicie o fluxo automático do mês antes do disparo.'] };
   const { casos } = await carregarLista();
-  const fila = casos.filter((c) => c.mes === mes && c.status === ETAPA.pronto && contatosComWhats(c).length && !canceladoNoPortal(c));
+  const prontos = casos.filter((c) => c.mes === mes && c.status === ETAPA.pronto && contatosComWhats(c).length && !canceladoNoPortal(c));
+  // Consulta na hora: o cliente pode ter cancelado depois da última leitura.
+  const cancelados = await docsCancelados(prontos.map((c) => c.cnpj)).catch(() => null);
+  if (!cancelados) return { erro: [502, 'londriconnect', 'Não foi possível conferir os cancelados no LondriConnect. Tente de novo.'] };
+  const fila = prontos.filter((c) => !cancelados.has(c.cnpj));
   const semWhats = casos.filter((c) => c.mes === mes && c.status === ETAPA.pronto && !contatosComWhats(c).length).length;
   const enviados = [];
   const falhas = [];
@@ -891,7 +906,7 @@ export async function dispararLote(mes, quantidade, autor) {
       falhas.push(c.razao);
     }
   }
-  return { ok: true, enviados, falhas, restantes: Math.max(0, fila.length - enviados.length - falhas.length), semWhats };
+  return { ok: true, enviados, falhas, restantes: Math.max(0, fila.length - enviados.length - falhas.length), semWhats, cancelados: prontos.length - fila.length };
 }
 
 async function lote(req, res, sessao) {
@@ -1055,10 +1070,20 @@ const COTA_RESERVADA = 25; // fica para o resto do CS Hub
 const CHAMADAS_POR_LOTE = 60;
 const LOTE_BOLETOS_MS = 40 * 1000;
 
-/** O que a conferência encontrou e o que falta gravar. Não grava nada. */
-export function planejarConferencia(casos, porCliente, mes, config, agora = Date.now()) {
+/** Boletos do outro cadastro do mesmo CNPJ que melhor batem com a nova mensalidade. */
+function melhorCadastro(lista, mes, nova, fator) {
+  const dif = (x) => Math.min(...x.boletos.map((b) => Math.abs(b.valor - nova * fator)));
+  return (lista || []).map((x) => ({ ...x, boletos: boletosDoMes(x.boletos, mes, nova, fator) })).filter((x) => x.boletos.length).sort((a, b) => dif(a) - dif(b))[0] || null;
+}
+
+/**
+ * O que a conferência encontrou e o que falta gravar. Não grava nada.
+ * `outros` = boletos em outros cadastros do CNPJ; `cancelados` = CNPJs
+ * cancelados no LondriConnect (null = não foi possível consultar).
+ */
+export function planejarConferencia(casos, porCliente, mes, config, agora = Date.now(), { outros = new Map(), cancelados = null } = {}) {
   const alvo = conferiveis(casos);
-  const resumo = { verificados: alvo.length, naoVerificados: 0, pagos: 0, pagosSemAceite: 0, pendencias: 0, semBoleto: 0 };
+  const resumo = { verificados: alvo.length, naoVerificados: 0, pagos: 0, pagosSemAceite: 0, pendencias: 0, semBoleto: 0, cancelados: 0 };
   const mudancas = [];
   for (const c of alvo) {
     const atual = c.painel.boleto || null;
@@ -1069,13 +1094,22 @@ export function planejarConferencia(casos, porCliente, mes, config, agora = Date
     }
     const calc = calculoDoCaso(c, config);
     const fator = mensalidadesPorBoleto(c.painel.contrato);
-    const s = situacaoBoleto(boletosDoMes(porCliente.get(c.painel.clienteId), mes, calc.final.nova, fator), calc.final.nova, vencimentoNoMes(c.painel.primeiroVencimento, mes), calc.atual, fator);
-    if (s.situacao === 'nao_gerado') resumo.semBoleto++;
+    let boletos = boletosDoMes(porCliente.get(c.painel.clienteId), mes, calc.final.nova, fator);
+    const outro = boletos.length ? null : melhorCadastro(outros.get(c.cnpj), mes, calc.final.nova, fator);
+    if (outro) boletos = outro.boletos;
+    const cancelado = cancelados ? cancelados.has(c.cnpj) : !!c.painel.cancelado;
+    const foraPorCancelar = cancelado && c.status !== ETAPA.efetivado;
+    const s = situacaoBoleto(boletos, calc.final.nova, vencimentoNoMes(c.painel.primeiroVencimento, mes), calc.atual, fator);
+    if (foraPorCancelar) resumo.cancelados++;
+    else if (s.situacao === 'nao_gerado') resumo.semBoleto++;
     const ok = c.painel.boletoOk;
     const pagoComOk = foiAoFinanceiro(c) ? reajusteComOk(ok, s, calc) : null;
     const okVale = ok?.tipo === 'menor' && Math.abs((ok.valor || 0) - (s.valor || 0)) < 0.01;
-    if ((s.situacao === 'gerado_sem_reajuste' || s.situacao === 'pago_sem_reajuste') && !okVale) resumo.pendencias++;
+    if ((s.situacao === 'gerado_sem_reajuste' || s.situacao === 'pago_sem_reajuste') && !okVale && !foraPorCancelar) resumo.pendencias++;
     const painel = { ...c.painel, boleto: { ...s, ...(pagoComOk !== null ? { reajustePago: pagoComOk } : {}), verificadoEm: agora } };
+    if (outro) painel.clienteId = outro.clienteId;
+    if (cancelado) painel.cancelado = true;
+    else delete painel.cancelado;
     let status = null;
     if (pagoComOk !== null) {
       resumo.pagos++;
@@ -1101,7 +1135,7 @@ export function planejarConferencia(casos, porCliente, mes, config, agora = Date
       status = foiAoForms ? ETAPA.efetivado : ETAPA.apto;
       if (status === c.status) status = null;
     }
-    const igual = atual && JSON.stringify({ ...painel.boleto, verificadoEm: 0 }) === JSON.stringify({ ...atual, verificadoEm: 0 });
+    const igual = atual && painel.clienteId === c.painel.clienteId && !!painel.cancelado === !!c.painel.cancelado && JSON.stringify({ ...painel.boleto, verificadoEm: 0 }) === JSON.stringify({ ...atual, verificadoEm: 0 });
     if (igual && !status) continue;
     mudancas.push({ caso: c, painel, status, extra, custo: 1 + (status ? 3 : 0) + (extra.assinatura ? 1 : 0) });
   }
@@ -1144,6 +1178,81 @@ export async function gravarLoteBoletos(mudancas, gravar, { cota = cotaClickUp, 
   return { gravados, falhas, esperar };
 }
 
+/** Move para "Não aceitou" quem a conferência achou cancelado, em lotes. */
+async function moverCancelados(req, res, sessao) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const mes = String(corpo.mes || '');
+  if (!mesValido(mes)) return erro(res, 400, 'mes', 'Mês inválido.');
+  const { casos, configs, m } = await carregarLista();
+  const marcados = casos.filter((c) => c.mes === mes && c.painel?.cancelado && c.status !== ETAPA.naoAceitou && c.status !== ETAPA.efetivado);
+  const cancelados = await docsCancelados(marcados.map((c) => c.cnpj)).catch(() => null);
+  if (!cancelados) return erro(res, 502, 'londriconnect', 'Não foi possível conferir os cancelados no LondriConnect. Tente de novo.');
+  const fila = marcados.filter((c) => cancelados.has(c.cnpj)).map((caso) => ({ caso, custo: 3 }));
+  const lote = await gravarLoteBoletos(fila, (x) => gravarCaso(x.caso, m, { status: ETAPA.naoAceitou, config: configs[mes] || {}, autor: `${assinatura(sessao)} (cancelado no LondriConnect)` }));
+  const restantes = fila.length - lote.gravados - lote.falhas;
+  return res.status(200).json({ ok: true, movidos: lote.gravados, falhas: lote.falhas, restantes, esperarSegundos: restantes ? lote.esperar : 0 });
+}
+
+// ── Envio dos Aptos ao Forms do Financeiro ───────────────────────────────
+
+const FORMS_POR_CHAMADA = 5;
+/** Já enviado, em andamento ou com resultado duvidoso: não entra na fila. */
+const foraDaFilaForms = (c) => /^(enviado|enviando|conferir)/i.test(String(c.forms || ''));
+
+async function enviarForms(req, res, sessao) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const mes = String(corpo.mes || '');
+  if (!mesValido(mes)) return erro(res, 400, 'mes', 'Mês inválido.');
+  // `reenviar`: um card com resultado duvidoso que a gestão conferiu no Financeiro.
+  const reenviar = corpo.reenviar ? String(corpo.reenviar) : '';
+  const { casos, configs, m } = await carregarLista();
+  const config = configs[mes] || {};
+  const pronto = (c) => c.status === ETAPA.apto && !c.painel?.cancelado && !faltaParaEnviar(colunasForms(c, calculoDoCaso(c, config))).length;
+  const fila = casos.filter((c) => c.mes === mes && pronto(c) && (reenviar ? c.id === reenviar && !/^enviado/i.test(c.forms || '') : !foraDaFilaForms(c)));
+  if (!fila.length) return res.status(200).json({ ok: true, enviados: [], falhas: [], restantes: 0 });
+  let forms;
+  try {
+    forms = await lerForms();
+  } catch (e) {
+    console.error(`[renovacao] forms: ${e?.message}`);
+    return erro(res, 502, 'forms_indisponivel', 'O Forms do Financeiro não abriu. Nada foi enviado. Tente de novo.');
+  }
+  const autor = `${assinatura(sessao)} (envio ao Forms)`;
+  const enviados = [];
+  const falhas = [];
+  let esperar = 0;
+  for (const c of fila.slice(0, FORMS_POR_CHAMADA)) {
+    if ((cotaClickUp().restante ?? 100) - 8 < COTA_RESERVADA) {
+      esperar = esperaDaCota(cotaClickUp());
+      break;
+    }
+    // Relê o card: outra pessoa pode ter enviado neste meio-tempo.
+    const atual = (await carregarCaso(c.id))?.caso;
+    if (!atual || !pronto(atual) || (!reenviar && foraDaFilaForms(atual)) || /^enviado/i.test(atual.forms || '')) continue;
+    const { colunas } = colunasForms(atual, calculoDoCaso(atual, config));
+    const mudou = divergencia(colunas, forms.opcoes);
+    if (mudou) {
+      falhas.push({ razao: c.razao, erro: mudou });
+      continue;
+    }
+    const quando = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+    // Marca antes de enviar: se algo cair no meio, o card fica para conferir, e não é reenviado.
+    await gravarCampo(c.id, m.ids.forms, `Enviando ${quando}`);
+    const r = await enviarAoForms(colunas, forms);
+    if (r.ok) {
+      await gravarCaso(atual, m, { status: ETAPA.enviado, config, extra: { forms: `Enviado ${quando}` }, autor, comentario: `Forms do Financeiro enviado pelo painel em ${quando}.` });
+      enviados.push(c.razao);
+    } else {
+      await gravarCaso(atual, m, { config, extra: { forms: r.recusado ? `Erro: ${r.recusado}` : `Conferir: ${r.duvida} em ${quando}` }, autor });
+      falhas.push({ razao: c.razao, erro: r.recusado || `${r.duvida}. Confira com o Financeiro se chegou` });
+    }
+  }
+  const feitos = enviados.length + falhas.length;
+  return res.status(200).json({ ok: true, enviados, falhas, restantes: falhas.length ? 0 : Math.max(0, fila.length - feitos), esperarSegundos: esperar });
+}
+
 async function atualizarBoletos(req, res, sessao) {
   const corpo = await corpoOuErro(req, res);
   if (!corpo) return undefined;
@@ -1153,14 +1262,19 @@ async function atualizarBoletos(req, res, sessao) {
   const config = configs[mes] || {};
   const doMes = casos.filter((c) => c.mes === mes);
   let porCliente;
+  let outros;
+  let cancelados;
   try {
-    porCliente = await boletosDaRenovacao(mes, conferiveis(doMes).map((c) => c.painel.clienteId));
+    const alvo = conferiveis(doMes);
+    [porCliente, cancelados] = await Promise.all([boletosDaRenovacao(mes, alvo.map((c) => c.painel.clienteId)), docsCancelados(alvo.map((c) => c.cnpj)).catch(() => null)]);
+    const semBoleto = alvo.filter((c) => c.cnpj && !(porCliente.get(c.painel.clienteId) || []).some((b) => b.vencimento >= `${mes}-01`));
+    outros = await boletosDeOutrosCadastros(mes, semBoleto.map((c) => ({ cnpj: c.cnpj, clienteId: c.painel.clienteId })));
   } catch (e) {
     console.error(`[renovacao] boletos ${mes}: ${e?.message}`);
     return res.status(200).json({ ok: true, falhou: true });
   }
   const agora = Date.now();
-  const { total, resumo, mudancas } = planejarConferencia(doMes, porCliente, mes, config, agora);
+  const { total, resumo, mudancas } = planejarConferencia(doMes, porCliente, mes, config, agora, { outros, cancelados });
   const autor = `${assinatura(sessao)} (conferência de boletos)`;
   const lote = await gravarLoteBoletos(mudancas, (x) => gravarCaso(x.caso, m, { painel: x.painel, status: x.status, config, extra: x.extra, autor }));
   const restantes = mudancas.length - lote.gravados;
@@ -1295,6 +1409,8 @@ export async function tratarPainelRenovacao(req, res, sessao, acao) {
   if (post && acao === 'contatos-os-renovacao') return contatosOs(req, res);
   if (post && acao === 'enviar-email-renovacao') return enviarEmail(req, res, sessao);
   if (post && acao === 'atualizar-boletos-renovacao') return atualizarBoletos(req, res, sessao);
+  if (post && acao === 'enviar-forms-renovacao') return enviarForms(req, res, sessao);
+  if (post && acao === 'cancelados-renovacao') return moverCancelados(req, res, sessao);
   if (get && acao === 'email-renovacao') return listaEmail(req, res);
   if (get && acao === 'notificacoes-renovacao') return notificacoes(res, sessao);
   if (post && acao === 'previa-renovacao') return previa(req, res);

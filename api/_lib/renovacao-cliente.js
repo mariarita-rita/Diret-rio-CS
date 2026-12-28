@@ -318,7 +318,7 @@ function chaveOk(req) {
 
 async function aptos(res) {
   const { casos, configs } = await carregarLista();
-  const lista = casos.filter((c) => c.status === ETAPA.apto && !/^enviado/i.test(String(c.forms || '')))
+  const lista = casos.filter((c) => c.status === ETAPA.apto && !/^(enviado|enviando|conferir)/i.test(String(c.forms || '')))
     .sort((a, b) => (a.etapaDesde || 0) - (b.etapaDesde || 0)).slice(0, 10)
     .map((c) => {
       const calc = calculoDoCaso(c, configs[c.mes] || {});

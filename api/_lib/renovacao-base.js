@@ -243,7 +243,7 @@ export function primeiroVencimento({ mes, forma, boletos = [], diaFechamento, me
 const ehCancelado = (status) => /^cancelad/i.test(String(status || '').trim());
 
 /** CNPJs/CPFs cancelados. Se houver mais de um cadastro, basta um não cancelado para o cliente ficar. */
-async function docsCancelados(docs) {
+export async function docsCancelados(docs) {
   const linhas = await emLotes('clientes', 'cnpj_cpf', docs, 'select=cnpj_cpf,status');
   const cancelados = new Set(linhas.filter((l) => ehCancelado(l.status)).map((l) => l.cnpj_cpf));
   for (const l of linhas) if (!ehCancelado(l.status)) cancelados.delete(l.cnpj_cpf);
@@ -394,6 +394,24 @@ export async function boletosDaRenovacao(mes, clienteIds) {
     });
   }
   return por;
+}
+
+/**
+ * Boletos em outros cadastros do mesmo CNPJ/CPF. O LondriConnect às vezes tem
+ * dois cadastros financeiros do cliente, e o card aponta para o que não tem boleto.
+ * @param {{ cnpj: string, clienteId: string }[]} clientes
+ * @returns {Promise<Map<string, { clienteId: string, boletos: object[] }[]>>} por CNPJ/CPF
+ */
+export async function boletosDeOutrosCadastros(mes, clientes) {
+  const out = new Map();
+  if (!clientes.length) return out;
+  const usado = new Map(clientes.map((c) => [c.cnpj, c.clienteId]));
+  const fin = await emLotes('financeiro_clientes', 'cnpj_cpf', [...usado.keys()], 'select=cliente_id,cnpj_cpf');
+  const outros = fin.map((f) => ({ clienteId: f.cliente_id, cnpj: String(f.cnpj_cpf || '').replace(/\D/g, '') })).filter((f) => usado.has(f.cnpj) && usado.get(f.cnpj) !== f.clienteId);
+  if (!outros.length) return out;
+  const por = await boletosDaRenovacao(mes, outros.map((o) => o.clienteId));
+  for (const o of outros) if (por.has(o.clienteId)) out.set(o.cnpj, [...(out.get(o.cnpj) || []), { clienteId: o.clienteId, boletos: por.get(o.clienteId) }]);
+  return out;
 }
 
 /** Boletos recentes e itens de um cliente só (botão "Atualizar produtos" do card). */
