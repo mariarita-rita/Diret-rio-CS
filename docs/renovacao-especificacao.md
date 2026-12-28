@@ -211,6 +211,10 @@ para escritório contábil quando o cliente usa o Unique. Dá para ir direto à 
   valor (Gestor ou Unique), e os outros produtos seguem na observação. O plano do Simplaz também vai na
   observação, porque a opção "Simplaz" do Forms não leva à pergunta do plano.
 
+- **Envio em lote (28/12/2026):** "Ver e enviar" manda os clientes marcados ao script do Google
+  (`scripts/forms-renovacao.gs`, instalação em `docs/instalar-envio-forms.md`), que usa o FormApp como o script da
+  planilha. São 5 por chamada, com "Simular" antes. O script guarda quem já foi e não repete, mesmo se a conexão
+  cair. O FormApp não registra o e-mail de quem envia. Sem as variáveis `RENOVACAO_FORMS_*`, só a extensão aparece.
 - **Envio pela extensão (28/12/2026):** "Ver e enviar", em Disparos e rotinas, abre o Forms em uma aba e a extensão do
   Moskit (`extensao-moskit/financeiro.js`) preenche e envia com o login de quem clicou. O Forms exige login e o
   Financeiro usa o e-mail registrado para a cópia aos vendedores, por isso o servidor não envia direto. O servidor

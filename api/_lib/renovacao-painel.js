@@ -76,7 +76,7 @@ import {
   opcaoPorNome,
   urlDoLink,
 } from './renovacao-nucleo.js';
-import { FORM, camposDoForms, divergencia, faltaParaEnviar, lerForms } from './renovacao-forms.js';
+import { ErroLote, FORM, camposDoForms, colunasDoLote, divergencia, enviarLote, faltaParaEnviar, lerForms, loteDisponivel } from './renovacao-forms.js';
 import { celularDoChatUtalk, telefoneParaE164 } from './umbler.js';
 import {
   ErroEmailRenovacao,
@@ -96,7 +96,7 @@ export const ACOES_PAINEL_RENOVACAO = new Set([
   'obter-renovacao', 'salvar-renovacao', 'atualizar-itens-renovacao', 'link-renovacao', 'whatsapp-renovacao',
   'disparar-lote-renovacao', 'responder-proposta-renovacao', 'contatos-os-renovacao', 'atualizar-boletos-renovacao',
   'email-renovacao', 'enviar-email-renovacao', 'notificacoes-renovacao', 'previa-renovacao',
-  'enviar-forms-renovacao', 'cancelados-renovacao',
+  'enviar-forms-renovacao', 'lote-forms-renovacao', 'cancelados-renovacao',
 ]);
 
 const { brl, r2 } = formatar;
@@ -284,7 +284,7 @@ async function listar(req, res) {
     };
   }
   res.setHeader('Cache-Control', 'no-store');
-  return res.status(200).json({ mes, porMes, tabela: linhasDaTabela(), catalogo: catalogoDeItens(), meses, meta: m, atualizadoEm: Date.now() });
+  return res.status(200).json({ mes, porMes, tabela: linhasDaTabela(), catalogo: catalogoDeItens(), meses, meta: m, formsLote: loteDisponivel(), atualizadoEm: Date.now() });
 }
 
 // ── Iniciar validação: cria os cards a partir do LondriConnect ───────────
@@ -1223,6 +1223,8 @@ async function enviarForms(req, res, sessao) {
     return res.status(200).json({ ok: true });
   }
 
+  // O lote pode ter chegado ao Forms sem a resposta voltar. Só o script sabe se foi.
+  if (LOTE_SEM_RESPOSTA.test(caso.forms || '')) return erro(res, 409, 'lote', 'O último envio em lote deste cliente ficou sem resposta. Envie pelo lote, que não repete quem já foi.');
   if (emAndamento) return erro(res, 409, 'em_andamento', 'Este cliente já foi aberto no Forms. Confirme antes se o envio aconteceu.');
   const { colunas, ...resto } = colunasForms(caso, calculoDoCaso(caso, config));
   const falta = faltaParaEnviar({ colunas, ...resto });
@@ -1240,6 +1242,74 @@ async function enviarForms(req, res, sessao) {
   if (mudou) return erro(res, 409, 'forms_mudou', `Nada foi enviado: ${mudou}.`);
   await gravarCampo(caso.id, m.ids.forms, `Enviando ${quando}`);
   return res.status(200).json({ ok: true, url: `${FORM}/viewform`, campos: camposDoForms(colunas) });
+}
+
+const LOTE_SEM_RESPOSTA = /^lote/i;
+const LOTE_FORMS = 5;
+
+/**
+ * Envia os cards escolhidos pelo script do Google, 5 por chamada. A tela chama
+ * de novo com os que sobraram. `simular`: valida no script sem enviar nem gravar.
+ */
+async function loteForms(req, res, sessao) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  if (!loteDisponivel()) return erro(res, 409, 'nao_instalado', 'O envio em lote ainda não foi instalado.');
+  const mes = String(corpo.mes || '');
+  const ids = new Set((Array.isArray(corpo.ids) ? corpo.ids : []).slice(0, 500).map(String));
+  if (!mesValido(mes) || !ids.size) return erro(res, 400, 'dados', 'Escolha ao menos um cliente.');
+  const simular = corpo.simular === true;
+  const { casos, configs, m } = await carregarLista();
+  const config = configs[mes] || {};
+  const escolhidos = casos.filter((c) => ids.has(c.id) && c.mes === mes && c.status === ETAPA.apto && !c.painel?.cancelado && !/^(enviado|enviando|conferir)/i.test(c.forms || ''));
+  const cancelados = await docsCancelados(escolhidos.map((c) => c.cnpj)).catch(() => null);
+  if (!cancelados) return erro(res, 502, 'londriconnect', 'Não foi possível conferir os cancelados no LondriConnect. Nada foi enviado.');
+
+  const falhas = [];
+  const fila = [];
+  for (const caso of escolhidos) {
+    const calc = calculoDoCaso(caso, config);
+    const f = colunasForms(caso, calc);
+    const falta = faltaParaEnviar(f);
+    if (cancelados.has(caso.cnpj)) falhas.push({ id: caso.id, razao: caso.razao, erro: 'cancelado no LondriConnect' });
+    else if (falta.length) falhas.push({ id: caso.id, razao: caso.razao, erro: `falta: ${falta.join(', ')}` });
+    else fila.push({ caso, colunas: colunasDoLote(f.colunas, calc.linhas) });
+  }
+  const lote = fila.slice(0, simular ? 10 : LOTE_FORMS);
+  // Cada envio grava umas 5 vezes no ClickUp; sem folga, a tela espera e chama de novo.
+  if (!simular && lote.length && (cotaClickUp().restante ?? 100) - lote.length * 5 < COTA_RESERVADA) {
+    return res.status(200).json({ ok: true, enviados: [], falhas: [], feitos: [], restantes: fila.length, esperarSegundos: esperaDaCota(cotaClickUp()) });
+  }
+  const quando = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  if (!simular) for (const x of lote) await gravarCampo(x.caso.id, m.ids.forms, `Lote sem resposta ${quando}`);
+
+  let respostas = new Map();
+  if (lote.length) {
+    try {
+      respostas = await enviarLote(lote.map((x) => ({ id: x.caso.id, colunas: x.colunas })), simular);
+    } catch (e) {
+      if (!(e instanceof ErroLote)) throw e;
+      if (e.nadaEnviado && !simular) for (const x of lote) await gravarCampo(x.caso.id, m.ids.forms, x.caso.forms || 'Não enviado');
+      return erro(res, 502, 'script', `${e.message} ${e.nadaEnviado || simular ? 'Nada foi enviado neste lote.' : 'Pode clicar em enviar de novo: quem já foi não é repetido.'}`);
+    }
+  }
+  const autor = `${assinatura(sessao)} (envio ao Forms em lote)`;
+  const enviados = [];
+  const ja = [];
+  for (const { caso } of lote) {
+    const r = respostas.get(caso.id) || { erro: 'sem resposta do script', duvida: true };
+    if (r.ok) {
+      (r.ja ? ja : enviados).push(caso.razao);
+      if (!simular) {
+        const em = r.ja || r.quando || quando;
+        await gravarCaso(caso, m, { status: ETAPA.enviado, config, extra: { forms: `Enviado ${em}` }, autor, comentario: `Forms do Financeiro enviado em lote pelo painel em ${em}.` });
+      }
+    } else {
+      falhas.push({ id: caso.id, razao: caso.razao, erro: r.duvida ? `${r.erro}. Confira com o Financeiro se chegou` : r.erro });
+      if (!simular) await gravarCampo(caso.id, m.ids.forms, `${r.duvida ? 'Conferir' : 'Erro'}: ${texto(r.erro, 150)}`);
+    }
+  }
+  return res.status(200).json({ ok: true, enviados, ja, falhas, feitos: [...lote.map((x) => x.caso.id), ...falhas.map((x) => x.id)], restantes: fila.length - lote.length });
 }
 
 async function atualizarBoletos(req, res, sessao) {
@@ -1399,6 +1469,7 @@ export async function tratarPainelRenovacao(req, res, sessao, acao) {
   if (post && acao === 'enviar-email-renovacao') return enviarEmail(req, res, sessao);
   if (post && acao === 'atualizar-boletos-renovacao') return atualizarBoletos(req, res, sessao);
   if (post && acao === 'enviar-forms-renovacao') return enviarForms(req, res, sessao);
+  if (post && acao === 'lote-forms-renovacao') return loteForms(req, res, sessao);
   if (post && acao === 'cancelados-renovacao') return moverCancelados(req, res, sessao);
   if (get && acao === 'email-renovacao') return listaEmail(req, res);
   if (get && acao === 'notificacoes-renovacao') return notificacoes(res, sessao);

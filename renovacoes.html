@@ -415,7 +415,7 @@ function usarMes(){
   if(!mesSel||!base.meses.some((m)=>m.mes===mesSel))mesSel=base.mes;
   const x=base.porMes[mesSel];
   if(!x)return false;
-  dados={...x,mes:mesSel,meses:base.meses,meta:base.meta,tabela:base.tabela,catalogo:base.catalogo||[]};
+  dados={...x,mes:mesSel,meses:base.meses,meta:base.meta,tabela:base.tabela,catalogo:base.catalogo||[],formsLote:!!base.formsLote};
   document.getElementById('brand-mes').textContent='· Renovações · '+dados.rotulo;
   return true;
 }
@@ -679,17 +679,52 @@ async function moverCancelados(btn){
 const formsDuvida=(c)=>/^(enviando|conferir)/i.test(c.forms||'');
 const filaForms=()=>{const l=dados.casos.filter((c)=>c.status==='apto');return {duvida:l.filter(formsDuvida),prontos:l.filter((c)=>!formsDuvida(c)&&!canceladoNoPortal(c)&&!c.formsFalta?.length),falta:l.filter((c)=>!formsDuvida(c)&&(canceladoNoPortal(c)||c.formsFalta?.length))};};
 const extensaoForms=()=>document.documentElement.getAttribute('data-londrisoft-ext')==='1';
+const vencidoForms=(c)=>c.formsVencimento&&c.formsVencimento<hojeIso();
 function abrirForms(){
-  const {prontos,falta,duvida}=filaForms(),md=document.getElementById('modal'),ext=extensaoForms();
+  const {prontos,falta,duvida}=filaForms(),md=document.getElementById('modal'),ext=extensaoForms(),lote=!!dados.formsLote;
   const cli=(c)=>`<button class="link-cliente" type="button" onclick="abrirCard('${c.id}','financeiro')">${esc(c.razao)}</button>`;
-  const tab=(l,col)=>`<div class="rola"><table class="tabela-email"><tbody>${l.map((c)=>`<tr><td>${cli(c)}</td><td class="num">${reais(c.calc.final.nova)}</td><td>${col(c)}</td></tr>`).join('')}</tbody></table></div>`;
+  const tab=(l,col,marca)=>`<div class="rola"><table class="tabela-email"><tbody>${l.map((c)=>`<tr>${marca?`<td style="width:28px"><input type="checkbox" class="f-sel" style="width:18px;height:18px" value="${c.id}" aria-label="Selecionar ${esc(c.razao)}" ${vencidoForms(c)?'':'checked'} onchange="contarForms()"></td>`:''}<td>${cli(c)}</td><td class="num">${reais(c.calc.final.nova)}</td><td>${col(c)}</td></tr>`).join('')}</tbody></table></div>`;
+  const nota=(c)=>/^(erro|lote)/i.test(c.forms||'')?`<div class="mini" style="color:var(--vermelho,#b42318)">${esc(/^lote/i.test(c.forms)?'O último envio ficou sem resposta. Pode enviar de novo em lote: quem já foi não é repetido.':c.forms)}</div>`:'';
   document.getElementById('overlay').classList.remove('oculto');
-  md.innerHTML=`<div class="cab" style="padding-bottom:14px"><div class="cab-linha"><div><h2 id="titulo-card">Envio ao Forms do Financeiro · ${esc(dados.rotulo)}</h2><div class="sub">A extensão abre uma aba, preenche e envia com o seu login do Google. A aba fecha sozinha quando termina.</div></div><div class="cab-dados"><button class="x" type="button" aria-label="Fechar" onclick="fecharCard()">✕</button></div></div></div>
-    <div class="corpo">${ext?'':'<div class="aviso" style="margin-bottom:16px"><b>A extensão não está ativa neste navegador.</b> É a mesma usada no Moskit. <a href="/favorito.html" target="_blank" rel="noopener">Veja como instalar</a> e depois atualize esta página.</div>'}
+  md.innerHTML=`<div class="cab" style="padding-bottom:14px"><div class="cab-linha"><div><h2 id="titulo-card">Envio ao Forms do Financeiro · ${esc(dados.rotulo)}</h2><div class="sub">${lote?'Os clientes marcados são enviados em lote e vão sozinhos para "Enviado ao Financeiro".':'A extensão abre uma aba, preenche e envia com o seu login do Google, um cliente por vez.'}</div></div><div class="cab-dados"><button class="x" type="button" aria-label="Fechar" onclick="fecharCard()">✕</button></div></div></div>
+    <div class="corpo">${ext||lote?'':'<div class="aviso" style="margin-bottom:16px"><b>A extensão não está ativa neste navegador.</b> É a mesma usada no Moskit. <a href="/favorito.html" target="_blank" rel="noopener">Veja como instalar</a> e depois atualize esta página.</div>'}
     ${duvida.length?`<h3 class="sub-lista">Confirmar envio · ${duvida.length}</h3><div class="mini">Se a aba mostrou "Formulário do financeiro enviado", clique em "Foi enviado". Na dúvida, confirme com o Financeiro antes de liberar de novo.</div>${tab(duvida,(c)=>`<div class="mini">${esc(c.forms)}</div><button class="btn prim peq" type="button" onclick="resolverForms('${c.id}','enviado',this)">Foi enviado</button> <button class="btn sec peq" type="button" onclick="resolverForms('${c.id}','nao',this)">Não foi enviado</button>`)}`:''}
-    <h3 class="sub-lista" style="margin-top:18px">Prontos para enviar · ${prontos.length}</h3>${prontos.length?tab(prontos,(c)=>`${c.formsVencimento&&c.formsVencimento<hojeIso()?`<span class="selo amarelo">1º vencimento ${isoBr(c.formsVencimento)} já passou</span> `:''}<button class="btn prim peq" type="button" ${ext?'':'disabled'} onclick="enviarForms('${c.id}',this)">Enviar</button>`):'<div class="mini">Nenhum cliente pronto.</div>'}
+    <h3 class="sub-lista" style="margin-top:18px">Prontos para enviar · ${prontos.length}</h3>${prontos.length?tab(prontos,(c)=>`${vencidoForms(c)?`<span class="selo amarelo">1º vencimento ${isoBr(c.formsVencimento)} já passou</span> `:''}${nota(c)}${ext&&!/^lote/i.test(c.forms||'')?`<button class="btn ${lote?'sec':'prim'} peq" type="button" onclick="enviarForms('${c.id}',this)">${lote?'Enviar pela extensão':'Enviar'}</button>`:''}`,lote):'<div class="mini">Nenhum cliente pronto.</div>'}
+    <div id="f-resultado" role="status"></div>
     ${falta.length?`<h3 class="sub-lista" style="margin-top:18px">Faltam dados · ${falta.length}</h3>${tab(falta,(c)=>`<span class="selo vermelho">${canceladoNoPortal(c)?'Cancelado no LondriConnect':'Falta: '+esc(c.formsFalta.join(', '))}</span>`)}`:''}</div>
-    <div class="rodape"><span class="msg"></span><button class="btn sec" type="button" onclick="fecharCard()">Fechar</button></div>`;
+    <div class="rodape"><span class="msg"></span><button class="btn sec" type="button" onclick="fecharCard()">Fechar</button>${lote&&prontos.length?`<button class="btn sec" type="button" id="f-simular" onclick="loteForms(true,this)">Simular</button><button class="btn prim" type="button" id="f-enviar" onclick="loteForms(false,this)">Enviar</button>`:''}</div>`;
+  contarForms();
+}
+const selForms=()=>[...document.querySelectorAll('.f-sel:checked')].map((x)=>x.value);
+function contarForms(){
+  const n=selForms().length,b=document.getElementById('f-enviar'),s=document.getElementById('f-simular');
+  if(b){b.textContent=`Enviar ${n} selecionado${n===1?'':'s'}`;b.disabled=!n;s.disabled=!n;}
+}
+/** Lote pelo script do Google. A simulação passa por todas as validações sem enviar. */
+async function loteForms(simular,btn){
+  let ids=selForms();const escolha=ids;const venc=dados.casos.filter((c)=>ids.includes(c.id)&&vencidoForms(c)).length;
+  if(!simular&&!confirm(`Enviar ${ids.length} cliente(s) ao Forms do Financeiro? O Financeiro recebe na hora, e o envio não pode ser desfeito por aqui.${venc?`\n\nAtenção: ${venc} está(ão) com o 1º vencimento no passado.`:''}`))return;
+  document.querySelectorAll('#modal button,#modal .f-sel').forEach((b)=>{b.disabled=true;});btn.textContent=simular?'Simulando…':'Enviando…';
+  const ok=[],ja=[],falhas=[],total=ids.length;let parou='';
+  try{
+    for(let i=0;ids.length&&i<200;i++){
+      let r;
+      try{r=await apiPost('lote-forms-renovacao',{mes:mesSel,ids,simular});}
+      catch(e){if(e.code!=='limite_clickup')throw e;r={feitos:[],restantes:ids.length,esperarSegundos:e.espera||60};}
+      ok.push(...(r.enviados||[]));ja.push(...(r.ja||[]));falhas.push(...(r.falhas||[]));
+      const antes=ids.length;ids=ids.filter((x)=>!r.feitos.includes(x));
+      if(!r.restantes||(ids.length===antes&&!r.esperarSegundos))break;
+      for(let s=r.esperarSegundos||0;s>0;s--){btn.textContent=`Próximo lote em ${s}s`;await new Promise((f)=>setTimeout(f,1000));}
+      btn.textContent=`${simular?'Simulando':'Enviando'}… ${total-ids.length} de ${total}`;
+    }
+  }catch(e){parou=e.message;}
+  if(!simular)await carregar();
+  if(document.getElementById('titulo-card')?.textContent.startsWith('Envio ao Forms'))abrirForms();else return toast(parou||`${ok.length} enviado(s) ao Financeiro.`,!!(parou||falhas.length));
+  // A tela foi redesenhada: mantém a escolha de quem clicou, e não o padrão.
+  document.querySelectorAll('.f-sel').forEach((x)=>{x.checked=escolha.includes(x.value);});contarForms();
+  const el=document.getElementById('f-resultado');
+  el.innerHTML=`<div class="aviso" style="margin-top:16px"><b>${simular?`Simulação: ${ok.length+ja.length} pronto(s) para enviar. Nada foi enviado.`:`${ok.length} enviado(s) ao Financeiro.`}</b>${ja.length?`<div>${simular?'Já constam como enviados':'Já tinham sido enviados e não foram repetidos'}: ${esc(ja.join(', '))}.</div>`:''}${falhas.map((x)=>`<div>${esc(x.razao)}: ${esc(x.erro)}.</div>`).join('')}${parou?`<div>${esc(parou)}</div>`:''}</div>`;
+  el.scrollIntoView({block:'nearest'});
 }
 /** Mesma marca que o formulário do vendedor usa: fica no #, que não vai a nenhum servidor. */
 const marcaForms=(campos)=>'#londrisoft='+btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({v:1,campos})))).replace(/\+/g,'-').replace(/\//g,'_');

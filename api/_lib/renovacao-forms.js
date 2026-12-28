@@ -75,3 +75,54 @@ export function divergencia(colunas, opcoes) {
   }
   return null;
 }
+
+// ── Lote, pelo script do Google (scripts/forms-renovacao.gs) ─────────────
+
+const URL_SCRIPT = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
+const urlDoScript = () => String(process.env.RENOVACAO_FORMS_URL || '').trim();
+const chaveDoScript = () => String(process.env.RENOVACAO_FORMS_CHAVE || '').trim();
+/** O lote só existe depois de instalar o script (docs/instalar-envio-forms.md). */
+export const loteDisponivel = () => URL_SCRIPT.test(urlDoScript()) && !!chaveDoScript();
+
+const ERROS_SCRIPT = {
+  chave: 'A chave do script não confere com a da Vercel.',
+  ocupado: 'Outro envio está em andamento. Espere um minuto e tente de novo.',
+  forms: 'O script não conseguiu abrir o Forms.',
+};
+
+/** Colunas no formato que o script espera, com o nível do Simplaz à parte. */
+export function colunasDoLote(colunas, linhas) {
+  const nivel = linhas.map((l) => String(l.nome || '').match(/simplaz.*\b(ouro|prata|bronze)\b/i)?.[1]).find(Boolean);
+  const out = { ...colunas, SIMPLAZ: nivel ? nivel[0].toUpperCase() + nivel.slice(1).toLowerCase() : '' };
+  for (const col of VALORES) out[col] = Number(colunas[col]).toFixed(2).replace('.', ',');
+  return out;
+}
+
+/**
+ * Envia (ou só simula) até 10 clientes. O script guarda quem já foi, então
+ * repetir depois de uma queda não duplica. Lança ErroLote se não houve resposta.
+ */
+export async function enviarLote(clientes, simular) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 50000);
+  let r;
+  try {
+    const resp = await fetch(urlDoScript(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chave: chaveDoScript(), simular: simular !== false, clientes }), signal: ctrl.signal });
+    r = JSON.parse(await resp.text());
+  } catch (e) {
+    console.error(`[renovacao] script do forms: ${e?.name}`);
+    throw new ErroLote('O script do Google não respondeu.');
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!r?.ok || !Array.isArray(r.resultados)) throw new ErroLote(ERROS_SCRIPT[r?.erro] || 'O script do Google recusou o pedido.', true);
+  return new Map(r.resultados.map((x) => [x.id, x]));
+}
+
+/** `nadaEnviado`: o script respondeu antes de tentar qualquer cliente. */
+export class ErroLote extends Error {
+  constructor(mensagem, nadaEnviado = false) {
+    super(mensagem);
+    this.nadaEnviado = nadaEnviado;
+  }
+}
