@@ -121,4 +121,20 @@ export function linhasDaTabela(mesesVigencia = 12) {
   }));
 }
 
+/** Nome do item como o LondriConnect escreve no boleto (é o que vai ao Forms). */
+function itemDaChave(chave) {
+  const g = chave.match(/^gestor-(local|nuvem)-(avancado|intermediario|basico|nfe|usuario)$/);
+  if (g) {
+    const plano = { avancado: 'Avancado', intermediario: 'Intermediario', basico: 'Basico', nfe: 'NFe', usuario: 'Usuario Adicional' }[g[2]];
+    return `${plano} ${g[1] === 'nuvem' ? 'Cloud' : 'Local'}`;
+  }
+  if (chave === 'bime-usuario') return 'Bime App';
+  return PRECOS[chave].nome.replace(' · ', chave.startsWith('waipe') ? ' - ' : ' ');
+}
+
+/** Produtos que a gestão pode incluir à mão no card. */
+export function catalogoDeItens() {
+  return Object.entries(PRECOS).map(([chave, p]) => ({ chave, item: itemDaChave(chave), tabela: p.anual, usuario: !!p.usuario }));
+}
+
 export const _interno = { PRECOS, norm };

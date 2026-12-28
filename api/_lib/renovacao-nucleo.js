@@ -216,8 +216,11 @@ function minimosDoCaso(excecoes, config) {
  * Reajuste do card: cálculo pela regra escolhida e, se houver valor negociado
  * (proposta aceita), o valor final passa a ser o negociado.
  */
-export function calculoDoCaso(caso, config = {}) {
+export function calculoDoCaso(caso, configDoMesAtual = {}) {
   const p = caso.painel || {};
+  // Quem já saiu da validação segue com as regras daquele momento: mudar uma
+  // regra para os que ficaram não altera o valor de quem já foi comunicado.
+  const config = p.regras && caso.status !== ETAPA.validacao ? { ...configDoMesAtual, ...p.regras } : configDoMesAtual;
   const param = parametros(config.parametros);
   const meses = p.contrato?.meses || 12;
   const prep = (minimos) => prepararItens(p.itens || [], { meses, nuvem: ehNuvem(p.itens), param, minimos });
@@ -283,6 +286,7 @@ export function textoRetorno(p) {
 // ── Exceções (grupos para a validação) ───────────────────────────────────
 
 export const TITULO_GRUPO = {
+  so_usuario: 'Só usuário adicional no boleto',
   teto: (prod) => `Teto de 35% e ainda abaixo da tabela · ${prod}`,
   fora_tabela: 'Produto fora da Tabela de Preços',
   sem_celular: 'Sem celular para WhatsApp',
@@ -300,6 +304,8 @@ export function excecoesDoCaso(caso, calc, param) {
   const p = caso.painel || {};
   const out = [];
   if (!(p.itens || []).length) out.push('sem_itens');
+  // Só usuário no boleto: o plano costuma ter sido pago à vista e não aparecer.
+  else if (calc.linhas.length && calc.linhas.every((l) => l.usuario)) out.push('so_usuario');
   if (calc.noTeto) {
     const principal = calc.linhas.filter((l) => l.marcado && l.tabela).sort((a, b) => (b.tabela - b.novo) - (a.tabela - a.novo))[0];
     if (principal && principal.novo < principal.tabela * 0.85) out.push(`teto:${principal.chave}`);
@@ -372,7 +378,14 @@ export const urlDoLink = (taskId, emitidoEm) => `${BASE_PUBLICA}/renovacao?t=${a
  * `extra` = { proposto, assinatura, motivoId, forms, cancelamentoUrl }.
  */
 export async function gravarCaso(caso, m, { painel, status, config, extra = {}, comentario, autor = 'CS Hub' } = {}) {
-  const painelFinal = painel || caso.painel || {};
+  let painelFinal = painel || caso.painel || {};
+  if (status && status !== caso.status) {
+    if (caso.status === ETAPA.validacao && config) painelFinal = { ...painelFinal, regras: { parametros: config.parametros, minimos: config.minimos, grupos: config.grupos } };
+    else if (status === ETAPA.validacao && painelFinal.regras) {
+      const { regras, ...resto } = painelFinal;
+      painelFinal = resto;
+    }
+  }
   const calc = calculoDoCaso({ ...caso, painel: painelFinal }, config);
   const escritas = [];
   const json = JSON.stringify(painelFinal);

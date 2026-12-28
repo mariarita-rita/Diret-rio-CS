@@ -188,6 +188,9 @@ td input{width:110px;min-height:30px;padding:4px 8px;border:1px solid var(--bord
 .prod-lista{display:grid;gap:6px}
 .prod{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 12px;border:1px solid var(--border);border-radius:8px;background:#fff;font-size:12px}
 .prod input[type=checkbox]{accent-color:#16A34A;width:15px;height:15px;cursor:pointer}
+.prod-ed{display:grid;grid-template-columns:minmax(0,1fr) 100px 120px auto;gap:8px;align-items:center}
+.prod-ed input,.prod-ed select,.ent-nota{min-height:32px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;font:inherit;font-size:12px;min-width:0;background:#fff}
+.ent-nota{width:230px}
 .prod.on{border-color:#86EFAC;background:#F0FDF4}
 .prod .nome b{font-weight:700}
 .prod .nome small{display:block;color:var(--muted);font-size:10.5px;margin-top:1px}
@@ -412,7 +415,7 @@ function usarMes(){
   if(!mesSel||!base.meses.some((m)=>m.mes===mesSel))mesSel=base.mes;
   const x=base.porMes[mesSel];
   if(!x)return false;
-  dados={...x,mes:mesSel,meses:base.meses,meta:base.meta,tabela:base.tabela};
+  dados={...x,mes:mesSel,meses:base.meses,meta:base.meta,tabela:base.tabela,catalogo:base.catalogo||[]};
   document.getElementById('brand-mes').textContent='· Renovações · '+dados.rotulo;
   return true;
 }
@@ -492,9 +495,9 @@ function render(){
   if(m.faltando?.length)avisos+=`<div class="aviso erro">Falta criar na lista Renovações do ClickUp: ${esc(m.faltando.join(', '))}.</div>`;
   if(m.faltandoEtapas?.length)avisos+=`<div class="aviso">Etapas que não existem na lista: ${esc(m.faltandoEtapas.join(', '))}.</div>`;
   const meses=dados.meses.map((x)=>`<button class="mes ${x.mes===mesSel?'on':''}" type="button" onclick="trocarMes('${x.mes}')"><span class="inc ${x.incremento?'':'zero'}">${x.incremento?'+'+reais(x.incremento):'—'}</span><b>${esc(x.rotulo)}</b><small>${x.base} cliente${x.base===1?'':'s'}${x.cards?'':' no LondriConnect'}</small>${x.conferencia?`<span class="parcial">valor parcial · ${x.conferencia.feitos} de ${x.conferencia.total} conferidos</span>`:''}<span class="selo ${x.estado==='fluxo rodando'?'azul':x.estado==='em validação'?'amarelo':''}">${esc(x.estado.charAt(0).toUpperCase()+x.estado.slice(1))}</span></button>`).join('');
-  const pend=dados.grupos.filter((g)=>!g.ok).length;
+  const pend=contarValidacao().faltam;
   app.innerHTML=`${avisos}<div class="meses">${meses}</div>
-  <div class="vistas"><button class="vista ${vista==='painel'?'on':''}" type="button" onclick="trocarVista('painel')">Painel do mês</button><button class="vista ${vista==='validacao'?'on':''}" type="button" onclick="trocarVista('validacao')">Validação e configuração${pend&&!dados.config.fluxoIniciado?` <span class="selo amarelo">${pend}</span>`:''}</button></div>
+  <div class="vistas"><button class="vista ${vista==='painel'?'on':''}" type="button" onclick="trocarVista('painel')">Painel do mês</button><button class="vista ${vista==='validacao'?'on':''}" type="button" onclick="trocarVista('validacao')">Validação e configuração${pend?` <span class="selo amarelo">${pend}</span>`:''}</button></div>
   <div id="corpo-vista"></div>`;
   if(vista==='validacao')renderValidacao();else renderPainel();
 }
@@ -516,7 +519,8 @@ function renderPainel(){
   const parcial=dados.meses.find((x)=>x.mes===mesSel)?.conferencia;
   const lote=cfg.lote||{};
   const filaWaipe=k.aptos;
-  const barraFluxo=cfg.fluxoIniciado?'':`<div class="barra-acao"><b>Fluxo automático ainda não iniciado.</b><span>${dados.grupos.filter((g)=>!g.ok).length} grupo(s) de exceção para validar.</span><div class="dir"><button class="btn prim" type="button" onclick="trocarVista('validacao')">Validar e iniciar</button></div></div>`;
+  const v=contarValidacao();
+  const barraFluxo=cfg.fluxoIniciado?(v.total?`<div class="barra-acao"><b>${v.total} cliente(s) ainda em validação.</b><span>${v.liberados?`${v.liberados} já validado(s), prontos para liberar. `:''}${v.faltam?`${v.faltam} para conferir.`:''}</span><div class="dir"><button class="btn prim" type="button" onclick="trocarVista('validacao')">Abrir validação</button></div></div>`:''):`<div class="barra-acao"><b>Fluxo automático ainda não iniciado.</b><span>${v.liberados} cliente(s) validado(s) e ${v.faltam} para conferir.</span><div class="dir"><button class="btn prim" type="button" onclick="trocarVista('validacao')">Validar e iniciar</button></div></div>`;
   el.innerHTML=`${barraFluxo}
   <div class="tiles">
     <div class="tile"><small>Clientes na base</small><b>${k.base}</b><span>${k.inadFora} fora do fluxo por inadimplência</span></div>
@@ -804,6 +808,14 @@ async function enviarEmails(){
 }
 
 // ── Validação e configuração ─────────────────────────────
+/** Clientes em validação: quem já pode seguir e quem ainda falta conferir. */
+function contarValidacao(){
+  const n={ok:0,validado:0,depois:0,pendente:0};
+  for(const c of dados.casos)if(c.validacao)n[c.validacao.situacao]++;
+  return {...n,liberados:n.ok+n.validado,faltam:n.depois+n.pendente,total:n.ok+n.validado+n.depois+n.pendente};
+}
+const SELO_VALIDACAO={ok:['verde','sem pendência'],validado:['verde','validado'],depois:['roxo','conferir depois'],pendente:['amarelo','a conferir']};
+const seloValidacao=(s)=>SELO_VALIDACAO[s]?`<span class="selo ${SELO_VALIDACAO[s][0]}">${SELO_VALIDACAO[s][1]}</span>`:'<span class="selo">já saiu da validação</span>';
 function renderValidacao(){
   const el=document.getElementById('corpo-vista');
   const cfg=dados.config;const p=cfg.parametros;const casos=dados.casos;
@@ -815,6 +827,9 @@ function renderValidacao(){
   const semCel=casos.filter((c)=>c.excecoes.includes('sem_celular')&&c.status!=='não aceitou');
   const chavesNaBase=new Set(casos.flatMap((c)=>c.calc.linhas.map((l)=>l.chave)).filter(Boolean));
   const tabela=dados.tabela.filter((t)=>!iniciado||chavesNaBase.has(t.chave));
+  const v=contarValidacao();
+  const prontos=casos.filter((c)=>c.status==='pronto para disparo').length;
+  const faltam=casos.filter((c)=>['pendente','depois'].includes(c.validacao?.situacao));
   const passo=!iniciado?1:cfg.fluxoIniciado?4:ok<grupos.length?2:3;
   el.innerHTML=`<div class="passos-topo">
     <div class="${iniciado?'feito':'agora'}"><span class="n">${iniciado?'✓':'1'}</span>${iniciado?`Base montada · ${casos.length} clientes`:'Montar a base'}</div>
@@ -861,6 +876,10 @@ function renderValidacao(){
       <div class="bloco"><h3>O que precisa da sua validação <span class="dica">clique para abrir</span><span class="dir selo ${ok===grupos.length?'verde':'amarelo'}">${grupos.length-ok} de ${grupos.length} pendentes</span></h3>
         ${grupos.length?grupos.map(grupoHtml).join(''):`<div class="mini">${iniciado?'Nenhuma exceção: todos caíram nas regras comuns.':'Inicie a validação para ver as exceções.'}</div>`}
       </div>
+      ${faltam.length?`<div class="bloco"><h3>Clientes que faltam conferir <span class="dica">não seguram os outros</span><span class="dir selo amarelo">${faltam.length}</span></h3>
+        <table><thead><tr><th>Cliente</th><th>O que falta</th><th></th></tr></thead><tbody>
+        ${faltam.map((c)=>`<tr style="cursor:pointer" onclick="abrirCard('${c.id}','reajuste')"><td>${esc(c.razao)}</td><td>${esc(c.painel?.validacao?.nota||c.validacao.pendentes.join(', ')||'Conferir o valor')}</td><td class="num">${seloValidacao(c.validacao.situacao)}</td></tr>`).join('')}
+        </tbody></table><div class="mini" style="margin-top:8px">Abra o cliente para validar ou deixar para conferir depois.</div></div>`:''}
       ${(cfg.suspeitos||[]).length?`<div class="bloco"><h3>Contratos para conferir <span class="dica">à vista com fim possivelmente gravado errado</span></h3>
         <div class="mini" style="margin-bottom:8px">Em DEZ/26, contratos assim deixaram 12 clientes fora da base. Confira no LondriConnect e inclua os que renovam neste mês.</div>
         <table><thead><tr><th>Cliente</th><th>Contrato</th><th class="num">Mensalidade</th><th></th></tr></thead><tbody>
@@ -877,14 +896,15 @@ function renderValidacao(){
       </div>
     </div>
   </div>
-  ${iniciado&&!cfg.fluxoIniciado?`<div class="rodape-val">
-    <div class="progresso"><i style="width:${grupos.length?Math.round(ok/grupos.length*100):100}%"></i></div>
-    <span class="leve">${ok} de ${grupos.length} grupos resolvidos</span>
-    <span style="margin-left:auto" class="leve">Ao iniciar, os cards em validação vão para "Pronto para disparo"</span>
-    <button class="btn verde" type="button" ${ok<grupos.length?'disabled':''} onclick="iniciarFluxo(this)">Iniciar fluxo automático</button>
+  ${iniciado&&(v.total||(!cfg.fluxoIniciado&&prontos))?`<div class="rodape-val">
+    <div class="progresso"><i style="width:${v.total?Math.round(v.liberados/v.total*100):100}%"></i></div>
+    <span class="leve">${v.liberados} validado(s) · ${v.faltam} para conferir${prontos&&!cfg.fluxoIniciado?` · ${prontos} já pronto(s)`:''}</span>
+    <span style="margin-left:auto" class="leve">${v.faltam?'Quem falta conferir continua em validação':'Os validados vão para "Pronto para disparo"'}</span>
+    <button class="btn verde" type="button" ${v.liberados||(!cfg.fluxoIniciado&&prontos)?'':'disabled'} onclick="iniciarFluxo(this)">${cfg.fluxoIniciado?`Liberar validados (${v.liberados})`:`Iniciar fluxo com ${v.liberados+prontos} cliente(s)`}</button>
   </div>`:''}`;
 }
 const DESC_GRUPO={
+  so_usuario:'O boleto só tem usuário adicional: o plano pode ter sido pago à vista e não aparecer no LondriConnect. Confira com o Financeiro e use "Corrigir produtos" no card.',
   fora_tabela:'Produto que não está na Tabela de Preços: fica só com o percentual. Confira nos cards.',
   sem_celular:'Sem celular no LondriConnect. Use a busca pelo Londrisoft OS ou cadastre no card. Sem celular, vai para a lista de e-mail.',
   nono_digito:'Número de 10 dígitos que ganhou o 9. Confirme antes do disparo, se possível.',
@@ -898,10 +918,10 @@ const DESC_GRUPO={
 function grupoHtml(g){
   const teto=g.codigo.startsWith('teto:');
   const grave=teto||g.codigo==='sem_itens';
-  return `<div class="excecao ${g.ok?'ok':grave?'grave':''}" id="g-${esc(g.codigo)}"><div class="exc-cab" onclick="this.parentNode.classList.toggle('aberta')"><span class="qtd">${g.qtd}</span><div><b>${esc(g.titulo)}</b><span>${teto?'Com o teto de 35%, ainda ficam muito abaixo da tabela. Defina um novo valor para o grupo, ou mantenha o teto, e o mínimo para a negociação.':esc(DESC_GRUPO[g.codigo]||'')}</span></div><span class="selo ${g.ok?'verde':grave?'vermelho':'amarelo'}">${g.ok?'ok':'pendente'}</span></div>
-  <div class="exc-corpo"><table><thead><tr><th>Cliente</th><th class="num">Hoje</th><th class="num">Nova</th><th class="num">Reajuste</th></tr></thead><tbody>${g.casos.slice(0,40).map((c)=>`<tr style="cursor:pointer" onclick="abrirCard('${c.id}')"><td>${esc(c.razao)}</td><td class="num">${reais(c.atual)}</td><td class="num">${reais(c.nova)}</td><td class="num">+${reais(c.reajuste)}</td></tr>`).join('')}</tbody></table>
+  return `<div class="excecao ${g.ok?'ok':grave?'grave':''}" id="g-${esc(g.codigo)}"><div class="exc-cab" onclick="this.parentNode.classList.toggle('aberta')"><span class="qtd">${g.qtd}</span><div><b>${esc(g.titulo)}</b><span>${teto?'Com o teto de 35%, ainda ficam muito abaixo da tabela. Defina um novo valor para o grupo, ou mantenha o teto, e o mínimo para a negociação.':esc(DESC_GRUPO[g.codigo]||'')}</span></div><span class="selo ${g.ok?'verde':grave?'vermelho':'amarelo'}">${g.ok?'ok':`${g.pend} pendente(s)`}</span></div>
+  <div class="exc-corpo"><table><thead><tr><th>Cliente</th><th class="num">Hoje</th><th class="num">Nova</th><th class="num">Reajuste</th><th></th></tr></thead><tbody>${[...g.casos].sort((a,b)=>(b.situacao==='pendente')-(a.situacao==='pendente')).slice(0,40).map((c)=>`<tr style="cursor:pointer" onclick="abrirCard('${c.id}')"><td>${esc(c.razao)}</td><td class="num">${reais(c.atual)}</td><td class="num">${reais(c.nova)}</td><td class="num">+${reais(c.reajuste)}</td><td class="num">${seloValidacao(c.situacao)}</td></tr>`).join('')}</tbody></table>
   <div class="exc-acoes">${teto?`<div class="campo"><label>Novo valor do produto (R$, opcional)</label><input id="gv-${esc(g.codigo)}" value="${fmtNum(g.valor)}" placeholder="mantém o teto"></div><div class="campo"><label>Mínimo para negociação (R$)</label><input id="gm-${esc(g.codigo)}" value="${fmtNum(g.minimo)}" placeholder="padrão da tabela"></div>`:''}
-  <button class="btn prim peq" type="button" onclick="resolverGrupo('${esc(g.codigo)}',true,this)">${g.ok?'Atualizar':'Marcar como resolvido'}</button>${g.ok?`<button class="btn sec peq" type="button" onclick="resolverGrupo('${esc(g.codigo)}',false,this)">Reabrir</button>`:''}</div></div></div>`;
+  <button class="btn prim peq" type="button" onclick="resolverGrupo('${esc(g.codigo)}',true,this)">${g.marcado?'Atualizar':'Marcar todos como resolvidos'}</button>${g.marcado?`<button class="btn sec peq" type="button" onclick="resolverGrupo('${esc(g.codigo)}',false,this)">Reabrir</button>`:''}</div></div></div>`;
 }
 async function iniciarValidacao(btn){
   btn.disabled=true;let total=0,criados=0,gerentes=new Set();
@@ -948,8 +968,22 @@ async function incluirSuspeito(id,btn){
   catch(e){toast(e.message,true);btn.disabled=false;}
 }
 async function iniciarFluxo(btn){
-  if(!confirm(`Iniciar o fluxo automático de ${dados.rotulo}? Os cards em validação vão para "Pronto para disparo" e os lotes de WhatsApp ficam liberados.`))return;
-  salvarConfig({iniciarFluxo:true},btn,'Fluxo automático iniciado.');
+  const v=contarValidacao(),ja=!!dados.config.fluxoIniciado,mes=mesSel;
+  if(!confirm(`${ja?'Liberar':`Iniciar o fluxo automático de ${dados.rotulo} com`} ${v.liberados} cliente(s) validado(s)? Eles vão para "Pronto para disparo". Nenhuma mensagem é enviada agora.${v.faltam?` ${v.faltam} cliente(s) continuam em validação.`:''}`))return;
+  btn.disabled=true;let movidos=0,falhas=0;
+  try{
+    for(let i=0;i<60;i++){
+      let r;
+      try{r=await apiPost('config-renovacao',{mes,iniciarFluxo:true});}
+      catch(e){if(e.code!=='limite_clickup')throw e;r={movidos:0,falhas:0,restantes:1,esperarSegundos:e.espera||60};}
+      movidos+=r.movidos||0;falhas=r.falhas||0;
+      if(!r.restantes)break;
+      for(let s=r.esperarSegundos||1;s>0;s--){btn.textContent=`${movidos} de ${v.liberados} · próximo lote em ${s}s`;await new Promise((ok)=>setTimeout(ok,1000));}
+      btn.textContent=`${movidos} de ${v.liberados} · gravando…`;
+    }
+    toast(falhas?`${movidos} cliente(s) liberados. ${falhas} não foram gravados: clique de novo para tentar.`:`${movidos} cliente(s) liberados para o disparo.${v.faltam?` ${v.faltam} continuam em validação.`:''}`,!!falhas);
+  }catch(e){toast(`${movidos?`${movidos} cliente(s) liberados antes do erro. `:''}${e.message}`,true);}
+  await carregar();
 }
 async function contatosOsLote(btn){
   const todos=dados.casos.filter((c)=>c.excecoes.includes('sem_celular')&&c.status!=='não aceitou');
@@ -975,10 +1009,10 @@ async function abrirCard(id,aba){
     aberto=await apiGet('obter-renovacao',{id});
     escolha=JSON.parse(JSON.stringify(aberto.caso.painel?.escolha||{regra:'auto'}));
     escolha.marcados=escolha.marcados||{};escolha.manual=escolha.manual||{};
-    previaCalc=aberto.caso.calc;
+    previaCalc=aberto.caso.calc;escolhaSalva=JSON.stringify(escolha);
     contatosEd=JSON.parse(JSON.stringify(aberto.caso.painel?.contatos||[]));
     abaCard=aba||(aberto.caso.status==='proposta do cliente'&&aberto.caso.painel?.proposta?'proposta':'reajuste');
-    respProp='aceitar';formsEd=false;
+    respProp='aceitar';formsEd=false;prodEd=null;
     renderCard();
   }catch(e){md.innerHTML=`<div class="corpo">${esc(e.message)}</div><div class="rodape"><button class="btn" type="button" onclick="fecharCard()">Fechar</button></div>`;}
 }
@@ -1000,11 +1034,11 @@ function renderCard(){
   </div>
   <ol class="etapas">${['Validação','Pronto','WhatsApp','Proposta','Apto','Financeiro','Efetivado'].map((n,i)=>`<li class="${idx<0?'':i<idx?'feito':i===idx?'atual':''}">${n}</li>`).join('')}</ol>
   <div class="abas" role="tablist">${abas.map(([id,n])=>`<button class="aba" role="tab" type="button" aria-selected="${abaCard===id}" onclick="abaCard='${id}';renderCard()">${n}</button>`).join('')}</div></div>
-  <div class="corpo">${({reajuste:abaReajuste,contatos:abaContatos,cliente:abaCliente,comunicacao:abaComunicacao,proposta:abaProposta,financeiro:abaFinanceiro}[abaCard]||abaReajuste)()}</div>
+  <div class="corpo">${barraValidacao()}${({reajuste:abaReajuste,contatos:abaContatos,cliente:abaCliente,comunicacao:abaComunicacao,proposta:abaProposta,financeiro:abaFinanceiro}[abaCard]||abaReajuste)()}</div>
   <div class="rodape"><span class="msg">${esc(rodapeMsg())}</span>
     <select id="sel-etapa" class="btn sec" style="padding:0 8px">${dados.meta.etapas.map((e)=>`<option value="${esc(e.nome)}" ${e.nome===c.status?'selected':''}>${esc(NOME_ETAPA[e.nome]||e.nome)}</option>`).join('')}</select>
     <button class="btn sec" type="button" onclick="moverEtapa(this)">Mover etapa</button>
-    ${abaCard==='reajuste'?'<button class="btn prim" type="button" onclick="salvarReajuste(this)">Salvar reajuste</button>':''}
+    ${abaCard==='reajuste'&&!prodEd?'<button class="btn prim" type="button" onclick="salvarReajuste(this)">Salvar reajuste</button>':''}
     ${abaCard==='financeiro'?(formsEd?'<button class="btn prim" type="button" onclick="salvarForms(this)">Salvar alterações</button><button class="btn sec" type="button" onclick="formsEd=false;renderCard()">Cancelar</button>':'<button class="btn prim" type="button" onclick="formsEd=true;renderCard()">Editar Forms</button>'):''}
     ${abaCard==='contatos'?'<button class="btn prim" type="button" onclick="salvarContatos(this)">Salvar contatos</button>':''}
   </div>`;
@@ -1013,6 +1047,79 @@ function rodapeMsg(){
   if(abaCard==='reajuste')return 'Mudanças no reajuste recalculam a observação e a prévia do Forms.';
   if(abaCard==='contatos')return 'Só os telefones cadastrados aqui recebem WhatsApp.';
   return '';
+}
+
+// ── Validação do cliente e correção manual dos produtos ───
+let prodEd=null;
+function barraValidacao(){
+  const c=aberto.caso,v=c.validacao,reg=c.painel?.validacao;
+  const antes=c.status==='pronto para disparo'&&!dados.config.fluxoIniciado;
+  if(!v&&!antes)return '';
+  const quem=reg?.por?` · ${esc(reg.por)}`:'';
+  const texto=!v?'Pronto para disparo. Se precisar confirmar algo antes, deixe para conferir depois.'
+    :v.situacao==='depois'?`Conferir depois${reg.nota?`: ${esc(reg.nota)}`:''}${quem}`
+    :v.situacao==='validado'?`Validado${quem}. Entra no fluxo no próximo início ou liberação.`
+    :v.situacao==='ok'?'Sem pendência. Entra no fluxo no próximo início ou liberação.'
+    :!(previaCalc.final.nova>0)?'Sem valor de mensalidade. Inclua os produtos em "Corrigir produtos".'
+    :`A conferir: ${esc(v.pendentes.join(', '))}`;
+  return `<div class="barra-acao" id="barra-validacao">${v?seloValidacao(v.situacao):''}<span>${texto}</span><div class="dir">
+    ${v?.situacao==='depois'?'':'<input id="val-nota" class="ent-nota" maxlength="300" placeholder="o que falta confirmar (opcional)" aria-label="O que falta confirmar"><button class="btn sec peq" type="button" onclick="validarCliente(\'depois\',this)">Conferir depois</button>'}
+    ${v&&['depois','pendente'].includes(v.situacao)?`<button class="btn prim peq" type="button" ${previaCalc.final.nova>0?'':'disabled'} onclick="validarCliente('validado',this)">Validar cliente</button>`:''}
+    ${v?.situacao==='validado'?'<button class="btn sec peq" type="button" onclick="validarCliente(null,this)">Reabrir</button>':''}
+  </div></div>`;
+}
+async function validarCliente(tipo,btn){
+  if(prodEd){toast('Salve ou cancele a correção dos produtos antes.',true);return;}
+  btn.disabled=true;
+  const nota=tipo==='depois'?document.getElementById('val-nota')?.value.trim()||'':'';
+  const ajuste=JSON.stringify(escolha)!==escolhaSalva?{painel:{escolha}}:{};
+  try{const r=await apiPost('salvar-renovacao',{id:aberto.caso.id,...ajuste,validacao:tipo?{tipo,nota}:null});usarCaso(r.caso);toast(tipo==='validado'?'Cliente validado.':tipo==='depois'?'Ficou para conferir depois.':'Validação reaberta.');renderCard();carregar();}
+  catch(e){toast(e.message,true);btn.disabled=false;}
+}
+let escolhaSalva='';
+/** Troca o card aberto pelo que voltou do servidor, com o reajuste salvo. */
+function usarCaso(caso){
+  aberto.caso=caso;previaCalc=caso.calc;
+  escolha=JSON.parse(JSON.stringify(caso.painel?.escolha||{regra:'auto'}));
+  escolha.marcados=escolha.marcados||{};escolha.manual=escolha.manual||{};
+  escolhaSalva=JSON.stringify(escolha);
+}
+function editarProdutos(){
+  const p=aberto.caso.painel||{},ct=p.contrato||{};
+  prodEd={itens:(p.itens||[]).map((i)=>({nome:i.nome,valor:fmtNum(i.valor),base:'mes'})),meses:ct.meses||12,forma:ct.forma||'Mensal',venc:p.primeiroVencimento||'',nota:''};
+  if(!prodEd.itens.length)prodEd.itens.push({nome:'',valor:'',base:'mes'});
+  renderCard();
+}
+function produtosHtml(){
+  const formas=['Mensal','À vista',...Array.from({length:11},(_,i)=>`Parcelado ${i+2}x`)];
+  const total=prodEd.itens.reduce((t,i)=>t+mensalDe(i),0);
+  return `<div class="mini" style="margin-bottom:8px">Escolha um produto da lista ou escreva outro nome. Se o Financeiro passar o valor pago à vista, use "contrato todo": o painel divide pelos meses.</div>
+    <datalist id="lista-produtos">${dados.catalogo.map((t)=>`<option value="${esc(t.item)}">tabela ${reais(t.tabela)}</option>`).join('')}</datalist>
+    <div class="prod-lista">${prodEd.itens.map((i,n)=>`<div class="prod-ed">
+      <input list="lista-produtos" value="${esc(i.nome)}" placeholder="ex.: Basico Cloud" aria-label="Produto ${n+1}" oninput="prodEd.itens[${n}].nome=this.value">
+      <input value="${esc(i.valor)}" placeholder="valor" inputmode="decimal" aria-label="Valor do produto ${n+1}" oninput="prodEd.itens[${n}].valor=this.value;somarProdutos()">
+      <select aria-label="O valor é por mês ou do contrato" onchange="prodEd.itens[${n}].base=this.value;somarProdutos()"><option value="mes" ${i.base==='mes'?'selected':''}>por mês</option><option value="total" ${i.base==='total'?'selected':''}>contrato todo</option></select>
+      <button class="btn sec peq" type="button" aria-label="Remover produto ${n+1}" onclick="prodEd.itens.splice(${n},1);renderCard()">Remover</button></div>`).join('')}</div>
+    <div class="linha-acoes"><button class="btn sec peq" type="button" onclick="prodEd.itens.push({nome:'',valor:'',base:'mes'});renderCard()">+ Incluir produto</button><span class="leve">Mensalidade atual: <b id="prod-total">${reais(total)}</b></span></div>
+    <div class="campos" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:12px">
+      <div class="campo"><label for="pe-meses">Vigência (meses)</label><input id="pe-meses" type="number" min="1" max="60" value="${esc(prodEd.meses)}" oninput="prodEd.meses=Number(this.value);somarProdutos()"></div>
+      <div class="campo"><label for="pe-forma">Forma de pagamento</label><select id="pe-forma" onchange="prodEd.forma=this.value">${[...new Set([...formas,prodEd.forma])].map((f)=>`<option ${f===prodEd.forma?'selected':''}>${esc(f)}</option>`).join('')}</select></div>
+      <div class="campo"><label for="pe-venc">1º vencimento</label><input id="pe-venc" type="date" value="${esc(prodEd.venc)}" onchange="prodEd.venc=this.value"></div>
+    </div>
+    <div class="campo" style="margin-top:12px"><label for="pe-nota">Motivo (fica no histórico do card)</label><input id="pe-nota" maxlength="500" value="${esc(prodEd.nota)}" placeholder="ex.: valor confirmado pelo Financeiro" oninput="prodEd.nota=this.value"></div>
+    <div class="linha-acoes"><button class="btn prim peq" type="button" onclick="salvarProdutos(this)">Salvar produtos</button><button class="btn sec peq" type="button" onclick="prodEd=null;renderCard()">Cancelar</button></div>`;
+}
+const mensalDe=(i)=>{const v=numBr(i.valor)||0;return Math.round((i.base==='total'?v/(prodEd.meses||12):v)*100)/100;};
+function somarProdutos(){document.getElementById('prod-total').textContent=reais(prodEd.itens.reduce((t,i)=>t+mensalDe(i),0));}
+async function salvarProdutos(btn){
+  const c=aberto.caso;
+  if(!['em validação','pronto para disparo'].includes(c.status)&&!confirm('Este cliente já saiu da validação. A correção muda os valores só no painel: o cliente e o Financeiro não são avisados. Salvar mesmo assim?'))return;
+  if((c.calc.negociado||c.calc.importado)&&!confirm('O valor negociado ou importado da planilha deixa de valer, e o reajuste é recalculado pelos produtos. Continuar?'))return;
+  btn.disabled=true;
+  try{
+    const r=await apiPost('salvar-renovacao',{id:c.id,produtos:{itens:prodEd.itens.map((i)=>({nome:i.nome.trim(),valor:mensalDe(i)})),meses:prodEd.meses,forma:prodEd.forma,primeiroVencimento:prodEd.venc,nota:prodEd.nota}});
+    prodEd=null;usarCaso(r.caso);toast('Produtos corrigidos. Reajuste recalculado.');renderCard();carregar();
+  }catch(e){toast(e.message,true);btn.disabled=false;}
 }
 
 function abaReajuste(){
@@ -1029,10 +1136,10 @@ function abaReajuste(){
   }).join('');
   return `<div class="grade"><div>
     ${k.importado?'<div class="aviso">Renovação importada da planilha "Renovações automáticas 2026": valem a mensalidade e o reajuste que foram ao Financeiro. Os produtos abaixo são só referência. Salvar outro reajuste aqui substitui os valores da planilha.</div>':''}
-    <div class="bloco"><h3>Produtos e reajuste <span class="dica">do último boleto no LondriConnect${c.painel?.itensVencimento?' ('+isoBr(c.painel.itensVencimento)+')':''}</span><span class="dir"><button class="btn sec peq" type="button" onclick="atualizarItens(this)">Reler produtos</button></span></h3>
-      <div class="regras">${REGRAS.map(([id,n])=>`<button class="regra ${regra===id?'on':''}" type="button" onclick="trocarRegra('${id}')">${n}${id==='auto'?' <small>critério do processo</small>':''}</button>`).join('')}</div>
-      <div class="prod-lista">${linhas||'<div class="mini">Sem produtos. Use "Reler produtos".</div>'}</div>
-      <div class="resumo-reaj"><div><small>Mensalidade atual</small><b>${reais(k.atual)}</b></div><div class="verde"><small>Reajuste</small><b>+${reais(k.reajuste)}</b></div><div><small>Nova mensalidade</small><b>${reais(k.nova)}</b></div></div>
+    <div class="bloco"><h3>Produtos e reajuste <span class="dica">${c.painel?.itensFonte==='manual'?`corrigidos à mão${c.painel.itensManual?.por?` por ${esc(c.painel.itensManual.por)}`:''}`:`do último boleto no LondriConnect${c.painel?.itensVencimento?' ('+isoBr(c.painel.itensVencimento)+')':''}`}</span><span class="dir" style="${prodEd?'display:none':'display:flex;gap:6px;flex-shrink:0'}"><button class="btn sec peq" type="button" onclick="editarProdutos()" ${c.status==='efetivado'?'disabled':''}>Corrigir produtos</button> <button class="btn sec peq" type="button" onclick="atualizarItens(this)">Reler produtos</button></span></h3>
+      ${prodEd?produtosHtml():`<div class="regras">${REGRAS.map(([id,n])=>`<button class="regra ${regra===id?'on':''}" type="button" onclick="trocarRegra('${id}')">${n}${id==='auto'?' <small>critério do processo</small>':''}</button>`).join('')}</div>
+      <div class="prod-lista">${linhas||'<div class="mini">Sem produtos. Use "Reler produtos" ou "Corrigir produtos".</div>'}</div>
+      <div class="resumo-reaj"><div><small>Mensalidade atual</small><b>${reais(k.atual)}</b></div><div class="verde"><small>Reajuste</small><b>+${reais(k.reajuste)}</b></div><div><small>Nova mensalidade</small><b>${reais(k.nova)}</b></div></div>`}
       ${k.acimaTetoTotal&&regra!=='auto'?`<div class="aviso" style="margin-top:10px">O reajuste passa do teto de ${dados.config.parametros.tetoPct}% da mensalidade (${reais(k.teto)}).</div>`:''}
       ${k.negociado?`<div class="aviso" style="margin-top:10px">Valor negociado em vigor: ${reais(k.negociado)}. Salvar um reajuste novo remove o valor negociado.</div>`:''}
     </div>
@@ -1059,7 +1166,7 @@ let previaTimer=null;
 function agendarPrevia(){clearTimeout(previaTimer);previaTimer=setTimeout(previa,250);}
 async function previa(){
   const p=aberto.caso.painel||{};
-  try{const r=await apiPost('previa-renovacao',{mes:aberto.caso.mes,itens:p.itens||[],meses:p.contrato?.meses||12,escolha});
+  try{const r=await apiPost('previa-renovacao',{mes:aberto.caso.mes,itens:p.itens||[],meses:p.contrato?.meses||12,escolha,...(p.regras&&aberto.caso.status!=='em validação'?{regras:p.regras}:{})});
     previaCalc={...r.calc,final:r.calc.final};renderCard();}
   catch(e){toast(e.message,true);}
 }
@@ -1080,8 +1187,10 @@ async function registrarNegociado(btn){
   catch(e){toast(e.message,true);btn.disabled=false;}
 }
 async function atualizarItens(btn){
+  const manual=aberto.caso.painel?.itensFonte==='manual';
+  if(manual&&!confirm('Os produtos deste card foram corrigidos à mão. Trocar pelos do último boleto do LondriConnect?'))return;
   btn.disabled=true;
-  try{const r=await apiPost('atualizar-itens-renovacao',{id:aberto.caso.id});aberto.caso=r.caso;previaCalc=r.caso.calc;toast('Produtos atualizados.');renderCard();atualizarNaLista(r.caso);}
+  try{const r=await apiPost('atualizar-itens-renovacao',{id:aberto.caso.id,substituir:manual});aberto.caso=r.caso;previaCalc=r.caso.calc;toast('Produtos atualizados.');renderCard();atualizarNaLista(r.caso);}
   catch(e){toast(e.message,true);btn.disabled=false;}
 }
 function atualizarNaLista(caso){if(!dados)return;const i=dados.casos.findIndex((x)=>x.id===caso.id);if(i>=0){dados.casos[i]=caso;guardarCache();if(vista==='painel')renderQuadro();}}

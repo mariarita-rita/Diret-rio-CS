@@ -33,7 +33,7 @@ import { formatarDoc, usuarioGerente } from './cancelamento.js';
 import { eventosDosCasos, JANELA_DIAS } from './notificacoes.js';
 import { celularDoChatHuggy } from './huggy.js';
 import { PARAMETROS_PADRAO, parametros, formatar } from './renovacao-calculo.js';
-import { linhasDaTabela } from './renovacao-precos.js';
+import { catalogoDeItens, linhasDaTabela } from './renovacao-precos.js';
 import {
   boletosDaRenovacao,
   boletosDoCliente,
@@ -46,6 +46,7 @@ import {
   mesValido,
   rotuloMes,
   somarMeses,
+  vigenciaDe,
 } from './renovacao-base.js';
 import {
   ETAPA,
@@ -122,6 +123,24 @@ function exigirLista(res, m) {
 }
 
 /** Card com o cálculo e os grupos de exceção, pronto para a tela. */
+/**
+ * Situação do card que está em validação (null nas outras etapas):
+ *   ok       = sem exceção, ou com todos os grupos dele resolvidos
+ *   validado = a gestão validou este cliente
+ *   depois   = a gestão deixou para conferir depois (não segura os outros)
+ *   pendente = ainda tem exceção para olhar
+ * Só "ok" e "validado" entram no fluxo automático.
+ */
+function situacaoValidacao(caso, excecoes, calc, config) {
+  if (caso.status !== ETAPA.validacao) return null;
+  const v = caso.painel?.validacao;
+  const pendentes = excecoes.filter((cod) => !config?.grupos?.[cod]?.ok);
+  const semValor = !(calc.final.nova > 0);
+  const situacao = v?.tipo === 'depois' ? 'depois' : semValor ? 'pendente' : v?.tipo === 'validado' ? 'validado' : pendentes.length ? 'pendente' : 'ok';
+  return { situacao, pendentes: pendentes.map((cod) => TITULO_GRUPO[cod] || (cod.startsWith('teto:') ? 'Teto do reajuste' : cod)) };
+}
+const liberado = (proj) => ['ok', 'validado'].includes(proj.validacao?.situacao);
+
 function projetar(caso, config, compartilhado) {
   const calc = calculoDoCaso(caso, config);
   const excecoes = [...calc.excecoes];
@@ -129,6 +148,7 @@ function projetar(caso, config, compartilhado) {
   return {
     ...caso,
     excecoes,
+    validacao: situacaoValidacao(caso, excecoes, calc, config),
     boletoCerto: r2(calc.final.nova * mensalidadesPorBoleto(caso.painel?.contrato)),
     calc: {
       atual: calc.atual, reajuste: calc.reajuste, nova: calc.nova, minimo: calc.minimo, noTeto: calc.noTeto, teto: calc.teto, acimaTetoTotal: calc.acimaTetoTotal,
@@ -150,10 +170,14 @@ function gruposDoMes(casos, config) {
         const prod = cod.startsWith('teto:') ? c.calc.linhas.find((l) => l.chave === cod.slice(5))?.produto || cod.slice(5) : null;
         grupos.set(cod, { codigo: cod, titulo: prod ? TITULO_GRUPO.teto(prod) : TITULO_GRUPO[cod] || cod, casos: [], ok: !!config.grupos?.[cod]?.ok, minimo: config.grupos?.[cod]?.minimo ?? null, valor: config.grupos?.[cod]?.valor ?? null });
       }
-      grupos.get(cod).casos.push({ id: c.id, razao: c.razao, atual: c.calc.atual, nova: c.calc.final.nova, reajuste: c.calc.final.reajuste });
+      grupos.get(cod).casos.push({ id: c.id, razao: c.razao, atual: c.calc.atual, nova: c.calc.final.nova, reajuste: c.calc.final.reajuste, situacao: c.validacao?.situacao || null });
     }
   }
-  return [...grupos.values()].map((g) => ({ ...g, qtd: g.casos.length }));
+  // Grupo resolvido: marcado por inteiro, ou sem nenhum cliente a conferir.
+  return [...grupos.values()].map((g) => {
+    const pend = g.casos.filter((c) => c.situacao === 'pendente').length;
+    return { ...g, marcado: g.ok, ok: g.ok || !pend, pend, qtd: g.casos.length };
+  });
 }
 
 /**
@@ -194,6 +218,10 @@ function estadoDoMes(casos, config) {
 
 /** Na lista, os dados do Londrisoft OS vão resumidos (nomes de usuários e conversas só no card). */
 function paraLista(caso) {
+  if (caso.painel?.regras) {
+    const { regras, ...painel } = caso.painel;
+    return paraLista({ ...caso, painel });
+  }
   const os = caso.painel?.os;
   if (!os) return caso;
   const { pessoas, ...usuarios } = os.usuarios || {};
@@ -232,7 +260,7 @@ async function listar(req, res) {
     };
   }
   res.setHeader('Cache-Control', 'no-store');
-  return res.status(200).json({ mes, porMes, tabela: linhasDaTabela(), meses, meta: m, atualizadoEm: Date.now() });
+  return res.status(200).json({ mes, porMes, tabela: linhasDaTabela(), catalogo: catalogoDeItens(), meses, meta: m, atualizadoEm: Date.now() });
 }
 
 // ── Iniciar validação: cria os cards a partir do LondriConnect ───────────
@@ -427,23 +455,29 @@ async function salvarConfig(req, res, sessao) {
     const q = Math.min(50, Math.max(1, Number(corpo.lote.quantidade) || 10));
     novo.lote = { quantidade: q, dias: texto(corpo.lote.dias, 60), horarios: texto(corpo.lote.horarios, 60), diasEmail: Math.min(30, Math.max(1, Number(corpo.lote.diasEmail) || 5)), emailNome: texto(corpo.lote.emailNome, 80), emailDe: emailValido(corpo.lote.emailDe) || '' };
   }
-  let movidos = 0;
-  if (corpo.iniciarFluxo === true && !atual.fluxoIniciado) {
+  // Inicia o fluxo com quem já está validado, ou libera os que foram validados
+  // depois. Quem está pendente ou "para depois" continua em validação.
+  let fila = null;
+  if (corpo.iniciarFluxo === true) {
     const { casos } = await carregarLista();
     const doMes = casos.filter((c) => c.mes === mes);
     const compartilhado = marcarCompartilhados(doMes);
     const proj = doMes.map((c) => projetar(c, novo, compartilhado));
-    const pendentes = gruposDoMes(proj, novo).filter((g) => !g.ok);
-    if (pendentes.length) return erro(res, 409, 'grupos_pendentes', `Resolva antes os grupos: ${pendentes.map((g) => g.titulo).join('; ')}.`);
-    novo.fluxoIniciado = Date.now();
-    novo.fluxoIniciadoPor = assinatura(sessao);
-    for (const c of doMes.filter((x) => x.status === ETAPA.validacao)) {
-      await gravarCaso(c, m, { status: ETAPA.pronto, config: novo, autor: `${assinatura(sessao)} (início do fluxo)` });
-      movidos++;
+    const liberados = new Set(proj.filter(liberado).map((c) => c.id));
+    const prontos = doMes.some((c) => c.status === ETAPA.pronto);
+    if (!liberados.size && !prontos && !atual.fluxoIniciado) return erro(res, 409, 'sem_validados', 'Nenhum cliente validado para iniciar o fluxo.');
+    if (!atual.fluxoIniciado) {
+      novo.fluxoIniciado = Date.now();
+      novo.fluxoIniciadoPor = assinatura(sessao);
     }
+    fila = doMes.filter((c) => liberados.has(c.id)).map((caso) => ({ caso, custo: 5 }));
   }
-  await gravarCampo(id, m.ids.painel, JSON.stringify(novo));
-  return res.status(200).json({ ok: true, config: { id, ...novo }, movidos });
+  if (JSON.stringify(novo) !== JSON.stringify(atual)) await gravarCampo(id, m.ids.painel, JSON.stringify(novo));
+  if (!fila) return res.status(200).json({ ok: true, config: { id, ...novo }, movidos: 0, restantes: 0 });
+  // Em lotes, por causa do limite de gravações por minuto do ClickUp.
+  const lote = await gravarLoteBoletos(fila, (x) => gravarCaso(x.caso, m, { status: ETAPA.pronto, config: novo, autor: `${assinatura(sessao)} (${atual.fluxoIniciado ? 'validado, liberado para o fluxo' : 'início do fluxo'})` }));
+  const restantes = fila.length - lote.gravados - lote.falhas;
+  return res.status(200).json({ ok: true, config: { id, ...novo }, movidos: lote.gravados, falhas: lote.falhas, restantes, esperarSegundos: restantes ? lote.esperar : 0 });
 }
 
 // ── Um card ──────────────────────────────────────────────────────────────
@@ -519,6 +553,51 @@ export function okDoBoleto(boleto, pedido, por, agora = Date.now()) {
   return { ok: { tipo, motivo: pedido.motivo, nota, valor: tipo === 'menor' ? boleto.valor : null, previsto: tipo === 'nao_gerado' && previsto ? previsto : null, por, em: agora } };
 }
 
+const FORMA_OK = /^(Mensal|À vista|Parcelado ([2-9]|1[0-2])x)$/;
+
+/**
+ * Produtos corrigidos à mão no card (o LondriConnect às vezes não tem o boleto
+ * antigo ou traz o valor errado). Os valores já chegam por mês.
+ * @returns {{ erro: string } | { painel: object, nota: string }}
+ */
+export function produtosManuais(painel, pedido, por, agora = Date.now()) {
+  const itens = [];
+  for (const i of (Array.isArray(pedido?.itens) ? pedido.itens : []).slice(0, 30)) {
+    const nome = texto(i?.nome, 120).trim();
+    const valor = r2(i?.valor);
+    if (!nome) return { erro: 'Escreva o nome de todos os produtos.' };
+    if (!(valor > 0 && valor < 100000)) return { erro: `Informe o valor de "${nome}".` };
+    if (itens.some((x) => x.nome.toLowerCase() === nome.toLowerCase())) return { erro: `"${nome}" aparece duas vezes. Some os valores em uma linha só.` };
+    itens.push({ nome, valor });
+  }
+  if (!itens.length) return { erro: 'Deixe pelo menos um produto.' };
+  const meses = Number(pedido.meses);
+  if (!Number.isInteger(meses) || meses < 1 || meses > 60) return { erro: 'Vigência inválida.' };
+  const forma = String(pedido.forma || '');
+  if (!FORMA_OK.test(forma)) return { erro: 'Forma de pagamento inválida.' };
+  const venc = String(pedido.primeiroVencimento || '');
+  if (venc && (!/^\d{4}-\d{2}-\d{2}$/.test(venc) || Number.isNaN(Date.parse(venc)))) return { erro: 'Data do 1º vencimento inválida.' };
+  const antes = (painel.itens || []).map((i) => `${i.nome} ${brl(i.valor)}`).join(' + ') || 'nenhum produto';
+  const nomes = new Set(itens.map((i) => i.nome));
+  const soDaqui = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => nomes.has(k)));
+  const e = painel.escolha || { regra: 'auto' };
+  const parcelas = forma === 'Mensal' ? meses : forma === 'À vista' ? 1 : Number(forma.match(/\d+/)[0]);
+  const { negociado, planilha, ...resto } = painel;
+  return {
+    painel: {
+      ...resto,
+      itens,
+      itensFonte: 'manual',
+      itensVencimento: null,
+      itensManual: { por, em: agora },
+      escolha: { ...e, marcados: soDaqui(e.marcados), manual: soDaqui(e.manual) },
+      contrato: { ...painel.contrato, meses, vigencia: vigenciaDe(meses), forma, parcelas, formaCorrigida: true },
+      ...(venc ? { primeiroVencimento: venc } : {}),
+    },
+    nota: `${por} corrigiu os produtos à mão: ${antes} → ${itens.map((i) => `${i.nome} ${brl(i.valor)}`).join(' + ')} (${vigenciaDe(meses)}, ${forma}).${texto(pedido.nota, 500) ? ` Motivo: ${texto(pedido.nota, 500)}` : ''}`,
+  };
+}
+
 const foiAoFinanceiro = (c) => c.status === ETAPA.enviado || c.status === ETAPA.efetivado || /^enviado/i.test(String(c.forms || ''));
 
 /**
@@ -557,6 +636,23 @@ async function salvar(req, res, sessao) {
 
   let notaOk = '';
   let statusOk = null;
+  if (corpo.produtos !== undefined) {
+    if (caso.status === ETAPA.efetivado) return erro(res, 409, 'efetivado', 'Este cliente já está efetivado: os produtos não mudam mais.');
+    const r2p = produtosManuais(painel, corpo.produtos, assinatura(sessao));
+    if (r2p.erro) return erro(res, 400, 'produtos', r2p.erro);
+    painel = r2p.painel;
+    notaOk = r2p.nota;
+  }
+  if (corpo.validacao !== undefined) {
+    const tipo = corpo.validacao?.tipo;
+    if (corpo.validacao !== null && !['validado', 'depois'].includes(tipo)) return erro(res, 400, 'validacao', 'Validação inválida.');
+    if (caso.status !== ETAPA.validacao && !(caso.status === ETAPA.pronto && tipo === 'depois')) return erro(res, 409, 'fora_da_validacao', 'Este cliente já saiu da validação.');
+    const nota = texto(corpo.validacao?.nota, 300);
+    if (corpo.validacao === null) delete painel.validacao;
+    else painel.validacao = { tipo, nota, por: assinatura(sessao), em: Date.now() };
+    if (caso.status === ETAPA.pronto) statusOk = ETAPA.validacao;
+    notaOk = [notaOk, corpo.validacao === null ? `${assinatura(sessao)} reabriu a validação.` : tipo === 'validado' ? `${assinatura(sessao)} validou o cliente.` : `${assinatura(sessao)} deixou para conferir depois${nota ? `: ${nota}` : ''}.`].filter(Boolean).join('\n');
+  }
   if (corpo.boletoOk === null) {
     if (painel.boletoOk?.etapaAntes && caso.status === ETAPA.efetivado) statusOk = painel.boletoOk.etapaAntes;
     if (painel.boletoOk && painel.boleto) {
@@ -635,6 +731,7 @@ async function atualizarItens(req, res) {
   const { caso, m } = r;
   const p = caso.painel || {};
   if (!p.clienteId) return erro(res, 409, 'sem_cliente', 'Card sem o cliente do LondriConnect.');
+  if (p.itensFonte === 'manual' && corpo.substituir !== true) return erro(res, 409, 'itens_manuais', 'Os produtos deste card foram corrigidos à mão.');
   let boletos;
   try {
     boletos = await boletosDoCliente(p.clienteId);
@@ -656,7 +753,7 @@ async function atualizarItens(req, res) {
     primeiroVenc = primeiroVencimento({ mes: caso.mes, forma, boletos, meses }) || primeiroVenc;
     nota = ` O contrato está no LondriConnect com ${efet.original} parcela(s), mas o cliente recebe boleto todo mês: tratado como mensal.`;
   }
-  const atualizado = await gravarCaso(caso, m, { painel: { ...p, contrato, primeiroVencimento: primeiroVenc, itens: it.itens, itensFonte: it.fonte, itensVencimento: it.vencimento }, config, comentario: `Produtos relidos do último boleto no LondriConnect.${nota}` });
+  const atualizado = await gravarCaso(caso, m, { painel: { ...p, contrato, primeiroVencimento: primeiroVenc, itens: it.itens, itensFonte: it.fonte, itensVencimento: it.vencimento, itensManual: undefined, validacao: p.validacao?.tipo === 'validado' ? undefined : p.validacao }, config, comentario: `Produtos relidos do último boleto no LondriConnect.${nota}` });
   return res.status(200).json({ ok: true, caso: projetar(atualizado, config) });
 }
 
@@ -670,7 +767,9 @@ async function previa(req, res) {
   if (!e) return erro(res, 400, 'escolha', 'Reajuste inválido.');
   const itens = Array.isArray(corpo.itens) ? corpo.itens.slice(0, 30).map((i) => ({ nome: texto(i?.nome, 120), valor: r2(i?.valor) })).filter((i) => i.nome) : [];
   const contrato = { meses: Math.min(60, Math.max(1, Number(corpo.meses) || 12)) };
-  const config = await configCurta(mes);
+  const doMes = await configCurta(mes);
+  const regras = corpo.regras && typeof corpo.regras === 'object' ? corpo.regras : null;
+  const config = regras ? { ...doMes, ...regras } : doMes;
   const caso = { painel: { itens, contrato, escolha: e, contatos: [] } };
   return res.status(200).json({ calc: projetar({ ...caso, cnpj: '' }, config).calc });
 }

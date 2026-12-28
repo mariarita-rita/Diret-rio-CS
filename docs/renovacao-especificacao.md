@@ -35,7 +35,12 @@ decisões da Maria tomadas na conversa de 18/12.
    exceção (seção 4).
 4. **Validação:** a Maria resolve as pendências em lote ou caso a caso (mínimo à mão, reajuste
    diferenciado, contato, inadimplência).
-5. **Iniciar fluxo automático** (botão, só com as pendências resolvidas ou aceitas):
+5. **Iniciar fluxo automático** (botão, com os clientes já validados):
+   - entram os clientes sem pendência, os de grupos resolvidos e os validados um a um;
+   - quem está pendente ou em "Conferir depois" continua em validação e não segura os outros;
+     depois de validado, segue pelo botão "Liberar validados";
+   - quem já saiu da validação guarda as regras daquele momento: mudar uma regra do mês só
+     recalcula quem ainda está em validação;
    - libera o disparo de WhatsApp em lotes;
    - quem não responder em X dias entra na lista de e-mail.
 6. **Retorno do cliente** pela página de renovação (seção 6): aceite, valor proposto ou recusa.
@@ -43,6 +48,11 @@ decisões da Maria tomadas na conversa de 18/12.
 8. **Fechamento:** conferência do boleto do 1º vencimento e MRR efetivado (como no PDF).
 
 ## 3. Produtos e reajuste no card
+
+**Corrigir produtos** (gestão): inclui, altera ou remove produtos à mão, com valor por mês ou do
+contrato todo, vigência, forma de pagamento e 1º vencimento. O reajuste é recalculado pelas regras,
+o motivo fica no histórico e "Reler produtos" só substitui a correção depois de confirmar. Cliente
+efetivado não muda mais.
 
 - **Produtos vindos do boleto:** são separados pela descrição do último boleto no LondriConnect,
   reaproveitando `itensDoBoleto` do painel de cancelamento.
@@ -100,6 +110,8 @@ decisões da Maria tomadas na conversa de 18/12.
 
 ## 5. Exceções apontadas ao iniciar a validação
 
+- Boleto só com usuário adicional (o plano pode ter sido pago à vista e não estar no
+  LondriConnect).
 - Reajuste preso no teto de 35% e ainda muito abaixo da tabela (com agrupamento por padrão de
   valor, como o NF-e em promoção).
 - Produto fora da Tabela de Preços.
