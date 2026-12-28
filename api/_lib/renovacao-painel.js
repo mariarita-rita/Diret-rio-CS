@@ -76,7 +76,7 @@ import {
   opcaoPorNome,
   urlDoLink,
 } from './renovacao-nucleo.js';
-import { divergencia, enviarAoForms, faltaParaEnviar, lerForms } from './renovacao-forms.js';
+import { FORM, camposDoForms, divergencia, faltaParaEnviar, lerForms } from './renovacao-forms.js';
 import { celularDoChatUtalk, telefoneParaE164 } from './umbler.js';
 import {
   ErroEmailRenovacao,
@@ -1196,25 +1196,39 @@ async function moverCancelados(req, res, sessao) {
 
 // ── Envio dos Aptos ao Forms do Financeiro ───────────────────────────────
 
-const FORMS_POR_CHAMADA = 5;
-/** Já enviado, em andamento ou com resultado duvidoso: não entra na fila. */
-const foraDaFilaForms = (c) => /^(enviado|enviando|conferir)/i.test(String(c.forms || ''));
-
+/**
+ * Um card por vez, em dois passos. Sem `resultado`: confere tudo, marca
+ * "Enviando" e devolve os campos para a extensão preencher na aba de quem
+ * clicou. Com `resultado`: a pessoa diz se a aba confirmou o envio.
+ */
 async function enviarForms(req, res, sessao) {
   const corpo = await corpoOuErro(req, res);
   if (!corpo) return undefined;
-  const mes = String(corpo.mes || '');
-  if (!mesValido(mes)) return erro(res, 400, 'mes', 'Mês inválido.');
-  // `reenviar`: um card com resultado duvidoso que a gestão conferiu no Financeiro.
-  const reenviar = corpo.reenviar ? String(corpo.reenviar) : '';
-  // O login da gestão é compartilhado, então quem envia informa o próprio e-mail.
-  const email = emailValido(corpo.email);
-  if (!email) return erro(res, 400, 'email', 'Informe o e-mail que o Forms registra e que recebe a cópia do envio.');
-  const { casos, configs, m } = await carregarLista();
-  const config = configs[mes] || {};
-  const pronto = (c) => c.status === ETAPA.apto && !c.painel?.cancelado && !faltaParaEnviar(colunasForms(c, calculoDoCaso(c, config))).length;
-  const fila = casos.filter((c) => c.mes === mes && pronto(c) && (reenviar ? c.id === reenviar && !/^enviado/i.test(c.forms || '') : !foraDaFilaForms(c)));
-  if (!fila.length) return res.status(200).json({ ok: true, enviados: [], falhas: [], restantes: 0 });
+  const ctx = await carregarCaso(String(corpo.id || ''));
+  if (!ctx?.caso) return erro(res, 404, 'nao_encontrado', 'Cliente não encontrado.');
+  const { caso, m } = ctx;
+  const config = await configDoMes(caso.mes, m);
+  const autor = `${assinatura(sessao)} (envio ao Forms)`;
+  const quando = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  if (/^enviado/i.test(caso.forms || '') || caso.status !== ETAPA.apto) return erro(res, 409, 'ja_enviado', 'Este cliente não está mais na fila de envio. Atualize a página.');
+  const emAndamento = /^(enviando|conferir)/i.test(caso.forms || '');
+
+  if (corpo.resultado) {
+    if (!emAndamento) return erro(res, 409, 'sem_envio', 'Este cliente ainda não foi enviado.');
+    if (corpo.resultado === 'enviado') {
+      await gravarCaso(caso, m, { status: ETAPA.enviado, config, extra: { forms: `Enviado ${quando}` }, autor, comentario: `Forms do Financeiro enviado pela extensão, confirmado em ${quando}.` });
+    } else {
+      await gravarCampo(caso.id, m.ids.forms, 'Não enviado');
+    }
+    return res.status(200).json({ ok: true });
+  }
+
+  if (emAndamento) return erro(res, 409, 'em_andamento', 'Este cliente já foi aberto no Forms. Confirme antes se o envio aconteceu.');
+  const { colunas, ...resto } = colunasForms(caso, calculoDoCaso(caso, config));
+  const falta = faltaParaEnviar({ colunas, ...resto });
+  if (falta.length) return erro(res, 409, 'incompleto', `Falta: ${falta.join(', ')}.`);
+  const cancelado = caso.painel?.cancelado || (await docsCancelados([caso.cnpj]).catch(() => new Set())).has(caso.cnpj);
+  if (cancelado) return erro(res, 409, 'cancelado', 'Este cliente está cancelado no LondriConnect.');
   let forms;
   try {
     forms = await lerForms();
@@ -1222,39 +1236,10 @@ async function enviarForms(req, res, sessao) {
     console.error(`[renovacao] forms: ${e?.message}`);
     return erro(res, 502, 'forms_indisponivel', 'O Forms do Financeiro não abriu. Nada foi enviado. Tente de novo.');
   }
-  const autor = `${assinatura(sessao)} (envio ao Forms)`;
-  const enviados = [];
-  const falhas = [];
-  let esperar = 0;
-  for (const c of fila.slice(0, FORMS_POR_CHAMADA)) {
-    if ((cotaClickUp().restante ?? 100) - 8 < COTA_RESERVADA) {
-      esperar = esperaDaCota(cotaClickUp());
-      break;
-    }
-    // Relê o card: outra pessoa pode ter enviado neste meio-tempo.
-    const atual = (await carregarCaso(c.id))?.caso;
-    if (!atual || !pronto(atual) || (!reenviar && foraDaFilaForms(atual)) || /^enviado/i.test(atual.forms || '')) continue;
-    const { colunas } = colunasForms(atual, calculoDoCaso(atual, config));
-    const mudou = divergencia(colunas, forms.opcoes);
-    if (mudou) {
-      falhas.push({ razao: c.razao, erro: mudou });
-      continue;
-    }
-    const quando = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
-    // Marca antes de enviar: se algo cair no meio, o card fica para conferir, e não é reenviado.
-    await gravarCampo(c.id, m.ids.forms, `Enviando ${quando}`);
-    const r = await enviarAoForms(colunas, forms, email);
-    if (r.ok) {
-      await gravarCaso(atual, m, { status: ETAPA.enviado, config, extra: { forms: `Enviado ${quando}` }, autor, comentario: `Forms do Financeiro enviado pelo painel em ${quando}. Cópia para ${email}.` });
-      enviados.push(c.razao);
-    } else {
-      await gravarCaso(atual, m, { config, extra: { forms: r.recusado ? `Erro: ${r.recusado}` : `Conferir: ${r.duvida} em ${quando}` }, autor });
-      falhas.push({ razao: c.razao, erro: r.recusado || `${r.duvida}. Confira com o Financeiro se chegou` });
-      if (r.login) break; // os próximos dariam o mesmo erro
-    }
-  }
-  const feitos = enviados.length + falhas.length;
-  return res.status(200).json({ ok: true, enviados, falhas, restantes: falhas.length ? 0 : Math.max(0, fila.length - feitos), esperarSegundos: esperar });
+  const mudou = divergencia(colunas, forms.opcoes);
+  if (mudou) return erro(res, 409, 'forms_mudou', `Nada foi enviado: ${mudou}.`);
+  await gravarCampo(caso.id, m.ids.forms, `Enviando ${quando}`);
+  return res.status(200).json({ ok: true, url: `${FORM}/viewform`, campos: camposDoForms(colunas) });
 }
 
 async function atualizarBoletos(req, res, sessao) {

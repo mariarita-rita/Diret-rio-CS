@@ -678,44 +678,39 @@ async function moverCancelados(btn){
 // ── Envio dos Aptos ao Forms do Financeiro ───────────────
 const formsDuvida=(c)=>/^(enviando|conferir)/i.test(c.forms||'');
 const filaForms=()=>{const l=dados.casos.filter((c)=>c.status==='apto');return {duvida:l.filter(formsDuvida),prontos:l.filter((c)=>!formsDuvida(c)&&!canceladoNoPortal(c)&&!c.formsFalta?.length),falta:l.filter((c)=>!formsDuvida(c)&&(canceladoNoPortal(c)||c.formsFalta?.length))};};
+const extensaoForms=()=>document.documentElement.getAttribute('data-londrisoft-ext')==='1';
 function abrirForms(){
-  const {prontos,falta,duvida}=filaForms(),md=document.getElementById('modal');
+  const {prontos,falta,duvida}=filaForms(),md=document.getElementById('modal'),ext=extensaoForms();
   const cli=(c)=>`<button class="link-cliente" type="button" onclick="abrirCard('${c.id}','financeiro')">${esc(c.razao)}</button>`;
   const tab=(l,col)=>`<div class="rola"><table class="tabela-email"><tbody>${l.map((c)=>`<tr><td>${cli(c)}</td><td class="num">${reais(c.calc.final.nova)}</td><td>${col(c)}</td></tr>`).join('')}</tbody></table></div>`;
   document.getElementById('overlay').classList.remove('oculto');
-  md.innerHTML=`<div class="cab" style="padding-bottom:14px"><div class="cab-linha"><div><h2 id="titulo-card">Envio ao Forms do Financeiro · ${esc(dados.rotulo)}</h2><div class="sub">Cada cliente vira uma resposta no Forms "Comercial - Financeiro - CS" e vai para "Enviado ao Financeiro".</div></div><div class="cab-dados"><button class="x" type="button" aria-label="Fechar" onclick="fecharCard()">✕</button></div></div></div>
-    <div class="corpo"><div class="campo" style="max-width:420px;margin-bottom:18px"><label for="f-email">E-mail que recebe a cópia do envio</label><input id="f-email" type="email" autocomplete="email" value="${esc(emailCopia())}" placeholder="nome@empresa.com.br"><span class="dica">O Forms registra este e-mail como quem respondeu. Vale para todos os clientes deste envio.</span></div><h3 class="sub-lista">Prontos para enviar · ${prontos.length}</h3>${prontos.length?tab(prontos,(c)=>/^erro/i.test(c.forms||'')?`<span class="selo vermelho">${esc(c.forms)}</span>`:c.formsVencimento&&c.formsVencimento<hojeIso()?`<span class="selo amarelo">1º vencimento ${isoBr(c.formsVencimento)} já passou</span>`:'<span class="selo verde">Completo</span>'):'<div class="mini">Nenhum cliente pronto.</div>'}
-    ${falta.length?`<h3 class="sub-lista" style="margin-top:18px">Faltam dados · ${falta.length}</h3>${tab(falta,(c)=>`<span class="selo vermelho">${canceladoNoPortal(c)?'Cancelado no LondriConnect':'Falta: '+esc(c.formsFalta.join(', '))}</span>`)}`:''}
-    ${duvida.length?`<h3 class="sub-lista" style="margin-top:18px">Confirmar com o Financeiro se chegou · ${duvida.length}</h3><div class="mini">O Google não confirmou estes envios. Para não duplicar, eles não são reenviados sozinhos.</div>${tab(duvida,(c)=>`<div class="mini">${esc(c.forms)}</div><button class="btn sec peq" type="button" onclick="resolverForms('${c.id}',true,this)">Chegou</button> <button class="btn sec peq" type="button" onclick="resolverForms('${c.id}',false,this)">Não chegou, enviar de novo</button>`)}`:''}</div>
-    <div class="rodape"><span class="msg"></span><button class="btn sec" type="button" onclick="fecharCard()">Fechar</button><button class="btn prim" type="button" ${prontos.length?'':'disabled'} onclick="enviarForms(this)">Enviar ${prontos.length} ao Financeiro</button></div>`;
+  md.innerHTML=`<div class="cab" style="padding-bottom:14px"><div class="cab-linha"><div><h2 id="titulo-card">Envio ao Forms do Financeiro · ${esc(dados.rotulo)}</h2><div class="sub">A extensão abre uma aba, preenche e envia com o seu login do Google. A aba fecha sozinha quando termina.</div></div><div class="cab-dados"><button class="x" type="button" aria-label="Fechar" onclick="fecharCard()">✕</button></div></div></div>
+    <div class="corpo">${ext?'':'<div class="aviso" style="margin-bottom:16px"><b>A extensão não está ativa neste navegador.</b> É a mesma usada no Moskit. <a href="/favorito.html" target="_blank" rel="noopener">Veja como instalar</a> e depois atualize esta página.</div>'}
+    ${duvida.length?`<h3 class="sub-lista">Confirmar envio · ${duvida.length}</h3><div class="mini">Se a aba mostrou "Formulário do financeiro enviado", clique em "Foi enviado". Na dúvida, confirme com o Financeiro antes de liberar de novo.</div>${tab(duvida,(c)=>`<div class="mini">${esc(c.forms)}</div><button class="btn prim peq" type="button" onclick="resolverForms('${c.id}','enviado',this)">Foi enviado</button> <button class="btn sec peq" type="button" onclick="resolverForms('${c.id}','nao',this)">Não foi enviado</button>`)}`:''}
+    <h3 class="sub-lista" style="margin-top:18px">Prontos para enviar · ${prontos.length}</h3>${prontos.length?tab(prontos,(c)=>`${c.formsVencimento&&c.formsVencimento<hojeIso()?`<span class="selo amarelo">1º vencimento ${isoBr(c.formsVencimento)} já passou</span> `:''}<button class="btn prim peq" type="button" ${ext?'':'disabled'} onclick="enviarForms('${c.id}',this)">Enviar</button>`):'<div class="mini">Nenhum cliente pronto.</div>'}
+    ${falta.length?`<h3 class="sub-lista" style="margin-top:18px">Faltam dados · ${falta.length}</h3>${tab(falta,(c)=>`<span class="selo vermelho">${canceladoNoPortal(c)?'Cancelado no LondriConnect':'Falta: '+esc(c.formsFalta.join(', '))}</span>`)}`:''}</div>
+    <div class="rodape"><span class="msg"></span><button class="btn sec" type="button" onclick="fecharCard()">Fechar</button></div>`;
 }
-// Fica só neste navegador: o login da gestão é usado por mais de uma pessoa.
-const emailCopia=()=>{try{return localStorage.getItem('renov-forms-email')||'';}catch{return '';}};
-function lerEmailCopia(){
-  const el=document.getElementById('f-email'),v=el.value.trim();
-  if(!v||!el.checkValidity()){toast('Informe o e-mail que recebe a cópia do envio.',true);el.focus();return null;}
-  try{localStorage.setItem('renov-forms-email',v);}catch{}
-  return v;
+/** Mesma marca que o formulário do vendedor usa: fica no #, que não vai a nenhum servidor. */
+const marcaForms=(campos)=>'#londrisoft='+btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({v:1,campos})))).replace(/\+/g,'-').replace(/\//g,'_');
+async function enviarForms(id,btn){
+  const c=dados.casos.find((x)=>x.id===id);
+  if(!confirm(`Enviar ${c.razao} ao Forms do Financeiro? O Financeiro recebe na hora, e o envio não pode ser desfeito por aqui.${c.formsVencimento&&c.formsVencimento<hojeIso()?`\n\nAtenção: o 1º vencimento (${isoBr(c.formsVencimento)}) já passou.`:''}`))return;
+  // A aba precisa abrir no clique; depois da resposta do servidor o navegador bloquearia.
+  const aba=window.open('about:blank','_blank');
+  if(!aba){toast('O navegador bloqueou a aba do Forms. Libere pop-ups para o CS Hub e tente de novo.',true);return;}
+  btn.disabled=true;btn.textContent='Abrindo…';
+  let r;
+  try{r=await apiPost('enviar-forms-renovacao',{id});}
+  catch(e){aba.close();toast(e.message,true);await carregar();abrirForms();return;}
+  aba.opener=null;aba.location.href=r.url+marcaForms(r.campos);
+  c.forms='Enviando agora';abrirForms();
 }
-const avisoForms=(env,falhas)=>toast(`${env} enviado(s) ao Financeiro.${falhas.length?` Com problema: ${falhas.map((x)=>`${x.razao} (${x.erro})`).join('; ')}.`:''}`,falhas.length>0);
-async function enviarForms(btn){
-  const email=lerEmailCopia();if(!email)return;
-  const n=filaForms().prontos.length;
-  if(!confirm(`Enviar ${n} cliente(s) ao Forms do Financeiro? O Financeiro recebe na hora, e o envio não pode ser desfeito por aqui.`))return;
-  btn.disabled=true;btn.textContent='Enviando…';let env=0;const falhas=[];
-  try{await emLotes('enviar-forms-renovacao',{mes:mesSel,email},btn,(r)=>{env+=r.enviados?.length||0;falhas.push(...(r.falhas||[]));return r.enviados?.length;});avisoForms(env,falhas);}
-  catch(e){toast(`${env?`${env} enviado(s) antes do erro. `:''}${e.message}`,true);}
-  fecharCard();carregar();
-}
-async function resolverForms(id,chegou,btn){
-  const email=chegou?'':lerEmailCopia();if(email===null)return;
-  if(!chegou&&!confirm('Confirmou com o Financeiro que não chegou? O cliente será enviado de novo ao Forms.'))return;
+async function resolverForms(id,resultado,btn){
+  if(resultado==='nao'&&!confirm('Tem certeza de que o envio não aconteceu? O cliente volta para a fila e pode ser enviado de novo.'))return;
   btn.disabled=true;
-  try{
-    if(chegou){await apiPost('salvar-renovacao',{id,status:'enviado ao financeiro',registro:'Envio ao Forms confirmado com o Financeiro.'});toast('Marcado como enviado.');}
-    else{const r=await apiPost('enviar-forms-renovacao',{mes:mesSel,reenviar:id,email});avisoForms(r.enviados.length,r.falhas);}
-    fecharCard();carregar();
-  }catch(e){toast(e.message,true);btn.disabled=false;}
+  try{await apiPost('enviar-forms-renovacao',{id,resultado});toast(resultado==='enviado'?'Movido para "Enviado ao Financeiro".':'De volta à fila de envio.');await carregar();abrirForms();}
+  catch(e){toast(e.message,true);btn.disabled=false;}
 }
 function copiarLista(){const k=listaBol.k;copiarLinhas(daLista(k).filter((c)=>!LISTAS_BOLETO[k].motivos||!okValido(c)),'Lista copiada.');}
 function camposOk(){const m=document.getElementById('ok-motivo').value,d=document.getElementById('ok-data');if(d)d.classList.toggle('oculto',m==='Outro motivo');document.getElementById('ok-nota').placeholder=m==='Outro motivo'?'Escreva o motivo':'Opcional';}

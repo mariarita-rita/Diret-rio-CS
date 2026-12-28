@@ -1,11 +1,11 @@
-// Envio dos Aptos ao Forms "Comercial - Financeiro - CS" direto pelo CS Hub.
+// Envio dos Aptos ao Forms "Comercial - Financeiro - CS" pela extensão do navegador
+// (extensao-moskit), a mesma que os vendedores usam no Moskit.
 //
-// O formulário é público (não pede login). Antes de enviar, a página dele é
-// lida de novo: se uma opção mudou lá, o card não é enviado. O Google não dá
-// um recibo por resposta, então qualquer resultado duvidoso vira "conferir",
-// e nunca é reenviado sozinho, para não duplicar no Financeiro.
+// O Forms exige login do Google e registra o e-mail de quem envia, que o Financeiro
+// usa para mandar a cópia. Por isso o envio sai da aba de quem clicou, e não daqui:
+// o servidor confere as opções com o Forms de agora e devolve os campos prontos.
 
-const FORM = 'https://docs.google.com/forms/d/e/1FAIpQLSftTW3egRhUZjxWV3Z0IdHZ7KFsnHOmWsmhy5k-EqSCa0sA4Q';
+export const FORM = 'https://docs.google.com/forms/d/e/1FAIpQLSftTW3egRhUZjxWV3Z0IdHZ7KFsnHOmWsmhy5k-EqSCa0sA4Q';
 const TIMEOUT_MS = 12000;
 
 /** Coluna do painel -> número da pergunta no Forms. "C" (reajuste) só existe na observação. */
@@ -33,30 +33,16 @@ export function faltaParaEnviar({ colunas, falta }) {
   return out;
 }
 
-/**
- * Corpo do envio, com o caminho de páginas que cada produto percorre no Forms.
- * `email` = quem o Forms registra como autor, e que recebe a cópia da resposta.
- */
-export function corpoDoForms(colunas, ocultos = {}, email = '') {
-  const corpo = new URLSearchParams();
-  if (email) corpo.append('emailAddress', email);
-  const por = (id, v) => corpo.append(`entry.${id}`, String(v));
-  por(TIPO_SOLICITACAO, 'Renovação');
-  por(FUNIL, 'Renovação');
+/** Respostas por número da pergunta, no formato que a extensão digita no Forms. */
+export function camposDoForms(colunas) {
+  const campos = { [TIPO_SOLICITACAO]: 'Renovação', [FUNIL]: 'Renovação' };
   for (const [col, id] of Object.entries(PERGUNTAS)) {
     const v = colunas[col];
     if (v === undefined || v === null || v === '') continue;
-    if (DATAS.has(col)) {
-      const [d, m, a] = String(v).split('/').map(Number);
-      por(`${id}_year`, a);
-      por(`${id}_month`, m);
-      por(`${id}_day`, d);
-    } else por(id, VALORES.has(col) ? Number(v).toFixed(2).replace('.', ',') : v);
+    if (DATAS.has(col)) campos[id] = String(v).split('/').reverse().join('-');
+    else campos[id] = VALORES.has(col) ? Number(v).toFixed(2).replace('.', ',') : String(v);
   }
-  for (const [k, v] of Object.entries(ocultos)) corpo.append(k, v);
-  // Páginas: 0 cliente, 1 produto, 2 venda, 3 plano Gestor, 4 plano Unique.
-  corpo.append('pageHistory', { Gestor: '0,1,3,2', Unique: '0,1,4,2' }[colunas.H] || '0,1,2');
-  return corpo;
+  return campos;
 }
 
 async function buscar(url, opcoes = {}) {
@@ -70,15 +56,14 @@ async function buscar(url, opcoes = {}) {
   }
 }
 
-/** Página atual do Forms: opções de cada pergunta e os campos ocultos do envio. */
+/** Opções de cada pergunta na página atual do Forms. */
 export async function lerForms() {
   const { status, html } = await buscar(`${FORM}/viewform`);
   const dados = html.match(/FB_PUBLIC_LOAD_DATA_ = ([\s\S]*?);\s*<\/script>/)?.[1];
   if (status !== 200 || !dados) throw new Error(`Forms indisponível (${status})`);
   const opcoes = new Map();
   for (const q of JSON.parse(dados)[1][1]) for (const e of q[4] || []) opcoes.set(e[0], e[1] ? e[1].map((o) => o[0]) : null);
-  const fbzx = html.match(/name="fbzx" value="([^"]+)"/)?.[1] || '';
-  return { opcoes, ocultos: { fvv: '1', ...(fbzx ? { fbzx, partialResponse: `[null,null,"${fbzx}"]` } : {}), submissionTimestamp: '-1' } };
+  return { opcoes };
 }
 
 /** Diferença entre o card e o Forms de agora, ou null se está tudo igual. */
@@ -89,19 +74,4 @@ export function divergencia(colunas, opcoes) {
     if (v && !opcoes.get(PERGUNTAS[col])?.includes(v)) return `"${v}" não existe mais no Forms`;
   }
   return null;
-}
-
-/** Envia uma resposta. { ok } | { recusado } (nada foi registrado; `login` = vale para todos) | { duvida }. */
-export async function enviarAoForms(colunas, forms, email) {
-  let r;
-  try {
-    r = await buscar(`${FORM}/formResponse`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: corpoDoForms(colunas, forms.ocultos, email).toString() });
-  } catch (e) {
-    return { duvida: `sem resposta do Google (${e?.name || 'erro'})` };
-  }
-  // Com "Coletar e-mails: verificado" ou "Limitar a 1 resposta", o Google só aceita quem está logado.
-  if (r.status === 401 || r.status === 403) return { login: true, recusado: 'o Forms está exigindo login do Google. Em Configurações > Respostas, a coleta de e-mails não pode ficar em "Verificado": escolha a opção em que a pessoa digita o e-mail' };
-  if (r.status === 400) return { recusado: 'o Forms recusou os dados' };
-  if (r.status === 200 && !/name="fbzx"/.test(r.html)) return { ok: true };
-  return { duvida: `resposta inesperada do Google (${r.status})` };
 }

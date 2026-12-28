@@ -211,12 +211,11 @@ para escritório contábil quando o cliente usa o Unique. Dá para ir direto à 
   valor (Gestor ou Unique), e os outros produtos seguem na observação. O plano do Simplaz também vai na
   observação, porque a opção "Simplaz" do Forms não leva à pergunta do plano.
 
-- **Envio pelo painel (28/12/2026):** "Ver e enviar", em Disparos e rotinas, manda os Aptos completos direto ao
-  Forms (`api/_lib/renovacao-forms.js`) e move para "Enviado ao Financeiro". O card é marcado "Enviando" antes do
-  envio. Sem confirmação do Google, fica em "Confirmar com o Financeiro se chegou" e nunca é reenviado sozinho.
-  O Forms precisa aceitar resposta sem login (Configurações > Respostas: a coleta de e-mails na opção em
-  que a pessoa digita, não "Verificado", e "Limitar a 1 resposta" desligado); senão o Google responde 401 e nada é
-  registrado. O Financeiro usa esse e-mail para a cópia aos vendedores: quem envia informa o e-mail na tela.
+- **Envio pela extensão (28/12/2026):** "Ver e enviar", em Disparos e rotinas, abre o Forms em uma aba e a extensão do
+  Moskit (`extensao-moskit/financeiro.js`) preenche e envia com o login de quem clicou. O Forms exige login e o
+  Financeiro usa o e-mail registrado para a cópia aos vendedores, por isso o servidor não envia direto. O servidor
+  confere as opções, marca "Enviando" e devolve os campos; quem enviou confirma, e o card vai para "Enviado ao
+  Financeiro". Enquanto não há confirmação, o card não pode ser enviado de novo.
   A rotina do Waipe abaixo não foi criada; os endpoints dela continuam disponíveis.
 
 - **Rotina agendada no Waipe Flow**, nos dias e horários escolhidos:
