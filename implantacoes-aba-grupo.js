@@ -6,6 +6,42 @@
   'use strict';
   const HP = window.HubProjeto, u = HP.u, esc = u.esc;
 
+  // ── Peças comuns às abas que mostram o grupo todo (Itens, Andamento, Agenda) ────────────────────────────────────────
+  /** Rótulo curto de uma unidade: "(CGB)" do nome, ou Matriz/Sede, mais a ordem do CNPJ (0001-30). */
+  function rotuloUnidade(un, comEmoji = true) {
+    const m = /\(([^)]+)\)\s*$/.exec(un.cliente || '');
+    const nome = m ? m[1].trim() : (/matriz/i.test(un.cliente) ? 'Matriz' : (/sede/i.test(un.cliente) ? 'Sede' : String(un.cliente || '').slice(0, 18)));
+    const cnpj = un.cnpj && un.cnpj.length === 14 ? ' · ' + un.cnpj.slice(8, 12) + '-' + un.cnpj.slice(12) : '';
+    return (comEmoji ? '🏢 ' : '') + nome + cnpj + (un.principal ? ' ⭐' : '');
+  }
+  /** Contexto de uma unidade do grupo: o do projeto aberto, trocando o projeto (id, contato e quem atende) pelo do CNPJ. */
+  function ctxDaUnidade(ctx, un) {
+    if (un.id === ctx.id) return ctx;
+    return Object.assign(Object.create(ctx), { _base: ctx, id: un.id, projeto: Object.assign({}, un.projeto), podeEditar: !!un.editavel, somenteLeitura: !un.editavel });
+  }
+  // Uma leitura de itens/unidades serve todas as abas do projeto aberto (renovada quando o projeto recarrega ou fecha).
+  let cacheDados = { id: null, em: 0, promessa: null };
+  const limparCache = () => { cacheDados = { id: null, em: 0, promessa: null }; };
+  function dados(ctx) {
+    const agora = Date.now();
+    if (cacheDados.promessa && cacheDados.id === ctx.id && agora - cacheDados.em < 8000) return cacheDados.promessa;
+    const promessa = u.apiGet('grupo-hub', { op: 'itens', id: ctx.id }).then((d) => {
+      // A agenda e o andamento dão nome aos itens dos outros CNPJs por aqui (itens de todas as unidades, de qualquer trilha).
+      ctx._itensGrupo = (d.unidades || []).flatMap((un) => un.itens.map((item) => ({ item, unidade: un })));
+      return d;
+    });
+    cacheDados = { id: ctx.id, em: agora, promessa };
+    promessa.catch(limparCache);
+    return promessa;
+  }
+  HP.on('recarregado', limparCache); HP.on('fechado', limparCache);
+  /** O projeto é o principal de um grupo? (só ele junta as visões dos outros CNPJs.) */
+  function grupoDoPrincipal(ctx) {
+    const g = HP.host.grupoPorProjeto ? HP.host.grupoPorProjeto(ctx.id) : null;
+    return g && g.principalId === ctx.id ? g : null;
+  }
+  HP.componentes.grupoUi = { rotuloUnidade, ctxDaUnidade, dados, grupoDoPrincipal };
+
   const MOTIVO = { mesmo_cnpj: 'mesmo CNPJ', mesma_raiz: 'mesma empresa (raiz do CNPJ)', nome_parecido: 'nome parecido' };
 
   /** Dados do grupo do projeto aberto, vindos do cartão do quadro (o do principal carrega a lista de unidades). */

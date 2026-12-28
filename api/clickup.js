@@ -356,6 +356,7 @@ export function depsPainelImplantacoes() {
     faseWaipeDerivada,
     todosItensConcluidos,
     mapearItemImplantacao,
+    comentariosMapeados,
     ismIdsDoProjeto,
     nomesIsm,
     sanearUrgencia,
@@ -4953,8 +4954,13 @@ async function listarComentariosAcao(req, res, sessao) {
   if (!resolvido) return erro(res, 404, 'nao_encontrado', 'Tarefa não encontrada.');
   // Só leitura: qualquer gerente de contas pode ler os comentários (comentar/marcar seguem restritos à carteira).
 
+  return res.status(200).json({ comentarios: await comentariosMapeados(taskId) });
+}
+
+/** Comentários de uma tarefa como a tela recebe (autor lido do marcador [[AUTOR:…]], texto com os marcadores de fixar/destacar). */
+async function comentariosMapeados(taskId) {
   const comentarios = await listarComentarios(taskId);
-  const mapeados = comentarios.map((c) => {
+  return comentarios.map((c) => {
     const bruto = c.comment_text || '';
     // [[AUTOR:Nome]] pode vir DEPOIS de [[PIN]]/[[DESTAQUE]] (marcados
     // sempre são prependados na frente de tudo que já existia, ver
@@ -4969,7 +4975,6 @@ async function listarComentariosAcao(req, res, sessao) {
       data: c.date || null,
     };
   });
-  return res.status(200).json({ comentarios: mapeados });
 }
 
 // Ver comentarImplantacaoAcao (por que existe) e listarComentariosAcao (onde é lido).

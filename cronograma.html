@@ -110,6 +110,7 @@ function render() {
     <p>Estamos felizes em ter você com a gente. Este é o seu cronograma de implantação.</p>
     <div class="resumo">
       ${d.plano ? `<div><small>Plano</small><b>${esc(d.plano)}</b></div>` : ''}
+      ${d.unidades ? `<div><small>Empresas na implantação</small><b>${d.unidades.length} unidades</b></div>` : ''}
       <div><small>Nossos encontros</small><b>${dispon.length ? `${dispon.length} pela frente` : 'todos realizados'}</b></div>
       ${d.previsaoFim ? `<div><small>Previsão de conclusão</small><b>${ddc(d.previsaoFim)}</b></div>` : ''}
       ${respCli ? `<div><small>Responsável pela implantação</small><b>${esc(respCli)}</b></div>` : ''}
@@ -127,6 +128,8 @@ function render() {
 
   ${itensPend.length ? `<section class="cartao"><h2>O que precisamos de você</h2><ul class="lista" style="list-style:none;padding-left:0">${itensPend.join('')}</ul><p class="nota">Sem esses itens não conseguimos configurar a emissão de notas antes do treinamento.</p></section>` : ''}
 
+  ${d.unidades ? `<section class="cartao"><h2>Unidades da implantação</h2><p class="nota" style="margin:0 0 8px">Os treinamentos abaixo indicam para quais unidades valem. Os que dizem “todas as unidades” são para o grupo inteiro.</p><div class="pessoas">${d.unidades.map((x) => `<div class="pessoa"><b>${esc(x.rotulo)}</b>${x.principal ? '<small>unidade principal</small>' : ''}</div>`).join('')}</div></section>` : ''}
+
   ${pessoas.length ? `<section class="cartao"><h2>Quem participa</h2><div class="pessoas">${pessoas.map((p) => `<div class="pessoa${p.responsavel ? ' resp' : ''}"><b>${esc(p.nome)}</b><small>${p.lado === 'londrisoft' ? 'Londrisoft' : esc(d.cliente)}${p.papel ? ' · ' + esc(p.papel) : ''}${p.responsavel ? ' · responsável pela implantação' : ''}</small></div>`).join('')}</div><p class="nota">Pode incluir mais pessoas depois, sem problema. O importante é que <b>quem vai usar o sistema na operação participe dos treinamentos</b>.</p></section>` : ''}
 
   <section class="cartao">
@@ -137,6 +140,7 @@ function render() {
         <div>
           <div class="tit">${esc(e.titulo)}${e.situacao === 'realizado' ? '<span class="selo ok">realizado</span>' : ''}</div>
           <div class="dur">${durTxt(e.duracaoMin)}</div>
+          ${d.unidades ? `<div class="part"><b>Para:</b> ${e.paraUnidades && e.paraUnidades.length ? esc(lista(e.paraUnidades)) : 'todas as unidades'}</div>` : ''}
           ${e.topicos.length ? `<ul class="top">${e.topicos.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
           ${e.participantes.length ? `<div class="part"><b>Participa${e.participantes.length > 1 ? 'm' : ''}:</b> ${esc(lista(e.participantes))}</div>` : ''}
           ${e.link && e.situacao !== 'realizado' ? `<div class="part"><a href="${esc(e.link)}" target="_blank" rel="noopener">Entrar na reunião (Google Meet)</a></div>` : ''}

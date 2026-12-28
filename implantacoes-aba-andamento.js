@@ -241,34 +241,55 @@
       '<div class="hp-card"><h3>Itens do projeto <span class="dica">cada item tem jornada e checklist</span><button class="hp-link" type="button" style="margin-left:auto" id="an-ver-itens">Abrir itens →</button></h3>'
       + (linhas ? '<table class="hp-tab"><thead><tr><th>Item</th><th>Situação</th><th>Checklist</th><th>Painel</th></tr></thead><tbody>' + linhas + '</tbody></table>' : '<div class="hp-vazio">Este projeto ainda não tem itens.</div>') + '</div>');
     esq.querySelector('#an-ver-itens').onclick = () => ctx.irParaAba('itens');
+    // Projeto principal de um grupo: o card mostra os itens de TODOS os CNPJs (treinamentos de filiais ficam de fora: são do grupo).
+    const G = HP.componentes.grupoUi && HP.componentes.grupoUi.grupoDoPrincipal(ctx);
+    if (G) {
+      const card = esq.querySelector('#an-ver-itens').closest('.hp-card');
+      card.querySelector('h3').firstChild.textContent = 'Itens do grupo ';
+      HP.componentes.grupoUi.dados(ctx).then((dg) => {
+        if (HP.ctx !== ctx || !card.isConnected) return;
+        const rotulo = HP.componentes.grupoUi.rotuloUnidade;
+        const lin = dg.unidades.flatMap((un) => un.itens.filter((i) => !i.cobertoPeloGrupo).map((i) => {
+          const rot = FASE_ITEM[i.fase] || i.fase;
+          return '<tr><td>' + esc(i.produto + (i.planoSugerido ? ' — ' + i.planoSugerido : '')) + '</td><td><span class="selo azul" title="' + esc(un.cliente) + '">' + esc(rotulo(un, false)) + '</span></td>'
+            + '<td><span class="selo ' + (faseCor[i.fase] || '') + '">' + esc(rot) + '</span></td><td>' + progressoItem(i) + '</td></tr>';
+        })).join('');
+        const tab = card.querySelector('table.hp-tab, .hp-vazio');
+        const html = lin ? '<table class="hp-tab"><thead><tr><th>Item</th><th>CNPJ</th><th>Situação</th><th>Checklist</th></tr></thead><tbody>' + lin + '</tbody></table>' : '<div class="hp-vazio">O grupo ainda não tem itens.</div>';
+        if (tab) tab.outerHTML = html; else card.insertAdjacentHTML('beforeend', html);
+      }).catch(() => {});
+    }
 
     // ── Coluna direita: análises, próximas reuniões, comentários ─
     dir.insertAdjacentHTML('beforeend', '<div id="an-analises"></div>'
       + '<div class="hp-card"><h3>Próximas reuniões<button class="hp-link" type="button" style="margin-left:auto" id="an-ver-agenda">Agenda →</button></h3><div id="an-agenda"><div class="hp-dica">Carregando…</div></div></div>'
-      + '<div class="hp-card"><h3>Comentários recentes <span class="dica">sempre no projeto</span><button class="hp-link" type="button" style="margin-left:auto" id="an-ver-conversa">Ver tudo →</button></h3><div id="an-coment"><div class="hp-dica">Carregando…</div></div></div>');
+      + '<div class="hp-card"><h3>Comentários recentes <span class="dica">' + (G ? 'de todos os CNPJs do grupo' : 'sempre no projeto') + '</span><button class="hp-link" type="button" style="margin-left:auto" id="an-ver-conversa">Ver tudo →</button></h3><div id="an-coment"><div class="hp-dica">Carregando…</div></div></div>');
     dir.querySelector('#an-ver-agenda').onclick = () => ctx.irParaAba('agenda');
     dir.querySelector('#an-ver-conversa').onclick = () => ctx.irParaAba('conversa');
     if (HP.componentes.analisesResumo) {
       try { HP.componentes.analisesResumo(dir.querySelector('#an-analises'), ctx); } catch (e) { console.error(e); }
     }
 
+    const idsGrupo = G ? new Set(G.unidades.map((x) => x.id)) : null;
+    const unidadePorId = G ? new Map(G.unidades.map((x) => [x.id, x])) : null;
+    const chipCnpj = (id) => { const un = unidadePorId && unidadePorId.get(id); return un ? ' <span class="selo azul" title="' + esc(un.cliente) + '">' + esc(HP.componentes.grupoUi.rotuloUnidade(un, false)) + '</span>' : ''; };
     const [reservas, comentarios] = await Promise.all([
       u.apiGet('listar-reservas').then((r) => r.reservas || []).catch(() => null),
-      u.apiGet('listar-comentarios', { taskId: p.id }).then((r) => r.comentarios || []).catch(() => null),
+      (G ? u.apiGet('grupo-hub', { op: 'comentarios', id: p.id }) : u.apiGet('listar-comentarios', { taskId: p.id })).then((r) => r.comentarios || []).catch(() => null),
     ]);
     if (HP.ctx !== ctx || !el.isConnected) return;
 
     const agora = Date.now();
-    const prox = reservas ? reservas.filter((r) => r.projetoId === p.id && r.status === 'agendado' && r.fim > agora).sort((a, b) => a.inicio - b.inicio).slice(0, 4) : null;
+    const prox = reservas ? reservas.filter((r) => (idsGrupo ? idsGrupo.has(r.projetoId) : r.projetoId === p.id) && r.status === 'agendado' && r.fim > agora).sort((a, b) => a.inicio - b.inicio).slice(0, 4) : null;
     dir.querySelector('#an-agenda').innerHTML = prox === null ? '<div class="hp-erro">Não foi possível ler a agenda.</div>'
       : prox.length ? '<ul class="hp-item-lista an-prox">' + prox.map((r) => '<li><span class="quando">' + u.dataHora(r.inicio) + '</span><span>' + esc(r.titulo)
         + (r.itemId && ctx.itens.find((i) => i.id === r.itemId) ? ' <span class="selo" title="Item do projeto">🧩 ' + esc(HP.componentes.agenda ? HP.componentes.agenda.nomeItem(ctx.itens.find((i) => i.id === r.itemId)) : 'Item') + '</span>' : '')
-        + (r.interna ? ' <span class="selo roxo">🏢 Interna</span>' : '') + (r.serie ? ' <span class="selo">🔁 Série</span>' : '') + '<br><span class="hp-dica">' + esc(r.ismNome || '') + '</span></span></li>').join('') + '</ul>'
+        + chipCnpj(r.projetoId) + (r.interna ? ' <span class="selo roxo">🏢 Interna</span>' : '') + (r.serie ? ' <span class="selo">🔁 Série</span>' : '') + '<br><span class="hp-dica">' + esc(r.ismNome || '') + '</span></span></li>').join('') + '</ul>'
         : '<div class="hp-vazio">Nenhuma reunião agendada.</div>';
 
     const recentes = comentarios ? comentarios.slice().sort((a, b) => Number(b.data) - Number(a.data)).slice(0, 4) : null;
     dir.querySelector('#an-coment').innerHTML = recentes === null ? '<div class="hp-erro">Não foi possível ler os comentários.</div>'
-      : recentes.length ? recentes.map((c) => '<div class="an-coment"><div class="cab"><b>' + esc(c.autor || '—') + '</b> · ' + u.dataHoraCompleta(c.data) + '</div><div class="txt">' + u.md(String(c.texto || '').replace(/^\[\[(PIN|DESTAQUE)\]\]/g, '').slice(0, 320)) + '</div></div>').join('')
+      : recentes.length ? recentes.map((c) => '<div class="an-coment"><div class="cab"><b>' + esc(c.autor || '—') + '</b> · ' + u.dataHoraCompleta(c.data) + (G && c.unidadeId ? chipCnpj(c.unidadeId) : '') + '</div><div class="txt">' + u.md(String(c.texto || '').replace(/^\[\[(PIN|DESTAQUE)\]\]/g, '').slice(0, 320)) + '</div></div>').join('')
         : '<div class="hp-vazio">Sem comentários ainda.</div>';
   }
 

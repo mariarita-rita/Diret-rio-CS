@@ -52,6 +52,10 @@
     try { const r = await u.apiPost('cronograma-hub', { id: p.id, op: 'ler' }); est.cron = r.cronograma; est.link = r.link; }
     catch (e) { el.innerHTML = '<div class="hp-erro">' + esc(u.erro(e)) + '</div>'; return; }
     est.edit = est.cron && est.cron.status === 'rascunho' ? clone(est.cron) : null;
+    // Principal de um grupo: cada encontro diz para quais CNPJs vale (vazio = grupo todo).
+    const gUi = HP.componentes.grupoUi;
+    est.unidadesG = null;
+    if (gUi && gUi.grupoDoPrincipal(ctx)) { try { est.unidadesG = (await gUi.dados(ctx)).unidades; } catch (_) { est.unidadesG = null; } }
     const edita = ctx.podeEditar;
     const M = () => HP.componentes.mensagens;
     const $ = (s) => el.querySelector(s);
@@ -132,6 +136,17 @@
 
     // ══════════ 2) Editor (rascunho ou edição de um publicado) ══════════
     const novoId = () => 'n' + Math.floor(Math.random() * 1e6).toString(36);
+    const chipsUnidades = (i) => {
+      const sel = new Set(i.unidades || []);
+      return '<button type="button" class="hp-chip' + (sel.size ? '' : ' on') + '" data-un-todos="1">Grupo todo</button>'
+        + est.unidadesG.map((x) => '<button type="button" class="hp-chip' + (sel.has(x.id) ? ' on' : '') + '" data-un-id="' + esc(x.id) + '" title="' + esc(x.cliente) + '">' + esc(gUi.rotuloUnidade(x, false)) + '</button>').join('');
+    };
+    // Linha "🏢 Vale para: Matriz, CGB" (só quando o projeto é o principal de um grupo).
+    const paraQuem = (i) => {
+      if (!est.unidadesG) return '';
+      const nomes = (i.unidades || []).map((id) => { const x = est.unidadesG.find((y) => y.id === id); return x ? gUi.rotuloUnidade(x, false) : null; }).filter(Boolean);
+      return '<div class="hp-dica">🏢 ' + (i.tipo === 'config' ? 'CNPJ: ' : 'Vale para: ') + (nomes.length ? esc(nomes.join(', ')) : 'grupo todo') + '</div>';
+    };
     function linhaItem(i, k) {
       const config = i.tipo === 'config', reun = !config;
       return '<div class="cr-item ' + (config ? 'config' : '') + '" data-i="' + k + '">'
@@ -147,6 +162,7 @@
         + (config ? '<label style="flex-direction:row;align-items:center;gap:6px;text-transform:none;font-size:12px"><input type="checkbox" data-f="dependeDados"' + (i.dependeDados ? ' checked' : '') + '> depende da tributação e do certificado</label>' : '')
         + (reun ? '<label class="larga">Tópicos (um por linha)<textarea class="hp-ta" style="min-height:64px" data-f="topicos">' + esc((i.topicos || []).join('\n')) + '</textarea></label>'
           + '<label class="larga">Quem participa (separe por vírgula)<input class="hp-in" data-f="participantes" value="' + esc((i.participantes || []).join(', ')) + '"></label>' : '')
+        + (est.unidadesG ? '<div class="larga" data-un="' + k + '"><span class="hp-dica">' + (config ? 'Configuração de qual CNPJ' : 'Vale para') + '</span> <div class="hp-chips">' + chipsUnidades(i) + '</div></div>' : '')
         + '</div></div>';
     }
 
@@ -192,6 +208,14 @@
       el.querySelectorAll('[data-c]').forEach((x) => { x.addEventListener('input', () => { c[x.dataset.c] = x.value || null; }); });
       el.querySelectorAll('.cr-item').forEach((card) => {
         const i = c.itens[Number(card.dataset.i)];
+        const boxUn = card.querySelector('[data-un]');
+        if (boxUn) boxUn.addEventListener('click', (ev) => {
+          const b = ev.target.closest('button'); if (!b) return;
+          const sel = new Set(i.unidades || []);
+          if (b.dataset.unTodos) sel.clear(); else if (sel.has(b.dataset.unId)) sel.delete(b.dataset.unId); else sel.add(b.dataset.unId);
+          i.unidades = [...sel];
+          boxUn.querySelector('.hp-chips').innerHTML = chipsUnidades(i);
+        });
         card.querySelectorAll('[data-f]').forEach((x) => {
           const evento = () => {
             const f = x.dataset.f;
@@ -288,11 +312,11 @@
         + (edita && M() ? '<div class="hp-acoes" style="margin-top:10px">' + msg('cronograma', 'Enviar o cronograma', c.status === 'publicado' && !c.abriuEm) + msg('ajuste', 'Avisar que atualizei', !!c.pedidos.some((x) => x.status === 'aplicado') && c.status === 'publicado') + (tribPend ? msg('tributacao', 'Cobrar tributação e certificado') : '') + (c.aceite ? msg('confirmado', 'Agradecer a confirmação') : '') + '</div>' : '') + '</div>'
         + '<div class="hp-card"><h3>🗓️ Encontros e configurações</h3>'
         + itens.map((i) => {
-          if (i.tipo === 'config') return '<div class="cr-ev"><div class="qd">' + dia(i.data) + ' <span class="hp-dica">' + esc(semanaIso(i.data)) + '</span></div><div style="flex:1"><div><b>' + esc(i.titulo) + '</b> <span class="selo cinza">interno</span>' + (i.dependeDados ? ' <span class="selo amarelo">depende da tributação/certificado</span>' : '') + '</div></div>'
+          if (i.tipo === 'config') return '<div class="cr-ev"><div class="qd">' + dia(i.data) + ' <span class="hp-dica">' + esc(semanaIso(i.data)) + '</span></div><div style="flex:1"><div><b>' + esc(i.titulo) + '</b> <span class="selo cinza">interno</span>' + (i.dependeDados ? ' <span class="selo amarelo">depende da tributação/certificado</span>' : '') + '</div>' + paraQuem(i) + '</div>'
             + (edita ? '<label style="font-size:12px;display:flex;gap:4px;align-items:center"><input type="checkbox" data-cfg="' + i.id + '"' + (i.feito ? ' checked' : '') + '> pronto</label>' : (i.feito ? '<span class="selo verde">pronto</span>' : '')) + '</div>';
           const sit = SIT[i.situacao] || i.situacao;
           return '<div class="cr-ev"><div class="qd">' + (i.inicio ? u.dataBr(i.inicio).slice(0, 5) + ' ' + u.hora(i.inicio) + ' <span class="hp-dica">' + esc(semana(i.inicio)) + '</span>' : '—') + '</div><div style="flex:1"><div><b>' + esc(i.titulo) + '</b> <span class="selo ' + (i.situacao === 'realizado' ? 'verde' : i.situacao === 'nao_compareceu' ? 'vermelho' : 'azul') + '">' + esc(sit) + '</span> <span class="hp-dica">' + (i.duracaoMin || '') + ' min</span></div>'
-            + ((i.topicos || []).length ? '<div class="hp-dica">' + i.topicos.map(esc).join(' · ') + '</div>' : '') + ((i.participantes || []).length ? '<div class="hp-dica">Participam: ' + esc(i.participantes.join(', ')) + '</div>' : '') + '</div>'
+            + ((i.topicos || []).length ? '<div class="hp-dica">' + i.topicos.map(esc).join(' · ') + '</div>' : '') + ((i.participantes || []).length ? '<div class="hp-dica">Participam: ' + esc(i.participantes.join(', ')) + '</div>' : '') + paraQuem(i) + '</div>'
             + (i.linkReuniao ? '<a class="hp-link" href="' + esc(i.linkReuniao) + '" target="_blank" rel="noopener">Meet ↗</a>' : '') + '</div>';
         }).join('')
         + (edita ? '<div class="hp-acoes" style="margin-top:10px"><button class="btn" type="button" id="cr-editar">✏️ Editar cronograma</button></div><div class="hp-dica" style="margin-top:6px">As datas mostradas são as da <b>agenda</b>: se você ou o cliente remarcar uma reunião, ela aparece aqui.</div>' : '') + '</div>'

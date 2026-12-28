@@ -105,7 +105,7 @@ import {
 import { atividadeCsqParaFora, atividadesVirtuaisNaoComparecimento, atividadesVirtuaisParadas } from './clickup.js';
 import { telefoneParaE164, buscarHistoricoConversa, ErroUmbler, ErroConfigUmbler } from './_lib/umbler.js';
 import { tratarAssistente } from './_lib/assistente.js';
-import { INSTRUCOES_ESTRUTURAR_CRONOGRAMA, sanearEstruturaIa } from './_lib/cronograma.js';
+import { INSTRUCOES_ESTRUTURAR_CRONOGRAMA, sanearEstruturaIa, unidadesDoGrupo } from './_lib/cronograma.js';
 
 const MODELO = 'claude-sonnet-5';
 const ANTHROPIC_VERSION = '2023-06-01';
@@ -677,18 +677,23 @@ async function estruturarCronogramaAcao(req, res, sessao) {
 
   const hojeMs = Date.now();
   const hoje = new Date(hojeMs).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+  // Projeto em um grupo de CNPJs: a IA pode dizer para quais unidades vale cada treinamento (só com os ids abaixo).
+  const unidades = await unidadesDoGrupo(parseWaipeState(resolvido.projeto.description)).catch(() => []);
+  const blocoGrupo = unidades.length
+    ? `\n\nEste projeto é de um GRUPO de ${unidades.length} CNPJs. Em cada treinamento, quando a reunião deixar claro que ele é só para algumas unidades (ex.: "um financeiro só da matriz e outro das filiais"), acrescente o campo "unidades" com os ids abaixo; se o treinamento vale para o grupo todo, omita o campo ou deixe lista vazia. Use SOMENTE estes ids:\n${unidades.map((x) => `- ${x.id} = ${x.rotulo}${x.principal ? ' (principal)' : ''} · ${x.cliente}`).join('\n')}`
+    : '';
   let bruto;
   try {
     bruto = await chamarClaudeTexto({
       system: INSTRUCOES_ESTRUTURAR_CRONOGRAMA,
-      mensagem: `Data de hoje: ${hoje}.\n\nTranscrição do kickoff:\n${transcricao}`,
+      mensagem: `Data de hoje: ${hoje}.${blocoGrupo}\n\nTranscrição do kickoff:\n${transcricao}`,
       maxTokens: 3000,
     });
   } catch (e) {
     if (e instanceof ErroUpstreamIa) return erro(res, 502, 'falha_ia', 'A IA não respondeu — tente novamente em instantes.');
     throw e;
   }
-  const estrutura = sanearEstruturaIa(jsonTolerante(bruto), hojeMs);
+  const estrutura = sanearEstruturaIa(jsonTolerante(bruto), hojeMs, unidades.length ? new Set(unidades.map((x) => x.id)) : null);
   if (!estrutura) return erro(res, 502, 'falha_ia', 'Não consegui identificar treinamentos na transcrição. Monte o cronograma à mão.');
   return res.status(200).json({ ok: true, estrutura });
 }

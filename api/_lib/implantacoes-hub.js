@@ -839,6 +839,33 @@ async function grupoItens(req, res, sessao, deps) {
   return res.status(200).json({ grupoId: alvo.grupo.id, unidades });
 }
 
+/**
+ * Comentários de TODOS os CNPJs do grupo, juntos e do mais novo para o mais antigo, cada um com o CNPJ de origem. É o
+ * "andamento geral" do grupo. Lê um projeto por vez em pequenos lotes (o ClickUp não tem leitura em massa de comentários).
+ */
+async function grupoComentarios(req, res, sessao, deps) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!NIVEIS_LEITURA.has(sessao.nivel)) return erro(res, 403, 'nivel_nao_permitido', 'Este perfil não tem acesso ao painel de Implantações.');
+  const id = String(req.query?.id || '');
+  if (!taskIdValido(id)) return erro(res, 400, 'task_invalida', 'id inválido.');
+  const infos = (await listarImplantacoes()).filter((t) => !t.parent).map(infoProjeto);
+  const alvo = infos.find((i) => i.id === id);
+  if (!alvo) return erro(res, 404, 'nao_encontrado', 'Projeto não encontrado.');
+  const membros = alvo.grupo ? infos.filter((i) => i.grupo?.id === alvo.grupo.id) : [];
+  if (membros.length < 2) return erro(res, 404, 'sem_grupo', 'Este projeto não está em um grupo.');
+  const todos = [];
+  for (let i = 0; i < membros.length; i += 6) {
+    const lote = membros.slice(i, i + 6);
+    const lidos = await Promise.all(lote.map((m) => deps.comentariosMapeados(m.id).then((lista) => ({ m, lista })).catch(() => ({ m, lista: null }))));
+    for (const { m, lista } of lidos) {
+      if (!lista) { todos.falhou = (todos.falhou || 0) + 1; continue; }
+      for (const c of lista) todos.push({ ...c, unidadeId: m.id, cliente: String(m.estado.cliente || m.task.name || '').slice(0, 120), cnpj: String(m.estado.cnpj || '').replace(/\D/g, '').slice(0, 14), principal: m.grupo.principal === true });
+    }
+  }
+  todos.sort((a, b) => Number(b.data || 0) - Number(a.data || 0));
+  return res.status(200).json({ comentarios: todos.slice(0, 80), total: todos.length, falhas: todos.falhou || 0 });
+}
+
 /** Cria, altera e desfaz grupos. Mantém o gerente de contas igual em todas as unidades (copiado do principal). */
 async function grupoOperar(req, res, sessao, deps) {
   res.setHeader('Cache-Control', 'no-store');
@@ -974,7 +1001,7 @@ export async function tratarPainelImplantacoes(req, res, sessao, acao, deps) {
   if (acao === 'migrar-implantacao-hub' && req.method === 'POST') return migrarHub(req, res, sessao);
   if (acao === 'mover-fase-hub' && req.method === 'POST') return moverFaseHub(req, res, sessao, deps);
   if (acao === 'kickoff-hub' && req.method === 'POST') return kickoffHub(req, res, sessao);
-  if (acao === 'grupo-hub' && req.method === 'GET') return req.query?.op === 'itens' ? grupoItens(req, res, sessao, deps) : grupoSugestoes(req, res, sessao, deps);
+  if (acao === 'grupo-hub' && req.method === 'GET') return req.query?.op === 'itens' ? grupoItens(req, res, sessao, deps) : req.query?.op === 'comentarios' ? grupoComentarios(req, res, sessao, deps) : grupoSugestoes(req, res, sessao, deps);
   if (acao === 'grupo-hub' && req.method === 'POST') return grupoOperar(req, res, sessao, deps);
   return erro(res, 405, 'metodo_nao_permitido', 'Método não permitido para esta ação.');
 }

@@ -24,6 +24,7 @@
 
 import { erro, ipCliente, lerCorpo, taskIdValido, texto, ErroCorpo } from './http.js';
 import { podeEscrever, pertenceAoCsm } from './auth.js';
+import { ordemCnpj, rotuloCurto, sanearGrupo } from './implantacoes-grupo.js';
 import {
   ISM_OPCOES,
   LISTA_IMPLANTACOES_WAIPE,
@@ -34,6 +35,7 @@ import {
   googleEventIdDaDescricaoReserva,
   internaDaDescricaoReserva,
   linkDaDescricaoReserva,
+  listarImplantacoes,
   listarReservas,
   obterTaskComSubtasks,
   obterTokenGoogle,
@@ -145,6 +147,8 @@ function sanearItem(i, vistos) {
     reservaId: taskIdValido(String(i.reservaId || '')) ? String(i.reservaId) : null,
     feito: tipo === 'config' && i.feito === true,
     observacao: texto(i.observacao, 300),
+    // Grupo de CNPJs: para quais unidades vale o encontro (ids dos projetos). Vazio = o grupo todo (ou projeto sem grupo).
+    unidades: [...new Set(lista(i.unidades, 30).map((x) => String(x ?? '')).filter((x) => taskIdValido(x)))],
   };
 }
 
@@ -287,7 +291,7 @@ export function montarRascunho(estrutura, { hojeMs = Date.now(), bloqueios = [] 
   const treinos = lista(e.treinamentos, 12).filter((t) => t && typeof t === 'object').map((t) => {
     const modulo = MODULOS[t.modulo] ? t.modulo : 'outro';
     const dur = sanearItem({ tipo: 'treinamento', modulo, duracaoMin: t.duracaoMin }, new Set()).duracaoMin;
-    return { modulo, dur, titulo: texto(t.titulo, 140) || `Treinamento · ${MODULOS[modulo].nome}`, topicos: textos(t.topicos, 8, 140), participantes: textos(t.participantes, 10, 80) };
+    return { modulo, dur, titulo: texto(t.titulo, 140) || `Treinamento · ${MODULOS[modulo].nome}`, topicos: textos(t.topicos, 8, 140), participantes: textos(t.participantes, 10, 80), unidades: lista(t.unidades, 30).map(String).filter((x) => taskIdValido(x)) };
   });
 
   const piso = proximoUtil(hoje); // nada acontece antes do próximo dia útil
@@ -328,7 +332,7 @@ export function montarRascunho(estrutura, { hojeMs = Date.now(), bloqueios = [] 
     if (configs.has(t.k)) itens.push(configs.get(t.k));
     itens.push({
       tipo: 'treinamento', id: id(), modulo: t.modulo, titulo: t.titulo, topicos: t.topicos, duracaoMin: t.dur,
-      data: t.dia, hora: t.horario === null ? null : horaTxt(t.horario), participantes: t.participantes, dependeDados: false,
+      data: t.dia, hora: t.horario === null ? null : horaTxt(t.horario), participantes: t.participantes, dependeDados: false, unidades: t.unidades,
     });
   });
 
@@ -389,7 +393,7 @@ Regras:
 - "acompanhamento": false só se a reunião disse que não haverá acompanhamento pós-implantação; caso contrário true.`;
 
 /** Valida e limpa o JSON devolvido pela IA; null quando não dá para aproveitar. */
-export function sanearEstruturaIa(json, hojeMs = Date.now()) {
+export function sanearEstruturaIa(json, hojeMs = Date.now(), idsUnidades = null) {
   if (!json || typeof json !== 'object') return null;
   const hoje = isoDiaSP(hojeMs);
   const treinamentos = lista(json.treinamentos, 12).map((t) => {
@@ -400,6 +404,8 @@ export function sanearEstruturaIa(json, hojeMs = Date.now()) {
       topicos: textos(t.topicos, 8, 140),
       duracaoMin: Number.isFinite(Number(t.duracaoMin)) ? Number(t.duracaoMin) : null,
       participantes: textos(t.participantes, 10, 80),
+      // só ids de unidades do grupo que a IA recebeu; qualquer outra coisa é descartada (vazio = grupo todo)
+      unidades: idsUnidades ? [...new Set(lista(t.unidades, 30).map(String).filter((x) => idsUnidades.has(x)))] : [],
     };
   }).filter(Boolean);
   if (!treinamentos.length) return null;
@@ -466,6 +472,23 @@ async function carregarProjeto(id) {
   const { pai, subtasks } = await obterTaskComSubtasks(id).catch(() => ({ pai: null, subtasks: [] }));
   if (!pai || String(pai.list?.id || '') !== LISTA_IMPLANTACOES_WAIPE || pai.parent) return null;
   return { pai, subtasks, estado: parseWaipeState(pai.description) };
+}
+
+/**
+ * Unidades (CNPJs) do grupo do projeto, principal primeiro; [] quando o projeto não está em um grupo.
+ * Uma leitura da lista de projetos; só é chamada ao montar o cronograma por IA e ao abrir a página do cliente.
+ */
+export async function unidadesDoGrupo(estado) {
+  const g = sanearGrupo(estado && estado.grupo);
+  if (!g) return [];
+  const todos = (await listarImplantacoes()).filter((t) => !t.parent).map((t) => ({ t, e: parseWaipeState(t.description) }))
+    .filter(({ e }) => { const x = sanearGrupo(e.grupo); return x && x.id === g.id; });
+  if (todos.length < 2) return [];
+  return todos.map(({ t, e }) => {
+    const cnpj = String(e.cnpj || '').replace(/\D/g, '').slice(0, 14);
+    const cliente = texto(e.cliente, 120) || t.name;
+    return { id: t.id, cliente, cnpj, principal: sanearGrupo(e.grupo).principal === true, rotulo: rotuloCurto(cliente, cnpj) };
+  }).sort((a, b) => (b.principal ? 1 : 0) - (a.principal ? 1 : 0) || ordemCnpj(a.cnpj).localeCompare(ordemCnpj(b.cnpj)));
 }
 
 async function gravarCronograma(pai, estado, cronograma) {
@@ -747,10 +770,11 @@ async function projetoDoLink(res, token) {
   const proj = await carregarProjeto(t.taskId);
   const cron = proj ? sanearCronograma(proj.estado.cronograma) : null;
   if (!proj || !cron || cron.status === 'rascunho' || cron.linkVersao !== t.versao) { erro(res, 404, 'link_invalido', 'Link inválido ou expirado.'); return null; }
-  return { ...proj, cron };
+  return { ...proj, cron, unidades: await unidadesDoGrupo(proj.estado) };
 }
 
-function visaoCliente({ pai, subtasks, estado, cron }, reservas, deps) {
+function visaoCliente({ pai, subtasks, estado, cron, unidades = [] }, reservas, deps) {
+  const rotuloDe = new Map(unidades.map((x) => [x.id, x.rotulo]));
   const itens = itensComHorarioReal(cron, reservas).filter((i) => i.tipo !== 'config' && i.inicio).sort((a, b) => a.inicio - b.inicio);
   const ismId = ismDoProjeto(pai, estado, deps);
   const previsao = itens.map((i) => i.inicio).sort((a, b) => b - a)[0] || null;
@@ -768,6 +792,8 @@ function visaoCliente({ pai, subtasks, estado, cron }, reservas, deps) {
     aceite: cron.aceite,
     pedidoAberto: cron.pedidos.some((p) => p.status === 'aberto'),
     pessoas: cron.pessoas,
+    // Grupo de CNPJs: o cliente vê para quem vale cada encontro (null = todos) e quais unidades fazem parte.
+    unidades: unidades.length ? unidades.map((x) => ({ id: x.id, rotulo: x.rotulo, principal: x.principal })) : null,
     responsavelCliente: (cron.pessoas.find((p) => p.lado === 'cliente' && p.responsavel) || {}).nome || '',
     pendencias: {
       tributacao: tributacaoPendente,
@@ -779,6 +805,7 @@ function visaoCliente({ pai, subtasks, estado, cron }, reservas, deps) {
     },
     encontros: itens.map((i) => ({
       id: i.id, tipo: i.tipo, titulo: i.titulo, topicos: i.topicos, participantes: i.participantes, duracaoMin: i.duracaoMin,
+      paraUnidades: unidades.length && i.unidades && i.unidades.length ? i.unidades.map((x) => rotuloDe.get(x)).filter(Boolean) : null,
       inicio: i.inicio, fim: i.fim, situacao: i.situacao, link: i.linkReuniao || '',
       podeAjustar: i.situacao === 'agendado' && i.inicio > Date.now() + 12 * 3600000,
     })),

@@ -101,13 +101,7 @@
     return o.checklist.map((passo, k) => '<label class="it-chk' + (checks[k] ? ' feito' : '') + '"><input type="checkbox" data-chk="' + k + '"' + (checks[k] ? ' checked' : '') + (editavel ? '' : ' disabled') + '><span>' + esc(passo) + '</span></label>').join('');
   }
 
-  /** Rótulo curto de uma unidade do grupo: "(CGB)" do nome, ou Matriz/Sede, mais a ordem do CNPJ (0001-30). */
-  function rotuloUnidade(un) {
-    const m = /\(([^)]+)\)\s*$/.exec(un.cliente || '');
-    const nome = m ? m[1].trim() : (/matriz/i.test(un.cliente) ? 'Matriz' : (/sede/i.test(un.cliente) ? 'Sede' : String(un.cliente || '').slice(0, 18)));
-    const cnpj = un.cnpj && un.cnpj.length === 14 ? ' · ' + un.cnpj.slice(8, 12) + '-' + un.cnpj.slice(12) : '';
-    return '🏢 ' + nome + cnpj + (un.principal ? ' ⭐' : '');
-  }
+    const rotuloUnidade = (un) => HP.componentes.grupoUi.rotuloUnidade(un);
 
   function cardSolucao(o, editavel, aberto, projetoId, opts = {}) {
     const coberto = !!o.cobertoPeloGrupo;
@@ -275,18 +269,14 @@
     });
   }
 
-  /** Contexto de uma unidade do grupo: o do projeto aberto, trocando o projeto (id, contato e quem atende) pelo do CNPJ. */
-  function ctxDaUnidade(ctx, un) {
-    if (un.id === ctx.id) return ctx;
-    return Object.assign(Object.create(ctx), { _base: ctx, id: un.id, projeto: Object.assign({}, un.projeto), podeEditar: !!un.editavel, somenteLeitura: !un.editavel });
-  }
+  const ctxDaUnidade = (ctx, un) => HP.componentes.grupoUi.ctxDaUnidade(ctx, un);
 
   // ── Visão do grupo: itens de todos os CNPJs numa tela só ────────────────────
   function renderGrupo(el, ctx, g) {
     el.innerHTML = seletorModo(ctx, g, 'grupo') + '<div id="it-grupo-box"><div class="hp-carregando">Carregando os itens dos ' + g.total + ' CNPJs…</div></div>';
     ligarModo(el, ctx);
     const box = el.querySelector('#it-grupo-box');
-    u.apiGet('grupo-hub', { op: 'itens', id: ctx.id }).then((dados) => {
+    HP.componentes.grupoUi.dados(ctx).then((dados) => {
       if (HP.ctx !== ctx || !box.isConnected) return;
       desenharGrupo(box, ctx, g, dados);
     }).catch((e) => { if (e.message !== 'sessao' && box.isConnected) box.innerHTML = '<div class="hp-erro">Não foi possível ler os itens do grupo: ' + esc(u.erro(e)) + '</div>'; });
@@ -296,7 +286,6 @@
     const unidades = dados.unidades || [];
     const todos = [];
     unidades.forEach((un) => un.itens.forEach((item) => { if (trilhaDe(item) === ctx.trilha) todos.push({ item, unidade: un, ctxItem: ctxDaUnidade(ctx, un), editavel: !!un.editavel }); }));
-    ctx._itensGrupo = todos; // a agenda usa para dar nome aos itens dos outros CNPJs
     const ehTrein = (x) => /^\s*treinamento/i.test(x.item.produto || '');
     const treinamentos = todos.filter((x) => x.unidade.principal && ehTrein(x));
     const cobertos = todos.filter((x) => x.item.cobertoPeloGrupo);

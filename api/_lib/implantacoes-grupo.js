@@ -31,6 +31,16 @@ export function ordemCnpj(cnpj) {
   return d.length === 14 ? d.slice(8, 12) : '';
 }
 
+/** Nome curto da unidade para mostrar ao cliente: "(CGB)" do nome, ou Matriz/Sede, senão o começo do nome. */
+export function rotuloCurto(cliente, cnpj) {
+  const nome = String(cliente || '');
+  const m = /\(([^)]+)\)\s*$/.exec(nome);
+  if (m && !/^\s*matriz\s*$/i.test(m[1])) return m[1].trim().slice(0, 30);
+  if (/matriz/i.test(nome) || ordemCnpj(cnpj) === '0001') return 'Matriz';
+  if (/sede/i.test(nome)) return 'Sede';
+  return nome.replace(/\s+/g, ' ').trim().slice(0, 30);
+}
+
 const SEM_ACENTO = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const PREFIXO_NOME = /^(cliente novo|migra[cç][aã]o[^-–—:]*|simplaz|troca de titularidade|homologa[cç][aã]o[^-–—:]*|ativa[cç][aã]o de servi[cç]o|reativa[cç][aã]o|treinamento[^-–—:]*|implanta[cç][aã]o[^-–—:]*)\s*[-–—:]\s*/i;
 const SUFIXO_LEGAL = new Set(['ltda', 'eireli', 'me', 'epp', 'sa', 'cia', 's', 'a']);

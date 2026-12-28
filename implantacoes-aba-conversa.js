@@ -168,9 +168,13 @@
         : (!podeComentar ? '<div class="hp-aviso">👁️ <b>Somente leitura.</b> O seu perfil não comenta nem envia mensagens.</div>' : ''))
       + '<div class="hp-grid2"><div id="cv-esq"></div><div id="cv-dir"></div></div>';
     const esq = el.querySelector('#cv-esq'), dir = el.querySelector('#cv-dir');
+    // Principal de um grupo: o comentário pode ser sobre um CNPJ específico (fica no projeto dele e aparece no Andamento do grupo).
+    const gUi = HP.componentes.grupoUi, gp = gUi && gUi.grupoDoPrincipal(ctx);
+    const seletorCnpj = gp ? '<div class="cv-barra" style="margin-bottom:6px"><label class="hp-dica" for="cv-unidade"><b>Comentar sobre</b></label><select id="cv-unidade" class="hp-sel" style="width:auto">'
+      + gp.unidades.slice().sort((a, b) => (b.principal ? 1 : 0) - (a.principal ? 1 : 0)).map((x) => '<option value="' + esc(x.id) + '"' + (x.id === p.id ? ' selected' : '') + '>' + esc(x.principal ? 'Grupo todo / principal (' + gUi.rotuloUnidade(x, false) + ')' : gUi.rotuloUnidade(x, false)) + '</option>').join('') + '</select></div>' : '';
     esq.innerHTML = '<div class="hp-card" id="cv-card-com"><h3>💬 Comentários do projeto <span class="dica">sempre no projeto, com o nome de quem comentou</span><span class="cv-chips" id="cv-filtros"></span></h3>'
       + (podeComentar
-        ? '<div class="cv-compor"><textarea class="hp-ta" id="cv-novo" maxlength="' + MAX_COMENTARIO + '" placeholder="Escreva uma atualização para o time…"></textarea>'
+        ? '<div class="cv-compor">' + seletorCnpj + '<textarea class="hp-ta" id="cv-novo" maxlength="' + MAX_COMENTARIO + '" placeholder="Escreva uma atualização para o time…"></textarea>'
           + '<div class="cv-prev" id="cv-prev"></div>'
           + '<div class="cv-barra"><select id="cv-mencao" title="Avisar alguém: vira uma atividade na fila da pessoa"><option value="">@ Avisar…</option>' + MENCIONAVEIS().map((n) => '<option>' + esc(n) + '</option>').join('') + '</select>'
           + '<button type="button" class="btn peq" id="cv-voz" title="Ditar por voz">🎤</button>'
@@ -334,13 +338,14 @@
       btn.onclick = async () => {
         const texto = ta.value.trim();
         if (!texto && !imagem) return;
-        const corpo = { taskId: p.id, texto };
+        const unidadeSel = esq.querySelector('#cv-unidade'), alvoId = unidadeSel ? unidadeSel.value : p.id;
+        const corpo = { taskId: alvoId, texto };
         if (imagem) corpo.imagem = imagem;
         btn.disabled = true;
         try {
           await u.apiPost('comentar-implantacao', corpo);
           ta.value = ''; imagem = null; mostrarPrev(); contar();
-          u.toast('Comentário registrado.');
+          u.toast(alvoId !== p.id ? 'Comentário registrado no CNPJ escolhido. Aparece no Andamento do grupo.' : 'Comentário registrado.');
           est.filtro = 'todos'; await refrescar();
         } catch (e) { u.toast(u.erro(e), true); }
         finally { btn.disabled = false; ta.focus(); }
