@@ -253,7 +253,7 @@ body.embutido .hp-view{top:0}
       + (ctx.podeEditar ? '<button class="btn peq" type="button" id="hp-renomear" title="Renomear projeto">✏️</button>' : '') + '</h2>'
       + '<div class="dir">'
       + '<button class="btn peq sec" type="button" id="hp-link">🔗 Copiar link</button>'
-      + '<a class="btn peq sec" target="_blank" rel="noopener" href="implantacao-waipe.html?projeto=' + encodeURIComponent(p.id) + '" title="Abre este projeto na página antiga (durante a transição)">Página antiga ↗</a>'
+      + (p.painelHubSoNovo ? '' : '<a class="btn peq sec" target="_blank" rel="noopener" href="implantacao-waipe.html?projeto=' + encodeURIComponent(p.id) + '" title="Abre este projeto na página antiga (durante a transição)">Página antiga ↗</a>')
       + (ctx.ehGestao ? '<button class="btn peq" type="button" id="hp-voltar-antigo">Voltar ao painel antigo</button><button class="btn peq" type="button" id="hp-excluir" style="color:var(--red)">🗑️ Excluir</button>' : '')
       + '</div></div>'
       + '<div class="hp-selos">'

@@ -2972,6 +2972,11 @@
   var timerRetryListaProjetos = null;
   var timerRetryAbrirProjeto = null;
 
+  /** Projetos marcados como "só no painel novo" (ex.: grupo IN SOLO) não aparecem mais aqui. */
+  function semSoNoPainelNovo(tasks){
+    return (tasks || []).filter(function(p){ return !p.painelHubSoNovo; });
+  }
+
   function carregarListaProjetos(){
     if (timerRetryListaProjetos){ clearInterval(timerRetryListaProjetos); timerRetryListaProjetos = null; }
     historicoProjetosCarregado = false; // 1º carregamento é sempre só abertos — ver nota acima
@@ -2982,7 +2987,7 @@
       // extra por projeto.
       apiGet("listar-reservas").catch(function(){ return { reservas: [] }; }),
     ]).then(function(resultados){
-      projetosCache = resultados[0].tasks || [];
+      projetosCache = semSoNoPainelNovo(resultados[0].tasks);
       reservasCache = resultados[1].reservas || [];
       renderListaProjetosWrap();
     }).catch(function(e){
@@ -3008,7 +3013,7 @@
   function garantirHistoricoProjetosCarregado(depois){
     if (historicoProjetosCarregado){ depois(); return; }
     apiGet("listar-implantacoes").then(function(resultado){
-      projetosCache = resultado.tasks || [];
+      projetosCache = semSoNoPainelNovo(resultado.tasks);
       historicoProjetosCarregado = true;
       depois();
     }).catch(function(){ depois(); });
@@ -3477,7 +3482,7 @@
       apiGet("listar-implantacoes", { apenasAbertos: "true" }),
       apiGet("listar-reservas").catch(function(){ return { reservas: [] }; })
     ]).then(function(resultados){
-      var abertosFrescos = resultados[0].tasks || [];
+      var abertosFrescos = semSoNoPainelNovo(resultados[0].tasks);
       var idsAbertos = {};
       abertosFrescos.forEach(function(p){ idsAbertos[p.id] = true; });
       // Preserva os já-fechados que já estavam em cache (vieram do
@@ -3506,6 +3511,18 @@
     itemAtual = null;
     renderProjetosPanel();
     apiGet("obter-implantacao", { id: id }).then(function(resp){
+      if (resp.projeto && resp.projeto.painelHubSoNovo){
+        // Link antigo de um projeto que mudou de vez para o painel novo: avisa e leva até lá.
+        dadosProjeto = null;
+        var rootNovo = projetosRootAtivo();
+        if (rootNovo){
+          rootNovo.innerHTML = '<div class="callout" style="margin-bottom:14px;"><div class="dot"></div><div><b>🚀 Este projeto agora só existe no novo painel de Implantações.</b> ' +
+            'Abra pelo CS Hub: <a href="implantacoes.html#projeto=' + encodeURIComponent(id) + '"><b>abrir no novo painel ↗</b></a></div></div>' +
+            '<div class="flow-actions"><button type="button" class="btn-flow-secondary" id="btnVoltarLista3">← Voltar aos projetos</button></div>';
+          document.getElementById("btnVoltarLista3").addEventListener("click", function(){ projetoAtualId = null; renderProjetosPanel(); });
+        }
+        return;
+      }
       dadosProjeto = resp;
       sim = {
         etapa: resp.projeto.etapaAtual,

@@ -713,6 +713,8 @@ async function migrarHub(req, res, sessao) {
   const estado = parseWaipeState(pai.description);
   if (estado.etapaAtual === 'proposta') return erro(res, 400, 'ainda_proposta', 'Proposta ainda não é um projeto de implantação.');
   const migrar = corpo.migrar !== false;
+  // `soNoNovo`: além de migrar, esconde o projeto do painel antigo (só vale para quem está migrado). Omitido = não muda.
+  const soNoNovo = typeof corpo.soNoNovo === 'boolean' ? corpo.soNoNovo : null;
   // Projeto de um grupo: migrar (ou devolver ao painel antigo) leva todas as unidades juntas.
   const alvos = [{ pai, estado }];
   const g = sanearGrupo(estado.grupo);
@@ -728,10 +730,12 @@ async function migrarHub(req, res, sessao) {
   for (const alvo of alvos) {
     if (alvo.estado.etapaAtual === 'proposta') continue;
     const novoEstado = { ...alvo.estado, painelHub: migrar, painelHubEm: migrar ? (alvo.estado.painelHubEm || Date.now()) : null };
+    if (!migrar) novoEstado.painelHubSoNovo = false;
+    else if (soNoNovo !== null) novoEstado.painelHubSoNovo = soNoNovo;
     await atualizarTask(alvo.pai.id, { markdown_description: stringifyWaipeState(alvo.pai.description, novoEstado) });
     n++;
   }
-  return res.status(200).json({ ok: true, migrado: migrar, unidades: n });
+  return res.status(200).json({ ok: true, migrado: migrar, soNoNovo: migrar ? (soNoNovo === null ? undefined : soNoNovo) : false, unidades: n });
 }
 
 async function moverFaseHub(req, res, sessao, deps) {

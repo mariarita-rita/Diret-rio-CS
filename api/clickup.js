@@ -1818,6 +1818,8 @@ export function construirLinhasImplantacoes(tasks, sessao) {
       temMensagemNova: temMensagemNovaParaViewer(estado, sessao),
       // Projeto já migrado para o painel de Implantações do CS Hub (ver _lib/implantacoes-hub.js).
       painelHub: estado.painelHub === true,
+      // Projeto que só existe no painel novo (o antigo o esconde da lista).
+      painelHubSoNovo: estado.painelHubSoNovo === true,
       // Alertas (🚨) — campo NATIVO do ClickUp (ver CAMPO_ALERTAS), não
       // WaipeState — precisa vir na listagem em massa pra dar pra filtrar
       // a aba de Entregues por alerta sem 1 chamada por projeto.
@@ -2055,6 +2057,7 @@ async function obterImplantacaoAcao(req, res, sessao) {
       finalizacao: sanearFinalizacao(estadoProjeto.finalizacao),
       temMensagemNova: temMensagemNovaParaViewer(estadoProjeto, sessao),
       painelHub: estadoProjeto.painelHub === true,
+      painelHubSoNovo: estadoProjeto.painelHubSoNovo === true,
       // Grupo de implantação (matriz + filiais): só o vínculo; os dados do grupo vêm no card do Hub.
       grupo: sanearGrupo(estadoProjeto.grupo),
       // Processo de kickoff (ver _lib/implantacoes-hub.js): null nos projetos que não entraram nele.
