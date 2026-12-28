@@ -625,7 +625,9 @@
   /** Mostra, dentro de `el`, as reuniões do item (3 próximas à vista, resto recolhido) com as mesmas ações da Agenda. Devolve a lista. */
   async function reunioesDoItem(el, ctx, item, editavel) {
     const ed = editavel === undefined ? ctx.podeEditar : editavel;
-    const lista = (await reservasDoProjeto(ctx)).filter((r) => r.itemId === item.id);
+    // Pelo id do item (único), não pelo projeto: se o item mudou de CNPJ, as reuniões dele vão junto.
+    const lista = (await reservasTodas()).filter((r) => r.itemId === item.id).sort((a, b) => (a.inicio || 0) - (b.inicio || 0));
+    if (HP.ctx && ctx.id === HP.ctx.id) guardarCache(ctx.id, await reservasTodas(), idsDoGrupo(HP.ctx));
     if (HP.ctx !== (ctx._base || ctx) || !el.isConnected) return lista; // `_base`: contexto de uma unidade do grupo, derivado do projeto aberto
     el.innerHTML = lista.length ? listaHtml(lista, ed) : '<div class="hp-dica">Nenhuma reunião agendada para este item.</div>';
     if (lista.length && !el.dataset.ligado) { el.dataset.ligado = '1'; ligarLista(el, ctx); }

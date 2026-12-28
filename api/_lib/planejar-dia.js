@@ -26,23 +26,23 @@ const NIVEIS = new Set(['gestao', 'csm']);
 const DIA_MS = 86400000;
 
 // Duração estimada de cada tipo de atividade, em minutos.
-const MIN = { resposta: 10, contato: 10, interno: 10 };
+export const MIN = { resposta: 10, contato: 10, interno: 10 };
 const BLOCO_MAX_ITENS = 6; // um bloco de contatos tem no máximo 1 hora
 const FECHAMENTO_MIN = 20;
 
-const hm = (s) => {
+export const hm = (s) => {
   const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || '').trim());
   if (!m) return null;
   const v = Number(m[1]) * 60 + Number(m[2]);
   return v >= 0 && v <= 24 * 60 ? v : null;
 };
-const fmt = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
-const isoValido = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
-const meiaNoite = (iso) => Date.parse(`${iso}T00:00:00-03:00`);
+export const fmt = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+export const isoValido = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
+export const meiaNoite = (iso) => Date.parse(`${iso}T00:00:00-03:00`);
 const diasEntre = (a, b) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / DIA_MS);
 const br = (iso) => iso.split('-').reverse().slice(0, 2).join('/');
 const reais = (v) => `R$ ${Math.round(v).toLocaleString('pt-BR')}/mês`;
-const primeiraLinha = (t, n = 110) => {
+export const primeiraLinha = (t, n = 110) => {
   const s = String(t || '').split('\n')[0].trim();
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 };
@@ -163,12 +163,16 @@ const TITULO_BLOCO = {
   'contato:cancelamentos': 'Contatos de cancelamento e retenção',
   'contato:acompanhamentos': 'Contatos de acompanhamento',
   interno: 'Cobrar posições internas',
+  'contato:implantacoes-kickoff': 'Kickoff e cronograma: horários e confirmações',
+  'contato:implantacoes': 'Contatos com clientes em implantação',
 };
 const DICA_BLOCO = {
   resposta: 'Clientes que mandaram mensagem e ainda não tiveram resposta do time.',
   'contato:cancelamentos': 'Mande WhatsApp para todos de uma vez e tente marcar uma conversa com quem responder. Registre cada tentativa no painel.',
   'contato:acompanhamentos': 'Mensagem ou ligação rápida para cobrar retorno e combinar o próximo passo. Registre no painel.',
   interno: 'Pergunte no Slack ou no Jira como está cada análise e anote a posição no card.',
+  'contato:implantacoes-kickoff': 'Ofereça horários ou o link da agenda para o kickoff e cobre, de forma curta, quem ainda não respondeu. Quem agendar já aparece na sua agenda.',
+  'contato:implantacoes': 'Mensagem curta para retomar quem está parado ou combinar o próximo passo. Registre no projeto.',
 };
 
 /** Monta as "unidades" (blocos de contato e tarefas) e encaixa por prioridade. */
@@ -254,7 +258,7 @@ function sessaoAlvo(sessao, gerente) {
   return { sessao, gerente: null };
 }
 
-async function eventosDaAgenda(chave, data) {
+export async function eventosDaAgenda(chave, data) {
   const tok = await obterTokenAgenda(chave).catch(() => null);
   if (!tok) return { conectada: false, eventos: [] };
   try {
@@ -289,7 +293,7 @@ async function opcoes(req, res, sessao) {
   return res.status(200).json({ nivel: sessao.nivel, nome: sessao.nome, csm: sessao.csm || null, gerentes, agenda, data });
 }
 
-function lerHorario(v, padrao) {
+export function lerHorario(v, padrao) {
   const n = hm(v);
   return n == null ? padrao : n;
 }

@@ -126,7 +126,7 @@
           : '<span class="selo roxo" title="Este item é acompanhado em «' + esc(nomeTrilha(trilha)) + '» por outro ISM. Aqui você só lê.">🔗 acompanhado por outro ISM</span>')))
       + '<span class="selo azul" data-reun-badge style="display:none"></span>'
       + '<span class="it-meta" data-progresso>' + (total ? '<span class="it-barra"><i style="width:' + Math.round(feitos / total * 100) + '%"></i></span> ' + feitos + '/' + total + ' no checklist' : 'checklist a detalhar') + '</span>'
-      + '<span class="dir">' + (editavel && !FINAIS.includes(fase) ? '<button class="btn peq" type="button" data-agendar-item title="Agendar uma reunião para este item">📅 Agendar</button><button class="btn peq" type="button" data-entregar title="Marcar este item como entregue">👍 Entregue</button>' : '') + '</span></div>'
+      + '<span class="dir">' + (editavel && !FINAIS.includes(fase) ? '<button class="btn peq" type="button" data-agendar-item title="Agendar uma reunião para este item">📅 Agendar</button><button class="btn peq" type="button" data-entregar title="Marcar este item como entregue">👍 Entregue</button>' + (opts.unidade ? '<button class="btn peq sec" type="button" data-mover title="O item está no CNPJ errado? Passe para outro CNPJ do grupo">↔ Mover</button>' : '') : '') + '</span></div>'
       + '<div class="it-corpo">'
       + (editavel ? '<div class="hp-linha" style="margin-top:12px"><label class="hp-dica" for="it-fase-' + esc(o.id) + '">Fase do item</label><select class="hp-sel" style="width:auto" id="it-fase-' + esc(o.id) + '" data-fase>'
         + FASES_ITEM.map((f) => '<option value="' + f + '"' + (f === fase ? ' selected' : '') + '>' + esc(FASE_ROTULO[f]) + '</option>').join('') + '</select></div>' : '')
@@ -307,7 +307,7 @@
         : '<div class="hp-vazio">Nenhum item nesta trilha ainda.</div>')
       + '</div>';
 
-    ligar(box, ctx, { buscar: (id) => (todos.find((x) => x.item.id === id) || {}).item, ctxDoItem: (o) => (todos.find((x) => x.item.id === o.id) || { ctxItem: ctx }).ctxItem });
+    ligar(box, ctx, { buscar: (id) => (todos.find((x) => x.item.id === id) || {}).item, ctxDoItem: (o) => (todos.find((x) => x.item.id === o.id) || { ctxItem: ctx }).ctxItem, unidades: unidades.filter((x) => x.editavel) });
     const add = box.querySelector('#it-add'); if (add) add.onclick = () => abrirModalAdicionar(ctx, unidades.filter((x) => x.editavel));
     carregarReunioesGrupo(box, ctx, todos);
   }
@@ -341,6 +341,8 @@
       if (botaoAbrir) { ctx.irParaAba('agentes', { agenteId: botaoAbrir.dataset.abrirAgente }); return; }
       const agendarItem = t.closest('[data-agendar-item]');
       if (agendarItem) { const o = itemDe(agendarItem); if (o && HP.componentes.agenda) HP.componentes.agenda.agendarItem(ctxDoItem(o), o); return; }
+      const mover = t.closest('[data-mover]');
+      if (mover) { const o = itemDe(mover); if (o && extra && extra.unidades) abrirModalMover(ctx, o, extra.unidades, (id) => (extra.ctxDoItem(o) || {}).id === id); return; }
       const agendarAgente = t.closest('[data-agendar-agente]');
       if (agendarAgente) { const a = ctx.agentes.find((x) => x.id === agendarAgente.dataset.agendarAgente); if (a && HP.componentes.agenda) HP.componentes.agenda.agendarItem(ctx, a); return; }
       const entregar = t.closest('[data-entregar]');
@@ -408,6 +410,34 @@
   }
 
   // ── Adicionar item ──────────────────────────────────────────────────────────
+  /** Passa um item para outro CNPJ do grupo (o item é o mesmo; só muda de qual projeto ele é). */
+  function abrirModalMover(ctx, item, unidades, ehOrigem) {
+    const destinos = unidades.filter((x) => !ehOrigem(x.id));
+    if (!destinos.length) { u.toast('Não há outro CNPJ do grupo que você possa alterar.', true); return; }
+    HP.modal({
+      titulo: 'Mover item para outro CNPJ', largura: 520,
+      corpo: '<div class="hp-dica" style="margin-bottom:10px"><b>' + esc(tituloSolucao(item)) + '</b>. As reuniões já agendadas para este item continuam ligadas a ele.</div>'
+        + '<div class="hp-campo"><label>Passar para o CNPJ</label><select class="hp-sel" id="it-mv-destino">' + destinos.map((x) => '<option value="' + esc(x.id) + '">' + esc(rotuloUnidade(x).replace('🏢 ', '').replace(' ⭐', '') + ' — ' + x.cliente) + '</option>').join('') + '</select></div>',
+      botoes: [
+        { texto: 'Cancelar', aoClicar: ({ fechar }) => fechar() },
+        {
+          texto: 'Mover', classe: 'prim',
+          aoClicar: async ({ el: fundo, fechar, botao }) => {
+            botao.disabled = true; botao.textContent = 'Movendo…';
+            try {
+              await u.apiPost('grupo-hub', { op: 'mover-item', itemId: item.id, paraId: fundo.querySelector('#it-mv-destino').value });
+              fechar(); u.toast('Item movido.');
+              await manterRolagem(() => ctx.recarregar({ aba: true }));
+            } catch (e) {
+              if (e.message !== 'sessao') u.toast(u.erro(e), true);
+              botao.disabled = false; botao.textContent = 'Mover';
+            }
+          },
+        },
+      ],
+    });
+  }
+
   function abrirModalAdicionar(ctx, unidades) {
     const padrao = ctx.trilha === 'waipe' ? 'Deploy' : 'Gestor';
     const m = HP.modal({

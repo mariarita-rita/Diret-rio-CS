@@ -19,7 +19,7 @@
 //   POST ?action=mover-fase-hub           { id, trilha, fase }
 //   POST ?action=kickoff-hub              { id, op: 'iniciar'|'roteiro'|'remover', chave?, feito? }
 //   GET  ?action=grupo-hub[&id=]          -> sugestões de grupo (ou candidatos para o projeto `id`)
-//   POST ?action=grupo-hub                { op: 'criar'|'adicionar'|'remover'|'principal'|'csm', ... }
+//   POST ?action=grupo-hub                { op: 'criar'|'adicionar'|'remover'|'principal'|'csm'|'mover-item', ... }
 //
 // GRUPO DE IMPLANTAÇÃO (matriz e filiais do mesmo cliente): um projeto por CNPJ continua existindo, mas ligados por
 // `estado.grupo = { id, principal }`. O Hub mostra UM cartão por grupo (o do principal) e conta UMA demanda por grupo;
@@ -34,6 +34,10 @@
 import { erro, lerCorpo, taskIdValido, ErroCorpo } from './http.js';
 import { pertenceAoCsm } from './auth.js';
 import { resumoCronograma } from './cronograma.js';
+import { partesBrasilia } from './cancelamento.js';
+import { urlAutorizacaoGoogle, ErroConfigGoogle } from './google.js';
+import { montarPlano, eventosDaAgenda, hm, fmt, isoValido, meiaNoite, primeiraLinha, lerHorario, MIN } from './planejar-dia.js';
+import { itensDoPlano } from './planejar-implantacao.js';
 import { itemCobertoPeloGrupo, sanearGrupo, novoGrupoId, sugerirGrupos, motivoDeParecer } from './implantacoes-grupo.js';
 import {
   LISTA_IMPLANTACOES_WAIPE,
@@ -48,12 +52,14 @@ import {
   listarReservas,
   obterTaskComSubtasks,
   parseWaipeState,
+  ISM_OPCOES,
   projetoDaDescricaoReserva,
+  responsavelDaDescricaoReserva,
   statusDaDescricaoReserva,
   stringifyWaipeState,
 } from './clickup.js';
 
-export const ACOES_PAINEL_IMPLANTACOES = new Set(['implantacoes-hub', 'migrar-implantacao-hub', 'mover-fase-hub', 'kickoff-hub', 'grupo-hub']);
+export const ACOES_PAINEL_IMPLANTACOES = new Set(['implantacoes-hub', 'migrar-implantacao-hub', 'mover-fase-hub', 'kickoff-hub', 'grupo-hub', 'planejar-implantacao-opcoes', 'planejar-implantacao', 'conectar-agenda-implantacao']);
 
 export const TRILHAS = ['padrao', 'waipe'];
 const NIVEIS_LEITURA = new Set(['gestao', 'csm', 'ism', 'csq']);
@@ -594,6 +600,106 @@ async function listarHub(req, res, sessao, deps) {
   });
 }
 
+// ── Planejar meu dia (ISM) ───────────────────────────────────────────────
+// Mesma mecânica do planejamento de Cancelamentos/Acompanhamento (planejar-dia.js), com as atividades do processo de
+// implantação (planejar-implantacao.js). Nada é gravado: o plano e o "feito" ficam no navegador de quem usa.
+const NIVEIS_PLANEJAR = new Set(['gestao', 'ism']);
+const ISM_PADRAO_ID = 48933858; // Erica: responsável padrão quando o projeto não tem ISM definido
+
+const RESERVA_ABERTA = (r) => !['cancelado', 'reagendado', 'compareceu', 'nao_compareceu'].includes(String(statusDaDescricaoReserva(r.description)).toLowerCase());
+
+/** Para quem é o plano: o ISM logado; a Gestão escolhe (Erica por padrão). */
+function ismDoPlano(sessao, pedido) {
+  if (sessao.nivel === 'ism') return Number(sessao.ismId) || null;
+  const id = Number(pedido);
+  return ISM_OPCOES.some((o) => o.id === id) ? id : ISM_PADRAO_ID;
+}
+
+/** Reuniões do painel (agendadas) do ISM no dia, em minutos desde 00:00, sem repetir as que já estão na agenda do Google. */
+function reunioesDoPainelNoDia(reservas, ismId, data, eventosGoogle) {
+  const ini = meiaNoite(data), fim = ini + 86400000;
+  const out = [];
+  for (const r of reservas) {
+    if (!RESERVA_ABERTA(r)) continue;
+    const resp = Number(r.assignees?.[0]?.id) || Number(responsavelDaDescricaoReserva(r.description)) || null;
+    if (resp !== ismId) continue;
+    const a = Number(r.start_date), b = Number(r.due_date) || a + 3600000;
+    if (!a || a < ini || a >= fim) continue;
+    const ia = Math.max(0, Math.round((a - ini) / 60000)), ib = Math.min(24 * 60, Math.round((Math.max(b, a + 900000) - ini) / 60000));
+    if (ib <= ia) continue;
+    // O painel cria o evento no Google: se já veio de lá (mesmo início, até 10 min de diferença), não conta duas vezes.
+    if ((eventosGoogle || []).some((e) => Math.abs((hm(e.inicio) ?? -999) - ia) <= 10)) continue;
+    out.push({ inicio: fmt(ia), fim: fmt(ib), titulo: primeiraLinha(r.name || 'Reunião', 80), doPainel: true });
+  }
+  return out.sort((x, y) => x.inicio.localeCompare(y.inicio));
+}
+
+async function planejarImplantacaoOpcoes(req, res, sessao, deps) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!NIVEIS_PLANEJAR.has(sessao.nivel)) return erro(res, 403, 'nivel_nao_permitido', 'O planejamento do dia é do ISM (e da Gestão, para acompanhar).');
+  const data = isoValido(req.query?.data) ? req.query.data : partesBrasilia(Date.now()).iso;
+  const ismId = ismDoPlano(sessao, req.query?.ismId);
+  if (!ismId) return erro(res, 403, 'nivel_nao_permitido', 'Perfil sem ISM definido.');
+  const ehMeu = sessao.nivel === 'ism' && Number(sessao.ismId) === ismId;
+  const [agenda, reservas] = await Promise.all([ehMeu ? eventosDaAgenda(sessao.nome, data) : Promise.resolve({ conectada: false, eventos: [] }), listarReservas()]);
+  const doPainel = reunioesDoPainelNoDia(reservas, ismId, data, agenda.eventos);
+  return res.status(200).json({
+    nivel: sessao.nivel, nome: sessao.nome || '', data, ismId, minhaAgenda: ehMeu,
+    isms: sessao.nivel === 'gestao' ? ISM_OPCOES : [],
+    agenda: { ...agenda, eventos: [...agenda.eventos, ...doPainel] },
+  });
+}
+
+async function planejarImplantacao(req, res, sessao, deps) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!NIVEIS_PLANEJAR.has(sessao.nivel)) return erro(res, 403, 'nivel_nao_permitido', 'O planejamento do dia é do ISM (e da Gestão, para acompanhar).');
+  const corpo = await corpoJson(req, res);
+  if (!corpo) return undefined;
+  const hoje = partesBrasilia(Date.now()).iso;
+  const data = isoValido(corpo.data) ? corpo.data : hoje;
+  if (data < hoje) return erro(res, 400, 'data', 'Escolha hoje ou um dia à frente.');
+  const inicioDia = lerHorario(corpo.inicioDia, 8 * 60), fimDia = lerHorario(corpo.fimDia, 18 * 60);
+  const almoco = { inicio: lerHorario(corpo.almoco?.inicio, 12 * 60), fim: lerHorario(corpo.almoco?.fim, 13 * 60 + 30) };
+  if (fimDia - inicioDia < 60) return erro(res, 400, 'horario', 'O expediente precisa ter pelo menos 1 hora.');
+  if (almoco.fim < almoco.inicio) return erro(res, 400, 'almoco', 'O fim do almoço precisa ser depois do início.');
+  const compromissos = (Array.isArray(corpo.compromissos) ? corpo.compromissos : []).slice(0, 30)
+    .map((c) => ({ inicio: hm(c?.inicio), fim: hm(c?.fim), titulo: primeiraLinha(c?.titulo || 'Compromisso', 80) }))
+    .filter((c) => c.inicio != null && c.fim != null && c.fim > c.inicio);
+  const pendentes = new Set((Array.isArray(corpo.pendentes) ? corpo.pendentes : []).slice(0, 300).map(String));
+  const concluidos = new Set((Array.isArray(corpo.concluidos) ? corpo.concluidos : []).slice(0, 300).map(String));
+  const ismId = ismDoPlano(sessao, corpo.ismId);
+  if (!ismId) return erro(res, 403, 'nivel_nao_permitido', 'Perfil sem ISM definido.');
+
+  const [tasks, reservas] = await Promise.all([listarImplantacoes(), listarReservas()]);
+  const agora = Date.now();
+  const { cards, tasks: tasksDoSino, reservas: reservasDoSino } = construirCardsHub({ tasks, trilha: 'padrao', sessao, agora, deps, reservas });
+  const eventos = eventosDoSino({ cards, tasks: tasksDoSino, reservas: reservasDoSino, agora, deps });
+  const itens = itensDoPlano({ cards, eventos, ismId, data, agora, pendentes, concluidos, ismPadraoId: ISM_PADRAO_ID });
+  for (const it of itens) if (!it.minutos) it.minutos = MIN[it.tipo] || 10;
+
+  const agoraMin = data === hoje ? Math.round((agora - meiaNoite(data)) / 60000) : null;
+  const plano = montarPlano(itens, { inicioDia, fimDia, almoco, compromissos, agoraMin });
+  const agendados = plano.blocos.reduce((s, b) => s + b.itens.length, 0);
+  const grupos = new Set(itens.filter((i) => i.grupoTotal > 1).map((i) => i.casoId));
+  return res.status(200).json({
+    data, ismId, geradoEm: agora,
+    blocos: plano.blocos, naoCoube: plano.naoCoube,
+    resumo: { candidatos: itens.length, agendados, naoCoube: plano.naoCoube.length, livresMin: plano.livresMin, grupos: grupos.size },
+  });
+}
+
+async function conectarAgendaImplantacao(res, sessao) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!NIVEIS_PLANEJAR.has(sessao.nivel)) return erro(res, 403, 'nivel_nao_permitido', 'Sem acesso.');
+  try {
+    res.setHeader('Location', urlAutorizacaoGoogle('agenda', sessao.nome));
+  } catch (e) {
+    if (e instanceof ErroConfigGoogle) return erro(res, 500, 'google_nao_configurado', 'Integração com o Google ainda não foi configurada.');
+    throw e;
+  }
+  return res.status(302).end();
+}
+
 async function migrarHub(req, res, sessao) {
   res.setHeader('Cache-Control', 'no-store');
   if (sessao.nivel !== 'gestao') return erro(res, 403, 'somente_gestao', 'Só a Gestão escolhe os projetos do novo painel.');
@@ -731,7 +837,7 @@ async function kickoffHub(req, res, sessao) {
 // ── Grupo de implantação ─────────────────────────────────────────────────────
 
 const PERFIS_GRUPO = new Set(['gestao', 'ism', 'csm']);
-const OPS_GRUPO = new Set(['criar', 'adicionar', 'remover', 'principal', 'csm']);
+const OPS_GRUPO = new Set(['criar', 'adicionar', 'remover', 'principal', 'csm', 'mover-item']);
 const GRUPO_MAX_UNIDADES = 30;
 
 const infoProjeto = (t) => { const estado = parseWaipeState(t.description); return { task: t, id: t.id, estado, grupo: sanearGrupo(estado.grupo) }; };
@@ -916,6 +1022,29 @@ async function grupoOperar(req, res, sessao, deps) {
     return res.status(200).json({ ok: true, grupoId: gid, unidades: alvos.length, csm: csmGrupo || null });
   }
 
+  // ── mover-item: { itemId, paraId } — passa um item (solução ou agente) de um CNPJ do grupo para outro ──
+  // Serve para o item que entrou no CNPJ errado (ex.: "Gestor Básico" das filiais cadastrado na matriz). O item é o mesmo
+  // (mesmo id): as reuniões já ligadas a ele continuam ligadas e aparecem nele; só muda de qual projeto ele é.
+  if (corpo.op === 'mover-item') {
+    const itemId = String(corpo.itemId || ''), paraId = String(corpo.paraId || '');
+    if (!taskIdValido(itemId) || !taskIdValido(paraId)) return erro(res, 400, 'task_invalida', 'id inválido.');
+    const item = tasks.find((t) => t.id === itemId && t.parent);
+    if (!item) return erro(res, 404, 'nao_encontrado', 'Item não encontrado.');
+    const origem = porId.get(String(item.parent)), destino = porId.get(paraId);
+    if (!origem || !destino) return erro(res, 404, 'nao_encontrado', 'Projeto não encontrado.');
+    if (origem.id === destino.id) return erro(res, 400, 'mesmo_projeto', 'O item já está neste CNPJ.');
+    const gO = grupoDe(origem), gD = grupoDe(destino);
+    if (!gO || !gD || gO.id !== gD.id) return erro(res, 400, 'fora_do_grupo', 'Só dá para mover itens entre CNPJs do mesmo grupo.');
+    // Encerrado = concluído no ClickUp ou já entregue/cancelado em alguma das trilhas.
+    const encerrado = (i) => !projetoAberto(i) || ['entregue', 'cancelado'].includes(i.estado.faseProjetoManual) || ['entregue', 'cancelado'].includes(i.estado.faseWaipeManual);
+    if (encerrado(destino)) return erro(res, 400, 'projeto_encerrado', 'O CNPJ de destino já foi entregue ou encerrado.');
+    const tipo = parseWaipeState(item.description).tipo;
+    if (tipo !== 'solucao' && tipo !== 'agente') return erro(res, 400, 'item_invalido', 'Este item não pode ser movido.');
+    if (!(sessao.nivel === 'gestao' || (podeMexerNaUnidade(sessao, origem, deps) && podeMexerNaUnidade(sessao, destino, deps)))) return nega();
+    await atualizarTask(itemId, { parent: destino.id });
+    return res.status(200).json({ ok: true, itemId, de: origem.id, para: destino.id });
+  }
+
   // As demais operações partem de uma unidade (`id`) ou do grupo (`grupoId`).
   const alvo = corpo.id ? porId.get(String(corpo.id)) : null;
   if (corpo.id && !alvo) return erro(res, 404, 'nao_encontrado', 'Projeto não encontrado.');
@@ -997,6 +1126,9 @@ async function grupoOperar(req, res, sessao, deps) {
 
 /** Despacha as ações deste painel. `deps` traz o que vive em api/clickup.js (evita import circular). */
 export async function tratarPainelImplantacoes(req, res, sessao, acao, deps) {
+  if (acao === 'planejar-implantacao-opcoes' && req.method === 'GET') return planejarImplantacaoOpcoes(req, res, sessao, deps);
+  if (acao === 'planejar-implantacao' && req.method === 'POST') return planejarImplantacao(req, res, sessao, deps);
+  if (acao === 'conectar-agenda-implantacao' && req.method === 'GET') return conectarAgendaImplantacao(res, sessao);
   if (acao === 'implantacoes-hub' && req.method === 'GET') return listarHub(req, res, sessao, deps);
   if (acao === 'migrar-implantacao-hub' && req.method === 'POST') return migrarHub(req, res, sessao);
   if (acao === 'mover-fase-hub' && req.method === 'POST') return moverFaseHub(req, res, sessao, deps);

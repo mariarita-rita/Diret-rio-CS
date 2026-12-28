@@ -210,6 +210,12 @@ export function resumoCronograma(c) {
     pedidoAbertoEm: Math.max(0, ...s.pedidos.filter((p) => p.status === 'aberto').map((p) => p.em)) || null,
     pedidoAbertoTexto: ((s.pedidos.filter((p) => p.status === 'aberto').sort((x, y) => y.em - x.em)[0]) || {}).texto || '',
     itensComCliente: s.itens.filter((i) => i.tipo !== 'config').length,
+    // Para o "Planejar meu dia" do ISM: o que ainda falta fazer por dentro.
+    abriuEm: s.abriuEm,
+    dadosPendentes: s.resumo.tributacao === 'pendente' || s.resumo.certificado === 'pendente',
+    dataLimiteDados: s.dataLimiteDados,
+    configsAbertas: s.itens.filter((i) => i.tipo === 'config' && !i.feito && i.data).slice(0, 12)
+      .map((i) => ({ id: i.id, titulo: i.titulo, data: i.data, dependeDados: i.dependeDados, nUnidades: (i.unidades || []).length })),
   };
 }
 
