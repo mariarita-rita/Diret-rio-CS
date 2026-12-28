@@ -350,7 +350,7 @@ async function iniciarValidacao(req, res) {
   if (!exigirLista(res, m)) return undefined;
   let config = await configDoMes(mes, m);
   if (config.fluxoIniciado) return erro(res, 409, 'fluxo_iniciado', 'O fluxo automático deste mês já foi iniciado.');
-  const [{ base, suspeitos }, { casos }] = await Promise.all([lerBaseDoMes(mes), carregarLista()]);
+  const [{ base, suspeitos, cancelados }, { casos }] = await Promise.all([lerBaseDoMes(mes), carregarLista()]);
   config = await garantirConfig(mes, m, config);
   const ja = jaTemRenovacao(casos, mes);
   const jaRenovados = base.filter((b) => ja.emOutroMes(b)).length;
@@ -370,7 +370,7 @@ async function iniciarValidacao(req, res) {
     const { id, ...resto } = config;
     await gravarCampo(id, m.ids.painel, JSON.stringify({ ...resto, suspeitos: lista }));
   }
-  return res.status(200).json({ ok: true, total: base.length - jaRenovados, jaRenovados, criados, restantes: Math.max(0, faltam.length - criados), suspeitos: lista.length, gerentesSemOpcao: [...gerentes] });
+  return res.status(200).json({ ok: true, total: base.length - jaRenovados, jaRenovados, cancelados, criados, restantes: Math.max(0, faltam.length - criados), suspeitos: lista.length, gerentesSemOpcao: [...gerentes] });
 }
 
 async function incluirSuspeito(req, res) {

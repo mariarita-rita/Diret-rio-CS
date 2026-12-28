@@ -834,15 +834,16 @@ function grupoHtml(g){
 }
 async function iniciarValidacao(btn){
   btn.disabled=true;let total=0,criados=0,gerentes=new Set();
+  let cancelados=0;
   try{
     for(let i=0;i<60;i++){
       btn.textContent=criados?`Criando cards… ${criados}`:'Lendo o LondriConnect…';
       const r=await apiPost('iniciar-validacao-renovacao',{mes:mesSel});
-      total=r.total;criados+=r.criados;(r.gerentesSemOpcao||[]).forEach((g)=>gerentes.add(g));
+      total=r.total;cancelados=r.cancelados||0;criados+=r.criados;(r.gerentesSemOpcao||[]).forEach((g)=>gerentes.add(g));
       if(!r.restantes)break;
       await new Promise((ok)=>setTimeout(ok,1500));
     }
-    toast(`Base com ${total} clientes. ${criados} card(s) criados.${gerentes.size?` Gerentes sem opção no campo do ClickUp: ${[...gerentes].join(', ')}.`:''}`);
+    toast(`Base com ${total} clientes. ${criados} card(s) criados.${cancelados?` ${cancelados} cancelado(s) ficaram fora.`:''}${gerentes.size?` Gerentes sem opção no campo do ClickUp: ${[...gerentes].join(', ')}.`:''}`);
     await carregar();
   }catch(e){toast(e.message,true);btn.disabled=false;btn.textContent='Tentar de novo';if(criados)carregar();}
 }

@@ -24,6 +24,8 @@ decisões da Maria tomadas na conversa de 18/12.
    - monta a base: uma linha por cliente, com todos os contratos ativos lidos e as regras de
      consolidação do PDF (itens somados, duplicados contam uma vez, retenção do Unique, à vista e
      parcelado divididos pelos meses);
+   - deixa de fora o cliente cancelado no LondriConnect: não vira card, não entra em "Contratos para
+     conferir" nem conta como cliente a renovar ou como não aceitou;
    - cria os cards;
    - puxa os contatos do LondriConnect;
    - separa os produtos pelo último boleto;

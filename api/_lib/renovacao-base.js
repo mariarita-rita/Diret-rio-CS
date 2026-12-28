@@ -239,6 +239,17 @@ export function primeiroVencimento({ mes, forma, boletos = [], diaFechamento, me
 
 // ── Leitura da base ──────────────────────────────────────────────────────
 
+/** Cliente cancelado no LondriConnect: fica fora da base de renovação e de toda contagem. */
+const ehCancelado = (status) => /^cancelad/i.test(String(status || '').trim());
+
+/** CNPJs/CPFs cancelados. Se houver mais de um cadastro, basta um não cancelado para o cliente ficar. */
+async function docsCancelados(docs) {
+  const linhas = await emLotes('clientes', 'cnpj_cpf', docs, 'select=cnpj_cpf,status');
+  const cancelados = new Set(linhas.filter((l) => ehCancelado(l.status)).map((l) => l.cnpj_cpf));
+  for (const l of linhas) if (!ehCancelado(l.status)) cancelados.delete(l.cnpj_cpf);
+  return cancelados;
+}
+
 /** Quantos contratos renovam em cada um dos próximos meses (para o seletor de meses). */
 export async function contagemProximos(meses, jaRenovados = new Set()) {
   const out = {};
@@ -247,11 +258,12 @@ export async function contagemProximos(meses, jaRenovados = new Set()) {
     const linhas = await consultar('contratos', `select=cliente_id&datacancelamento=is.null&datafim=gte.${ant}-01&datafim=lte.${ultimoDia(ant)}T23:59:59`).catch(() => null);
     if (!linhas) { out[m] = null; return; }
     const ids = [...new Set(linhas.map((l) => l.cliente_id))];
-    if (!jaRenovados.size || !ids.length) { out[m] = ids.length; return; }
+    if (!ids.length) { out[m] = 0; return; }
     const fin = await emLotes('financeiro_clientes', 'cliente_id', ids, 'select=cliente_id,cnpj_cpf').catch(() => null);
     if (!fin) { out[m] = ids.length; return; }
     const docPor = new Map(fin.map((f) => [f.cliente_id, String(f.cnpj_cpf || '').replace(/\D/g, '')]));
-    out[m] = ids.filter((id) => !jaRenovados.has(docPor.get(id))).length;
+    const cancelados = await docsCancelados([...docPor.values()]).catch(() => new Set());
+    out[m] = ids.filter((id) => !jaRenovados.has(docPor.get(id)) && !cancelados.has(docPor.get(id))).length;
   }));
   return out;
 }
@@ -271,7 +283,8 @@ export async function clientesPorDoc(docs) {
  * Base do mês: uma entrada por cliente, com contrato, itens, contato e
  * inadimplência. Não grava nada. `suspeitos` = contratos à vista com fim
  * possivelmente gravado errado: vão para conferência, não direto para a base.
- * @returns {Promise<{ base: object[], suspeitos: object[] }>}
+ * Clientes cancelados não entram em nenhuma das duas listas.
+ * @returns {Promise<{ base: object[], suspeitos: object[], cancelados: number }>}
  */
 export async function lerBaseDoMes(mes, { agora = Date.now() } = {}) {
   if (!mesValido(mes)) throw new Error('mes invalido');
@@ -284,7 +297,7 @@ export async function lerBaseDoMes(mes, { agora = Date.now() } = {}) {
   ]);
   const contratos = [...noMes.map((c) => ({ ...c, suspeito: false })), ...suspeitos.map((c) => ({ ...c, suspeito: true }))];
   const clienteIds = [...new Set(contratos.map((c) => c.cliente_id))];
-  if (!clienteIds.length) return { base: [], suspeitos: [] };
+  if (!clienteIds.length) return { base: [], suspeitos: [], cancelados: 0 };
 
   const desde = somarMeses(ant, -14);
   const [fin, todosContratos, boletos, itensContrato] = await Promise.all([
@@ -299,7 +312,7 @@ export async function lerBaseDoMes(mes, { agora = Date.now() } = {}) {
   const cliPor = new Map();
   for (const c of clientes) {
     const atual = cliPor.get(c.cnpj_cpf);
-    if (!atual || /^ativo$/i.test(String(c.status || '').trim())) cliPor.set(c.cnpj_cpf, c);
+    if (!atual || /^ativo$/i.test(String(c.status || '').trim()) || (ehCancelado(atual.status) && !ehCancelado(c.status))) cliPor.set(c.cnpj_cpf, c);
   }
   const boletosPor = new Map();
   for (const b of boletos) {
@@ -355,8 +368,9 @@ export async function lerBaseDoMes(mes, { agora = Date.now() } = {}) {
       primeiroVencimento: primeiroVencimento({ mes, forma, boletos: bols, diaFechamento: k.diafechamento, meses }),
     });
   }
-  const todos = [...porCliente.values()];
-  return { base: todos.filter((c) => !c.contrato.suspeito), suspeitos: todos.filter((c) => c.contrato.suspeito) };
+  const lidos = [...porCliente.values()];
+  const todos = lidos.filter((c) => !ehCancelado(c.statusCliente));
+  return { base: todos.filter((c) => !c.contrato.suspeito), suspeitos: todos.filter((c) => c.contrato.suspeito), cancelados: lidos.length - todos.length };
 }
 
 /**
