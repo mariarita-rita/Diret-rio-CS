@@ -71,7 +71,11 @@
   // Item (solução ou agente) a que uma reunião pertence: o nome vem dos itens do projeto aberto.
   const nomeItem = (i) => (i.tipo === 'solucao' ? String(i.produto || 'Item') + (i.planoSugerido ? ' — ' + i.planoSugerido : '') : String(i.nome || 'Agente'));
   const ehDeploy = (i) => !!i && i.tipo === 'solucao' && /^\s*deploy/i.test(String(i.produto || ''));
-  const nomeDoItemId = (id) => { const i = HP.ctx && HP.ctx.itens.find((x) => x.id === id); return i ? nomeItem(i) : 'Item'; };
+  const nomeDoItemId = (id) => {
+    const c = HP.ctx; if (!c) return 'Item';
+    const i = c.itens.find((x) => x.id === id) || ((c._itensGrupo || []).find((x) => x.item.id === id) || {}).item; // itens de outros CNPJs do grupo
+    return i ? nomeItem(i) : 'Item';
+  };
   const semAspas = (t) => String(t == null ? '' : t).replace(/"/g, "'"); // aspas literais quebram o estado gravado
   const ehPendente = (r) => (r.status || 'agendado') === 'agendado' && !(r.interna && r.fim && r.fim < Date.now());
   const guardarCache = (id, reservas) => { cache = { projetoId: id, pendentes: (reservas || []).filter((r) => r.projetoId === id && ehPendente(r)).length }; };
@@ -578,25 +582,30 @@
 
   // ── Componentes oferecidos às outras abas (agendar por item) ────────────────
   // Uma leitura só serve todos os itens da tela (guarda a promessa, então chamadas simultâneas não repetem a leitura).
-  let reservasCache = { em: 0, id: null, promessa: null };
-  function reservasDoProjeto(ctx) {
+  // A leitura é de TODAS as reservas (a ação devolve todas); cada projeto filtra a sua. Assim a visão do grupo, que mostra os
+  // itens de vários CNPJs ao mesmo tempo, faz uma leitura só em vez de uma por unidade.
+  let reservasCache = { em: 0, promessa: null };
+  function reservasTodas() {
     const agora = Date.now();
-    if (reservasCache.promessa && reservasCache.id === ctx.id && agora - reservasCache.em < 8000) return reservasCache.promessa;
-    const promessa = u.apiGet('listar-reservas').then((r) => {
-      guardarCache(ctx.id, r.reservas);
-      return (r.reservas || []).filter((x) => x.projetoId === ctx.id).sort((a, b) => (a.inicio || 0) - (b.inicio || 0));
-    });
-    reservasCache = { em: agora, id: ctx.id, promessa };
-    promessa.catch(() => { if (reservasCache.promessa === promessa) reservasCache = { em: 0, id: null, promessa: null }; });
+    if (reservasCache.promessa && agora - reservasCache.em < 8000) return reservasCache.promessa;
+    const promessa = u.apiGet('listar-reservas').then((r) => r.reservas || []);
+    reservasCache = { em: agora, promessa };
+    promessa.catch(() => { if (reservasCache.promessa === promessa) reservasCache = { em: 0, promessa: null }; });
     return promessa;
   }
-  HP.on('recarregado', () => { reservasCache = { em: 0, id: null, promessa: null }; });
-  HP.on('fechado', () => { reservasCache = { em: 0, id: null, promessa: null }; });
+  function reservasDoProjeto(ctx) {
+    return reservasTodas().then((todas) => {
+      if (HP.ctx && ctx.id === HP.ctx.id) guardarCache(ctx.id, todas); // a etiqueta da aba só conta as reuniões do projeto aberto
+      return todas.filter((x) => x.projetoId === ctx.id).sort((a, b) => (a.inicio || 0) - (b.inicio || 0));
+    });
+  }
+  HP.on('recarregado', () => { reservasCache = { em: 0, promessa: null }; });
+  HP.on('fechado', () => { reservasCache = { em: 0, promessa: null }; });
 
   /** Abre o formulário de agendamento (o mesmo da aba Agenda) já ligado ao item. */
   function agendarItem(ctx, item) {
     if (!ctx.podeEditar) { u.toast('Seu perfil só visualiza a agenda.', true); return; }
-    const m = HP.modal({ titulo: '📅 Agendar — ' + nomeItem(item), corpo: '<div class="ag-modal">' + formHtml(ctx, item) + '</div>', largura: 760 });
+    const m = HP.modal({ titulo: '📅 Agendar — ' + nomeItem(item) + (ctx._base ? ' · ' + ctx.projeto.cliente : ''), corpo: '<div class="ag-modal">' + formHtml(ctx, item) + '</div>', largura: 760 });
     ligarForm(m.el, ctx, { item, aoConcluir: async () => { m.fechar(); await ctx.recarregar({ aba: true }); } });
   }
 
@@ -611,7 +620,7 @@
   async function reunioesDoItem(el, ctx, item, editavel) {
     const ed = editavel === undefined ? ctx.podeEditar : editavel;
     const lista = (await reservasDoProjeto(ctx)).filter((r) => r.itemId === item.id);
-    if (HP.ctx !== ctx || !el.isConnected) return lista;
+    if (HP.ctx !== (ctx._base || ctx) || !el.isConnected) return lista; // `_base`: contexto de uma unidade do grupo, derivado do projeto aberto
     el.innerHTML = lista.length ? listaHtml(lista, ed) : '<div class="hp-dica">Nenhuma reunião agendada para este item.</div>';
     if (lista.length && !el.dataset.ligado) { el.dataset.ligado = '1'; ligarLista(el, ctx); }
     return lista;

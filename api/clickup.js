@@ -137,7 +137,7 @@ import { ACOES_PAINEL_ACOMPANHAMENTO, tratarPainelAcompanhamento } from './_lib/
 import { ACOES_PAINEL_RENOVACAO, tratarPainelRenovacao } from './_lib/renovacao-painel.js';
 import { ACOES_PLANEJAR_DIA, tratarPlanejarDia } from './_lib/planejar-dia.js';
 import { ACOES_PAINEL_IMPLANTACOES, sanearKickoff, tratarPainelImplantacoes, trilhaDoItem } from './_lib/implantacoes-hub.js';
-import { sanearGrupo } from './_lib/implantacoes-grupo.js';
+import { itemCobertoPeloGrupo, sanearGrupo } from './_lib/implantacoes-grupo.js';
 import { acaoCronogramaHub, sanearCronograma } from './_lib/cronograma.js';
 import { ACOES_IMPL_ANALISES, tratarImplAnalises } from './_lib/implantacoes-analises.js';
 import { ACOES_IMPL_SITUACAO, tratarImplSituacao } from './_lib/implantacoes-situacao.js';
@@ -355,6 +355,7 @@ export function depsPainelImplantacoes() {
     derivarFaseProjeto,
     faseWaipeDerivada,
     todosItensConcluidos,
+    mapearItemImplantacao,
     ismIdsDoProjeto,
     nomesIsm,
     sanearUrgencia,
@@ -1265,9 +1266,11 @@ function faseWaipeDerivada(estadoProjeto, totalAgentes) {
  * ainda). Usado pra travar faseProjetoManual "entregue"/"cancelado" no
  * projeto enquanto sobrar item em aberto (ver atualizarImplantacaoAcao).
  */
-function todosItensConcluidos(subtasks) {
+function todosItensConcluidos(subtasks, estadoProjeto) {
   if (!subtasks.length) return false;
-  return subtasks.every((t) => {
+  // Treinamento de unidade de grupo (que não é a principal) é do grupo: não trava a entrega da unidade.
+  const proprios = estadoProjeto ? subtasks.filter((t) => !itemCobertoPeloGrupo(estadoProjeto, parseWaipeState(t.description))) : subtasks;
+  return proprios.every((t) => {
     const e = parseWaipeState(t.description);
     if (e.tipo === 'solucao') {
       const fase = e.fase || FASE_ITEM_PADRAO;
@@ -1882,6 +1885,65 @@ async function listarIndicadoresSnapshotAcao(req, res, sessao) {
   return res.status(200).json({ tasks: linhasVisiveisPara(linhas, sessao), geradoEm });
 }
 
+/**
+ * Item (solução ou agente) de um projeto como a tela recebe. `estadoProjeto` (opcional) diz se o projeto está em um
+ * grupo: treinamento de unidade que não é a principal vem marcado `cobertoPeloGrupo` (é do grupo, não da unidade).
+ */
+function mapearItemImplantacao(t, estadoProjeto) {
+  const e = parseWaipeState(t.description);
+  if (e.tipo === 'solucao') {
+    const produto = texto(e.produto, 40);
+    const ambienteMuda = !!e.ambienteMuda;
+    // Itens fechados antes da jornada por produto existir (ou com o
+    // template ainda não definido na época) ficaram com checklist nulo
+    // gravado; recalcula pelo template atual em vez de repetir pra
+    // sempre um aviso de "a detalhar" que já não é verdade.
+    const checklist = Array.isArray(e.checklist)
+      ? sanearListaTexto(e.checklist, 20, 200)
+      : jornadaPara(produto, ambienteMuda);
+    return {
+      id: t.id,
+      tipo: 'solucao',
+      nome: t.name,
+      status: t.status?.status || '',
+      produto,
+      planoSugerido: texto(e.planoSugerido, 80),
+      variante: VARIANTES_SOLUCAO_VALIDAS.has(e.variante) ? e.variante : null,
+      motivo: texto(e.motivo, 400),
+      observacoes: texto(e.observacoes, 500),
+      ambienteMuda,
+      quantidade: Number.isFinite(e.quantidade) ? e.quantidade : 1,
+      valorTabela: Number.isFinite(e.valorTabela) ? e.valorTabela : null,
+      valorManual: Number.isFinite(e.valorManual) ? e.valorManual : 0,
+      descontoPercent: Number.isFinite(e.descontoPercent) ? e.descontoPercent : 0,
+      vigenciaMeses: VIGENCIAS_DEPLOY_VALIDAS.has(e.vigenciaMeses) ? e.vigenciaMeses : null,
+      isencaoSetup: !!e.isencaoSetup,
+      checklist,
+      checklistChecks: sanearChecks(e.checklistChecks) || {},
+      fase: FASES_ITEM_VALIDAS.has(e.fase) ? e.fase : FASE_ITEM_PADRAO,
+      anexos: mapearAnexos(t.attachments),
+      cobertoPeloGrupo: itemCobertoPeloGrupo(estadoProjeto, e),
+    };
+  }
+  return {
+    id: t.id,
+    tipo: 'agente',
+    nome: t.name,
+    status: t.status?.status || '',
+    dueDate: t.due_date || null,
+    ism: nomesIsm(t.assignees),
+    ismIds: sanearAssignees((t.assignees || []).map((a) => a.id)),
+    estrutura: e.estrutura || {},
+    buildChecks: e.buildChecks || {},
+    testChecks: e.testChecks || {},
+    entregaChecks: e.entregaChecks || {},
+    prereqChecks: e.prereqChecks || {},
+    diagnostico: e.diagnostico || {},
+    validacao: e.validacao || { status: 'pendente', motivo: '' },
+    anexos: mapearAnexos(t.attachments),
+  };
+}
+
 async function obterImplantacaoAcao(req, res, sessao) {
   res.setHeader('Cache-Control', 'no-store');
   const id = String(req.query?.id || '');
@@ -1904,59 +1966,7 @@ async function obterImplantacaoAcao(req, res, sessao) {
 
   const estadoProjeto = parseWaipeState(pai.description);
   const agentes = subtasks
-    .map((t) => {
-      const e = parseWaipeState(t.description);
-      if (e.tipo === 'solucao') {
-        const produto = texto(e.produto, 40);
-        const ambienteMuda = !!e.ambienteMuda;
-        // Itens fechados antes da jornada por produto existir (ou com o
-        // template ainda não definido na época) ficaram com checklist nulo
-        // gravado; recalcula pelo template atual em vez de repetir pra
-        // sempre um aviso de "a detalhar" que já não é verdade.
-        const checklist = Array.isArray(e.checklist)
-          ? sanearListaTexto(e.checklist, 20, 200)
-          : jornadaPara(produto, ambienteMuda);
-        return {
-          id: t.id,
-          tipo: 'solucao',
-          nome: t.name,
-          status: t.status?.status || '',
-          produto,
-          planoSugerido: texto(e.planoSugerido, 80),
-          variante: VARIANTES_SOLUCAO_VALIDAS.has(e.variante) ? e.variante : null,
-          motivo: texto(e.motivo, 400),
-          observacoes: texto(e.observacoes, 500),
-          ambienteMuda,
-          quantidade: Number.isFinite(e.quantidade) ? e.quantidade : 1,
-          valorTabela: Number.isFinite(e.valorTabela) ? e.valorTabela : null,
-          valorManual: Number.isFinite(e.valorManual) ? e.valorManual : 0,
-          descontoPercent: Number.isFinite(e.descontoPercent) ? e.descontoPercent : 0,
-          vigenciaMeses: VIGENCIAS_DEPLOY_VALIDAS.has(e.vigenciaMeses) ? e.vigenciaMeses : null,
-          isencaoSetup: !!e.isencaoSetup,
-          checklist,
-          checklistChecks: sanearChecks(e.checklistChecks) || {},
-          fase: FASES_ITEM_VALIDAS.has(e.fase) ? e.fase : FASE_ITEM_PADRAO,
-          anexos: mapearAnexos(t.attachments),
-        };
-      }
-      return {
-        id: t.id,
-        tipo: 'agente',
-        nome: t.name,
-        status: t.status?.status || '',
-        dueDate: t.due_date || null,
-        ism: nomesIsm(t.assignees),
-        ismIds: sanearAssignees((t.assignees || []).map((a) => a.id)),
-        estrutura: e.estrutura || {},
-        buildChecks: e.buildChecks || {},
-        testChecks: e.testChecks || {},
-        entregaChecks: e.entregaChecks || {},
-        prereqChecks: e.prereqChecks || {},
-        diagnostico: e.diagnostico || {},
-        validacao: e.validacao || { status: 'pendente', motivo: '' },
-        anexos: mapearAnexos(t.attachments),
-      };
-    })
+    .map((t) => mapearItemImplantacao(t, estadoProjeto))
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 
   // Fase do projeto: automatica (itens da lista unificada + estagio do
@@ -2776,7 +2786,7 @@ async function atualizarImplantacaoAcao(req, res, sessao) {
     novaFaseProjetoManual !== estadoAtual.faseProjetoManual
   ) {
     const { subtasks } = await obterTaskComSubtasks(projeto.id);
-    if (!todosItensConcluidos(subtasks)) {
+    if (!todosItensConcluidos(subtasks, estadoAtual)) {
       return erro(res, 400, 'itens_pendentes', 'Todos os itens do projeto precisam estar Entregues ou Cancelados antes de marcar o projeto inteiro como Entregue/Cancelado.');
     }
   }

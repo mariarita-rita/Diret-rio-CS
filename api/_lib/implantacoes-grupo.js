@@ -89,6 +89,17 @@ export function sugerirGrupos(projetos) {
   return saida.sort((a, b) => b.projetos.length - a.projetos.length || String(a.projetos[0].cliente).localeCompare(String(b.projetos[0].cliente)));
 }
 
+/**
+ * Treinamento de uma unidade que NÃO é o principal é do GRUPO (um treinamento só, no projeto principal), então não conta
+ * no progresso nem trava a entrega da unidade. Nada é apagado: o item continua existindo no projeto da unidade.
+ * `estadoProjeto` = estado do projeto dono do item; `estadoItem` = estado da subtask.
+ */
+export function itemCobertoPeloGrupo(estadoProjeto, estadoItem) {
+  const g = sanearGrupo(estadoProjeto && estadoProjeto.grupo);
+  if (!g || g.principal) return false;
+  return !!estadoItem && estadoItem.tipo === 'solucao' && /^\s*treinamento/i.test(String(estadoItem.produto || ''));
+}
+
 /** Motivo pelo qual um projeto `p` parece do mesmo grupo de `ref` (ou null). Usado na busca de candidatos. */
 export function motivoDeParecer(p, ref) {
   const a = soDigitos(p.cnpj), b = soDigitos(ref.cnpj);

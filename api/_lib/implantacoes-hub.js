@@ -34,7 +34,7 @@
 import { erro, lerCorpo, taskIdValido, ErroCorpo } from './http.js';
 import { pertenceAoCsm } from './auth.js';
 import { resumoCronograma } from './cronograma.js';
-import { sanearGrupo, novoGrupoId, sugerirGrupos, motivoDeParecer } from './implantacoes-grupo.js';
+import { itemCobertoPeloGrupo, sanearGrupo, novoGrupoId, sugerirGrupos, motivoDeParecer } from './implantacoes-grupo.js';
 import {
   LISTA_IMPLANTACOES_WAIPE,
   alertasDaTask,
@@ -192,6 +192,8 @@ export function analisarProjeto(task, subtasks, deps) {
     const e = parseWaipeState(s.description);
     const trilha = trilhaDoItem(e);
     const fase = e.tipo === 'solucao' ? (deps.FASES_ITEM_VALIDAS.has(e.fase) ? e.fase : 'nao_iniciado') : null;
+    // Treinamento de unidade de grupo (que não é a principal) é do grupo: não conta no progresso nem trava a entrega.
+    const coberto = itemCobertoPeloGrupo(estado, e);
     return {
       id: s.id,
       nome: String(s.name || '').slice(0, 120),
@@ -199,14 +201,15 @@ export function analisarProjeto(task, subtasks, deps) {
       tipo: e.tipo === 'solucao' ? 'solucao' : 'agente',
       fase,
       validacao: e.tipo === 'solucao' ? null : ((e.validacao || {}).status || 'pendente'),
-      concluido: itemConcluido(e, fase),
+      concluido: coberto || itemConcluido(e, fase),
+      coberto,
     };
   });
   const trilhas = TRILHAS.filter((t) => itens.some((i) => i.trilha === t));
   // Projeto ainda sem nenhum item: só existe a trilha padrão (é o comportamento da página antiga).
   if (!trilhas.length) trilhas.push('padrao');
 
-  const solucoes = (t) => itens.filter((i) => i.trilha === t && i.tipo === 'solucao').map((i) => i.fase);
+  const solucoes = (t) => itens.filter((i) => i.trilha === t && i.tipo === 'solucao' && !i.coberto).map((i) => i.fase);
   const nAgentes = itens.filter((i) => i.tipo === 'agente').length;
   const faseWaipeSintetica = deps.faseWaipeDerivada(estado, nAgentes);
   const valida = (f) => (deps.FASES_ITEM_VALIDAS.has(f) ? f : null);
@@ -217,7 +220,7 @@ export function analisarProjeto(task, subtasks, deps) {
   };
   const progresso = {};
   for (const t of TRILHAS) {
-    const doTrilha = itens.filter((i) => i.trilha === t);
+    const doTrilha = itens.filter((i) => i.trilha === t && !i.coberto);
     progresso[t] = { total: doTrilha.length, concluidos: doTrilha.filter((i) => i.concluido).length };
   }
   return { estado, itens, trilhas, fases, progresso };
@@ -381,7 +384,7 @@ export function construirCardsHub({ tasks, trilha, sessao, agora = Date.now(), d
       outra: a.trilhas.includes(outraTrilha)
         ? { trilha: outraTrilha, fase: a.fases[outraTrilha], progresso: a.progresso[outraTrilha] }
         : null,
-      itens: a.itens.map((i) => ({ nome: i.nome, trilha: i.trilha, fase: i.fase, validacao: i.validacao, concluido: i.concluido })),
+      itens: a.itens.map((i) => ({ id: i.id, nome: i.nome, trilha: i.trilha, fase: i.fase, validacao: i.validacao, concluido: i.concluido, coberto: !!i.coberto })),
       temMensagemNova: deps.temMensagemNovaParaViewer(a.estado, sessao),
       ultimaMensagemEm: Number(a.estado.ultimaMensagemClienteEm) || null,
       alertas: alertasDaTask(p).alertas,
@@ -654,7 +657,7 @@ async function moverFaseHub(req, res, sessao, deps) {
   // concluídos (mesmo critério de todosItensConcluidos, que a página antiga aplica ao projeto todo).
   if (FASES_FINAIS.has(corpo.fase) && corpo.fase !== faseAtualManual) {
     const brutosDaTrilha = subtasks.filter((s) => trilhaDoItem(parseWaipeState(s.description)) === corpo.trilha);
-    if (!deps.todosItensConcluidos(brutosDaTrilha)) {
+    if (!deps.todosItensConcluidos(brutosDaTrilha, a.estado)) {
       return erro(res, 400, 'itens_pendentes', 'Todos os itens desta trilha precisam estar Entregues ou Cancelados antes de finalizá-la.');
     }
   }
@@ -795,6 +798,47 @@ async function grupoSugestoes(req, res, sessao, deps) {
   return res.status(200).json({ sugestoes: conjuntos, csms });
 }
 
+/**
+ * Itens (soluções) de TODAS as unidades do grupo do projeto `id`, numa leitura só (uma listagem do ClickUp, sem uma chamada
+ * por projeto). É o que a aba Itens do principal mostra em "Grupo todo". Anexos não vêm na listagem: abra o projeto da unidade.
+ */
+async function grupoItens(req, res, sessao, deps) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!NIVEIS_LEITURA.has(sessao.nivel)) return erro(res, 403, 'nivel_nao_permitido', 'Este perfil não tem acesso ao painel de Implantações.');
+  const id = String(req.query?.id || '');
+  if (!taskIdValido(id)) return erro(res, 400, 'task_invalida', 'id inválido.');
+  const tasks = await listarImplantacoes();
+  const subsPorPai = new Map();
+  for (const t of tasks) if (t.parent) { if (!subsPorPai.has(t.parent)) subsPorPai.set(t.parent, []); subsPorPai.get(t.parent).push(t); }
+  const infos = tasks.filter((t) => !t.parent).map(infoProjeto);
+  const alvo = infos.find((i) => i.id === id);
+  if (!alvo) return erro(res, 404, 'nao_encontrado', 'Projeto não encontrado.');
+  if (!alvo.grupo) return erro(res, 404, 'sem_grupo', 'Este projeto não está em um grupo.');
+  const membros = infos.filter((i) => i.grupo?.id === alvo.grupo.id);
+  if (membros.length < 2) return erro(res, 404, 'sem_grupo', 'Este projeto não está em um grupo.');
+  const ordem = (i) => (i.grupo.principal ? '0' : '1') + String(i.estado.cnpj || '').replace(/\D/g, '').slice(8, 12).padStart(4, '9') + String(i.task.name || '');
+  membros.sort((a, b) => ordem(a).localeCompare(ordem(b), 'pt-BR'));
+  const unidades = membros.map((m) => {
+    const csm = csmDaDescricaoImplantacao(m.task.description);
+    const ismIds = deps.ismIdsDoProjeto(m.task, m.estado) || [];
+    const somenteLeitura = sessao.nivel === 'csm' && !pertenceAoCsm(csm, sessao.csm);
+    return {
+      id: m.id,
+      cliente: String(m.estado.cliente || m.task.name || '').slice(0, 120),
+      cnpj: String(m.estado.cnpj || '').replace(/\D/g, '').slice(0, 14),
+      principal: m.grupo.principal === true,
+      csm,
+      ism: deps.nomesIsm(ismIds.map((x) => ({ id: x }))),
+      painelHub: !!m.estado.painelHub,
+      editavel: !somenteLeitura && NIVEIS_ESCRITA.has(sessao.nivel),
+      // O mesmo recorte que a tela de agendar usa do projeto (contato do cliente e quem atende).
+      projeto: { id: m.id, cliente: String(m.estado.cliente || m.task.name || '').slice(0, 120), email: String(m.estado.email || '').slice(0, 200), telefone: String(m.estado.telefone || '').slice(0, 30), nomeContato: String(m.estado.nomeContato || '').slice(0, 120), ismIds, csm },
+      itens: (subsPorPai.get(m.id) || []).filter((sub) => parseWaipeState(sub.description).tipo === 'solucao').map((sub) => deps.mapearItemImplantacao(sub, m.estado)),
+    };
+  });
+  return res.status(200).json({ grupoId: alvo.grupo.id, unidades });
+}
+
 /** Cria, altera e desfaz grupos. Mantém o gerente de contas igual em todas as unidades (copiado do principal). */
 async function grupoOperar(req, res, sessao, deps) {
   res.setHeader('Cache-Control', 'no-store');
@@ -930,7 +974,7 @@ export async function tratarPainelImplantacoes(req, res, sessao, acao, deps) {
   if (acao === 'migrar-implantacao-hub' && req.method === 'POST') return migrarHub(req, res, sessao);
   if (acao === 'mover-fase-hub' && req.method === 'POST') return moverFaseHub(req, res, sessao, deps);
   if (acao === 'kickoff-hub' && req.method === 'POST') return kickoffHub(req, res, sessao);
-  if (acao === 'grupo-hub' && req.method === 'GET') return grupoSugestoes(req, res, sessao, deps);
+  if (acao === 'grupo-hub' && req.method === 'GET') return req.query?.op === 'itens' ? grupoItens(req, res, sessao, deps) : grupoSugestoes(req, res, sessao, deps);
   if (acao === 'grupo-hub' && req.method === 'POST') return grupoOperar(req, res, sessao, deps);
   return erro(res, 405, 'metodo_nao_permitido', 'Método não permitido para esta ação.');
 }

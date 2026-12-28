@@ -45,6 +45,9 @@
 .it-ag-reun-t{font-size:11px;font-weight:700;color:var(--muted);margin-bottom:6px}
 .it-ag-box>.it-ag-reun:last-child{border-bottom:0}
 .it-camada{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-bottom:10px}
+.it-modo{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.it-prod{margin:18px 0 8px;display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:800}
+.it-prod .hp-dica{font-weight:500}
 `);
 
   const FASES_ITEM = ['agendado', 'nao_iniciado', 'em_andamento', 'aguardando_cliente', 'aguardando_interno', 'cancelado', 'entregue'];
@@ -98,7 +101,17 @@
     return o.checklist.map((passo, k) => '<label class="it-chk' + (checks[k] ? ' feito' : '') + '"><input type="checkbox" data-chk="' + k + '"' + (checks[k] ? ' checked' : '') + (editavel ? '' : ' disabled') + '><span>' + esc(passo) + '</span></label>').join('');
   }
 
-  function cardSolucao(o, editavel, aberto, projetoId) {
+  /** Rótulo curto de uma unidade do grupo: "(CGB)" do nome, ou Matriz/Sede, mais a ordem do CNPJ (0001-30). */
+  function rotuloUnidade(un) {
+    const m = /\(([^)]+)\)\s*$/.exec(un.cliente || '');
+    const nome = m ? m[1].trim() : (/matriz/i.test(un.cliente) ? 'Matriz' : (/sede/i.test(un.cliente) ? 'Sede' : String(un.cliente || '').slice(0, 18)));
+    const cnpj = un.cnpj && un.cnpj.length === 14 ? ' · ' + un.cnpj.slice(8, 12) + '-' + un.cnpj.slice(12) : '';
+    return '🏢 ' + nome + cnpj + (un.principal ? ' ⭐' : '');
+  }
+
+  function cardSolucao(o, editavel, aberto, projetoId, opts = {}) {
+    const coberto = !!o.cobertoPeloGrupo;
+    if (coberto) editavel = false; // treinamento de filial: é do grupo, mora no principal
     const fase = FASES_ITEM.includes(o.fase) ? o.fase : 'nao_iniciado';
     const { total, feitos } = progressoChecklist(o);
     const valor = o.valorTabela != null ? o.valorTabela : o.valorManual;
@@ -112,8 +125,11 @@
     return '<div class="it-card' + (editavel ? '' : ' leitura') + (aberto ? ' aberto' : '') + '" data-item="' + esc(o.id) + '">'
       + '<div class="it-cab" data-alternar><span class="it-seta">' + (aberto ? '▾' : '▸') + '</span>'
       + '<span class="it-nome">' + esc(tituloSolucao(o)) + '</span>'
+      + (opts.unidade ? '<span class="selo azul" title="' + esc(opts.unidade.cliente) + '">' + esc(rotuloUnidade(opts.unidade)) + '</span>' : '')
       + '<span class="selo ' + (FASE_COR[fase] || '') + '" data-selo-fase>' + esc(FASE_ROTULO[fase]) + '</span>'
-      + (editavel ? '' : '<span class="selo roxo" title="Este item é acompanhado em «' + esc(nomeTrilha(trilha)) + '» por outro ISM. Aqui você só lê.">🔗 acompanhado por outro ISM</span>')
+      + (coberto ? '<span class="selo roxo" title="O treinamento é um só para o grupo todo e fica no projeto principal. Não conta no progresso nem trava a entrega deste CNPJ.">👥 treinamento do grupo</span>'
+        : (editavel ? '' : (opts.semPermissao ? '<span class="selo amarelo" title="Este CNPJ está na carteira de outro gerente. Você lê, mas só o gerente responsável edita.">👁️ só leitura</span>'
+          : '<span class="selo roxo" title="Este item é acompanhado em «' + esc(nomeTrilha(trilha)) + '» por outro ISM. Aqui você só lê.">🔗 acompanhado por outro ISM</span>')))
       + '<span class="selo azul" data-reun-badge style="display:none"></span>'
       + '<span class="it-meta" data-progresso>' + (total ? '<span class="it-barra"><i style="width:' + Math.round(feitos / total * 100) + '%"></i></span> ' + feitos + '/' + total + ' no checklist' : 'checklist a detalhar') + '</span>'
       + '<span class="dir">' + (editavel && !FINAIS.includes(fase) ? '<button class="btn peq" type="button" data-agendar-item title="Agendar uma reunião para este item">📅 Agendar</button><button class="btn peq" type="button" data-entregar title="Marcar este item como entregue">👍 Entregue</button>' : '') + '</span></div>'
@@ -125,7 +141,7 @@
       + (o.observacoes ? '<h4>Observações para a implantação</h4><div style="white-space:pre-wrap;font-size:12.5px">' + esc(o.observacoes) + '</div>' : '')
       + '<h4>Reuniões deste item</h4><div data-reunioes><div class="hp-dica">Carregando…</div></div>'
       + '<h4>Checklist da jornada</h4><div data-checklist>' + checklistHtml(o, editavel) + '</div>'
-      + '<div data-anexos>' + anexosHtml(o, editavel) + '</div>'
+      + (opts.semAnexos ? '<div class="hp-dica" style="margin-top:12px">Os anexos ficam no projeto de cada CNPJ.</div>' : '<div data-anexos>' + anexosHtml(o, editavel) + '</div>')
       + '</div></div>';
   }
 
@@ -177,7 +193,15 @@
 
   // ── Aba ─────────────────────────────────────────────────────────────────────
   // Monta o HTML sem nenhum await: assim o núcleo consegue restaurar a rolagem logo depois de recarregar.
+  // Modo de visão por projeto: 'grupo' (itens de todos os CNPJs) ou 'este'. O principal abre no grupo.
+  const modos = new Map();
+  const grupoDe = (ctx) => (HP.host.grupoPorProjeto ? HP.host.grupoPorProjeto(ctx.id) : null);
+  const modoDe = (ctx, g) => (g ? (modos.get(ctx.id) || (g.principalId === ctx.id ? 'grupo' : 'este')) : 'este');
+
   function render(el, ctx) {
+    const g = grupoDe(ctx);
+    if (g && modoDe(ctx, g) === 'grupo') return renderGrupo(el, ctx, g);
+    ctx._itensGrupo = null;
     const edita = ctx.podeEditar;
     const aqui = ctx.trilha, outra = aqui === 'padrao' ? 'waipe' : 'padrao';
     const solucoesAqui = ctx.solucoes.filter((i) => trilhaDe(i) === aqui);
@@ -196,14 +220,25 @@
     };
 
     el.innerHTML =
-      (!edita ? '<div class="hp-aviso">👁️ <b>Somente visualização.</b> ' + (ctx.somenteLeitura ? 'Este projeto está ' + (ctx.projeto.csm ? 'na carteira de <b>' + esc(ctx.projeto.csm) + '</b>' : 'sem gerente de contas definido') + '. Só o gerente responsável edita os itens.' : 'O seu perfil só consulta os itens.') + '</div>' : '')
+      (g ? seletorModo(ctx, g, 'este') : '')
+      + (!edita ? '<div class="hp-aviso">👁️ <b>Somente visualização.</b> ' + (ctx.somenteLeitura ? 'Este projeto está ' + (ctx.projeto.csm ? 'na carteira de <b>' + esc(ctx.projeto.csm) + '</b>' : 'sem gerente de contas definido') + '. Só o gerente responsável edita os itens.' : 'O seu perfil só consulta os itens.') + '</div>' : '')
       + '<div class="it-topo"><h3>Itens e agentes do projeto</h3><span class="hp-dica">cada item tem a própria jornada e checklist</span>'
       + '<span class="dir">' + (edita ? '<button class="btn prim" type="button" id="it-add">+ Adicionar item</button>' : '') + '</span></div>'
       + grupo(aqui, solucoesAqui, true)
       + grupo(outra, solucoesOutra, false);
 
     ligar(el, ctx);
+    ligarModo(el, ctx);
     carregarReunioes(el, ctx, aqui);
+  }
+
+  function seletorModo(ctx, g, modo) {
+    return '<div class="it-modo"><span class="hp-dica">Ver itens de:</span><div class="hp-chips">'
+      + '<button class="hp-chip' + (modo === 'grupo' ? ' on' : '') + '" type="button" data-modo="grupo">🏢 Grupo todo (' + g.total + ' CNPJs)</button>'
+      + '<button class="hp-chip' + (modo === 'este' ? ' on' : '') + '" type="button" data-modo="este">Só este CNPJ</button></div></div>';
+  }
+  function ligarModo(el, ctx) {
+    el.querySelectorAll('[data-modo]').forEach((b) => { b.onclick = () => { modos.set(ctx.id, b.dataset.modo); HP.selecionarAba('itens', undefined, true); }; });
   }
 
   // Reuniões ligadas a cada item (a leitura é uma só para a tela inteira). Não bloqueia o desenho da aba.
@@ -227,6 +262,67 @@
     });
   }
 
+  // Reuniões dos itens da visão do grupo: cada item lê as do projeto do próprio CNPJ (a leitura das reservas é uma só).
+  function carregarReunioesGrupo(el, ctx, lista) {
+    const A = HP.componentes.agenda; if (!A) return;
+    lista.forEach(async ({ item, ctxItem, editavel }) => {
+      const card = el.querySelector('[data-item="' + item.id + '"]'); if (!card) return;
+      try {
+        const reun = await A.reunioesDoItem(card.querySelector('[data-reunioes]'), ctxItem, item, editavel);
+        const pend = reun.filter(A.ehPendente).length, selo = card.querySelector('[data-reun-badge]');
+        if (selo && pend) { selo.textContent = '📅 ' + u.plural(pend, 'reunião', 'reuniões'); selo.style.display = ''; }
+      } catch (_) { const b = card.querySelector('[data-reunioes]'); if (b) b.innerHTML = '<div class="hp-dica">Não foi possível ler as reuniões agora.</div>'; }
+    });
+  }
+
+  /** Contexto de uma unidade do grupo: o do projeto aberto, trocando o projeto (id, contato e quem atende) pelo do CNPJ. */
+  function ctxDaUnidade(ctx, un) {
+    if (un.id === ctx.id) return ctx;
+    return Object.assign(Object.create(ctx), { _base: ctx, id: un.id, projeto: Object.assign({}, un.projeto), podeEditar: !!un.editavel, somenteLeitura: !un.editavel });
+  }
+
+  // ── Visão do grupo: itens de todos os CNPJs numa tela só ────────────────────
+  function renderGrupo(el, ctx, g) {
+    el.innerHTML = seletorModo(ctx, g, 'grupo') + '<div id="it-grupo-box"><div class="hp-carregando">Carregando os itens dos ' + g.total + ' CNPJs…</div></div>';
+    ligarModo(el, ctx);
+    const box = el.querySelector('#it-grupo-box');
+    u.apiGet('grupo-hub', { op: 'itens', id: ctx.id }).then((dados) => {
+      if (HP.ctx !== ctx || !box.isConnected) return;
+      desenharGrupo(box, ctx, g, dados);
+    }).catch((e) => { if (e.message !== 'sessao' && box.isConnected) box.innerHTML = '<div class="hp-erro">Não foi possível ler os itens do grupo: ' + esc(u.erro(e)) + '</div>'; });
+  }
+
+  function desenharGrupo(box, ctx, g, dados) {
+    const unidades = dados.unidades || [];
+    const todos = [];
+    unidades.forEach((un) => un.itens.forEach((item) => { if (trilhaDe(item) === ctx.trilha) todos.push({ item, unidade: un, ctxItem: ctxDaUnidade(ctx, un), editavel: !!un.editavel }); }));
+    ctx._itensGrupo = todos; // a agenda usa para dar nome aos itens dos outros CNPJs
+    const ehTrein = (x) => /^\s*treinamento/i.test(x.item.produto || '');
+    const treinamentos = todos.filter((x) => x.unidade.principal && ehTrein(x));
+    const cobertos = todos.filter((x) => x.item.cobertoPeloGrupo);
+    const demais = todos.filter((x) => !treinamentos.includes(x) && !x.item.cobertoPeloGrupo);
+    const feito = (x) => FINAIS.includes(x.item.fase);
+    const card = (x) => cardSolucao(x.item, x.editavel, estaAberto(x.unidade.id, x.item.id, false), x.unidade.id, { unidade: x.unidade, semAnexos: true, semPermissao: !x.unidade.editavel });
+    const porProduto = new Map();
+    demais.forEach((x) => { const k = x.item.produto || 'Outros'; if (!porProduto.has(k)) porProduto.set(k, []); porProduto.get(k).push(x); });
+    const edita = unidades.some((x) => x.editavel);
+
+    box.innerHTML =
+      '<div class="it-topo"><h3>Itens do grupo</h3><span class="hp-dica">' + u.plural(todos.length - cobertos.length, 'item', 'itens') + ' em ' + unidades.length + ' CNPJs · ' + todos.filter((x) => !x.item.cobertoPeloGrupo && feito(x)).length + ' entregues</span>'
+      + '<span class="dir">' + (edita ? '<button class="btn prim" type="button" id="it-add">+ Adicionar item</button>' : '') + '</span></div>'
+      + '<div class="it-grupo"><h3 class="it-tit">Treinamentos do grupo <span class="hp-dica">um treinamento só, vale para todos os CNPJs (o público de cada um se define no cronograma)</span></h3>'
+      + (treinamentos.length ? treinamentos.map(card).join('') : '<div class="hp-vazio">O projeto principal não tem itens de treinamento. Adicione em «+ Adicionar item».</div>')
+      + (cobertos.length ? '<div class="hp-dica">Os ' + cobertos.length + ' itens de treinamento dos outros CNPJs não aparecem aqui: valem os do grupo, não contam no progresso e não travam a entrega de cada CNPJ.</div>' : '') + '</div>'
+      + '<div class="it-grupo"><h3 class="it-tit">Itens por CNPJ <span class="hp-dica">agende, mude a fase e marque como entregue direto daqui</span></h3>'
+      + (porProduto.size ? [...porProduto.entries()].sort((a, b) => a[0].localeCompare(b[0], 'pt-BR')).map(([prod, lista]) => '<div class="it-prod">' + esc(prod) + '<span class="hp-dica">' + lista.filter(feito).length + ' de ' + lista.length + ' entregues</span></div>' + lista.map(card).join('')).join('')
+        : '<div class="hp-vazio">Nenhum item nesta trilha ainda.</div>')
+      + '</div>';
+
+    ligar(box, ctx, { buscar: (id) => (todos.find((x) => x.item.id === id) || {}).item, ctxDoItem: (o) => (todos.find((x) => x.item.id === o.id) || { ctxItem: ctx }).ctxItem });
+    const add = box.querySelector('#it-add'); if (add) add.onclick = () => abrirModalAdicionar(ctx, unidades.filter((x) => x.editavel));
+    carregarReunioesGrupo(box, ctx, todos);
+  }
+
   // O núcleo re-renderiza a aba (e zera a rolagem) depois de cada gravação; devolvemos a pessoa ao ponto em que estava.
   async function manterRolagem(fn) {
     const corpo = document.getElementById('hp-corpo');
@@ -236,8 +332,11 @@
     if (novo) novo.scrollTop = topo;
   }
 
-  function ligar(el, ctx) {
-    const itemDe = (nodo) => { const c = nodo.closest('[data-item]'); return c ? ctx.solucoes.find((s) => s.id === c.dataset.item) : null; };
+  function ligar(el, ctx, extra) {
+    // `extra` (visão do grupo): os itens vêm de vários projetos e cada um agenda pelo contexto do seu CNPJ.
+    const buscar = extra && extra.buscar ? extra.buscar : (id) => ctx.solucoes.find((s) => s.id === id);
+    const ctxDoItem = extra && extra.ctxDoItem ? extra.ctxDoItem : () => ctx;
+    const itemDe = (nodo) => { const c = nodo.closest('[data-item]'); return c ? buscar(c.dataset.item) : null; };
     const gravarFase = async (o, fase, voltar) => {
       if (fase === 'cancelado' && !u.confirmar('Marcar «' + tituloSolucao(o) + '» como cancelado?')) { if (voltar) voltar(); return; }
       try {
@@ -252,7 +351,7 @@
       const botaoAbrir = t.closest('[data-abrir-agente]');
       if (botaoAbrir) { ctx.irParaAba('agentes', { agenteId: botaoAbrir.dataset.abrirAgente }); return; }
       const agendarItem = t.closest('[data-agendar-item]');
-      if (agendarItem) { const o = itemDe(agendarItem); if (o && HP.componentes.agenda) HP.componentes.agenda.agendarItem(ctx, o); return; }
+      if (agendarItem) { const o = itemDe(agendarItem); if (o && HP.componentes.agenda) HP.componentes.agenda.agendarItem(ctxDoItem(o), o); return; }
       const agendarAgente = t.closest('[data-agendar-agente]');
       if (agendarAgente) { const a = ctx.agentes.find((x) => x.id === agendarAgente.dataset.agendarAgente); if (a && HP.componentes.agenda) HP.componentes.agenda.agendarItem(ctx, a); return; }
       const entregar = t.closest('[data-entregar]');
@@ -299,7 +398,7 @@
       }
       if (t.matches('[data-arquivo]')) {
         const arq = t.files && t.files[0]; if (!arq) return;
-        const card = t.closest('[data-item]'), alvo = ctx.solucoes.find((s) => s.id === card.dataset.item), status = card.querySelector('[data-anexo-status]'), botao = card.querySelector('[data-anexar]');
+        const card = t.closest('[data-item]'), alvo = buscar(card.dataset.item), status = card.querySelector('[data-anexo-status]'), botao = card.querySelector('[data-anexar]');
         if (arq.size > MAX_ANEXO_BYTES) { u.toast('Arquivo maior que 4 MB — não deu para anexar.', true); t.value = ''; return; }
         status.textContent = 'Enviando…'; botao.disabled = true;
         try {
@@ -316,15 +415,16 @@
     });
 
     const add = el.querySelector('#it-add');
-    if (add) add.onclick = () => abrirModalAdicionar(ctx);
+    if (add && !(extra && extra.buscar)) add.onclick = () => abrirModalAdicionar(ctx);
   }
 
   // ── Adicionar item ──────────────────────────────────────────────────────────
-  function abrirModalAdicionar(ctx) {
+  function abrirModalAdicionar(ctx, unidades) {
     const padrao = ctx.trilha === 'waipe' ? 'Deploy' : 'Gestor';
     const m = HP.modal({
-      titulo: 'Adicionar item ao projeto', largura: 560,
-      corpo: '<div class="hp-form2"><div class="hp-campo"><label>Produto</label><select class="hp-sel" id="it-n-produto">'
+      titulo: unidades ? 'Adicionar item a um CNPJ do grupo' : 'Adicionar item ao projeto', largura: 560,
+      corpo: (unidades ? '<div class="hp-campo"><label>CNPJ</label><select class="hp-sel" id="it-n-unidade">' + unidades.map((x) => '<option value="' + esc(x.id) + '"' + (x.id === ctx.id ? ' selected' : '') + '>' + esc(rotuloUnidade(x).replace('🏢 ', '').replace(' ⭐', '') + ' — ' + x.cliente) + '</option>').join('') + '</select></div>' : '')
+        + '<div class="hp-form2"><div class="hp-campo"><label>Produto</label><select class="hp-sel" id="it-n-produto">'
         + K.PRODUTOS_SOLUCAO.map((p) => '<option value="' + esc(p) + '"' + (p === padrao ? ' selected' : '') + '>' + esc(p) + '</option>').join('') + '</select></div>'
         + '<div class="hp-campo"><label>Plano / variação (opcional)</label><input class="hp-in" id="it-n-plano" list="it-n-planos" maxlength="80" placeholder="ex.: Básico, NFe Cloud, Sicoob"><datalist id="it-n-planos">'
         + PLANOS_SUGERIDOS.map((p) => '<option value="' + esc(p) + '">').join('') + '</datalist></div></div>'
@@ -341,7 +441,7 @@
             botao.disabled = true; botao.textContent = 'Salvando…';
             try {
               await u.apiPost('adicionar-item-implantacao', {
-                id: ctx.projeto.id, produto, planoSugerido: semAspas(g('#it-n-plano').value).trim(),
+                id: g('#it-n-unidade') ? g('#it-n-unidade').value : ctx.projeto.id, produto, planoSugerido: semAspas(g('#it-n-plano').value).trim(),
                 variante: g('#it-n-variante').value || null, observacoes: semAspas(g('#it-n-obs').value).trim(),
               });
               fechar();

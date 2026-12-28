@@ -273,7 +273,7 @@ body.embutido .hp-view{top:0}
       + (jaFinal ? ' · trilha finalizada' : ' · a finalização só abre com todos entregues ou cancelados') + '</span>'
       + '<button class="btn peq prim" type="button" id="hp-finalizar" ' + (ctx.podeEditar && !pendentes && !jaFinal ? '' : 'disabled') + ' title="' + esc(jaFinal ? 'Esta trilha já está finalizada.' : motivoBloqueio) + '">'
       + (outra ? 'Finalizar trilha ' + esc(nomeTrilha) : 'Finalizar projeto') + '</button></div>'
-      + (gr && unidadeDoGrupo && !unidadeDoGrupo.principal ? '<div class="hp-aviso" style="margin:0 0 8px">🏢 Esta é uma <b>unidade do grupo</b>. Kickoff, cronograma, conversa e agenda ficam no projeto principal. <button class="hp-link" type="button" id="hp-grupo-principal">Abrir o principal</button></div>' : '')
+      + (gr && unidadeDoGrupo && !unidadeDoGrupo.principal ? '<div class="hp-aviso" style="margin:0 0 8px">🏢 Esta é uma <b>unidade do grupo</b>. Kickoff, cronograma e conversa ficam no projeto principal, e lá dá para mexer nos itens e agendar de todos os CNPJs. <button class="hp-link" type="button" id="hp-grupo-principal">Abrir o principal</button></div>' : '')
       + '<div class="hp-abas" id="hp-abas"></div></div>'
       + '<div class="hp-corpo" id="hp-corpo"></div>';
 
