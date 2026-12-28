@@ -2325,10 +2325,10 @@ export async function criarTaskNaLista(listaId, payload) {
   return cu(`/list/${listaId}/task`, { method: 'POST', body: JSON.stringify(payload) });
 }
 
-/** Tasks de uma lista com um campo igual a um valor (1 chamada, filtrada no ClickUp). */
-export async function tasksPorCampo(listaId, fieldId, valor) {
+/** Tasks de uma lista com um campo igual a um valor (1 chamada, filtrada no ClickUp; até 100 por página). */
+export async function tasksPorCampo(listaId, fieldId, valor, pagina = 0) {
   const filtro = encodeURIComponent(JSON.stringify([{ field_id: fieldId, operator: '=', value: valor }]));
-  const r = await cu(`/list/${listaId}/task?include_closed=true&custom_fields=${filtro}`);
+  const r = await cu(`/list/${listaId}/task?include_closed=true&page=${pagina}&custom_fields=${filtro}`);
   return r.tasks || [];
 }
 

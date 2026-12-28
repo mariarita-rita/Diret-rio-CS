@@ -188,14 +188,22 @@ export async function carregarCaso(id) {
   return { task, caso: mapCaso(task, m), m };
 }
 
-/** Configuração de um mês (card ⚙️). Sem card: objeto vazio. */
+/**
+ * Configuração de um mês (card ⚙️). Sem card: objeto vazio. Percorre todas as
+ * páginas (há meses com mais de 100 cards) e deixa o erro do ClickUp subir:
+ * tratar falha como "sem configuração" criaria um segundo card ⚙️.
+ */
 export async function configDoMes(mes, m) {
   const meta_ = m || (await meta());
   if (!meta_.ids.mes) return {};
   const { tasksPorCampo } = await import('./clickup.js');
-  const tasks = await tasksPorCampo(LISTA_RENOVACOES, meta_.ids.mes, mes).catch(() => []);
-  const t = tasks.find(ehConfig);
-  return t ? { id: t.id, ...lerPainel(t, meta_.ids.painel) } : {};
+  for (let pagina = 0; pagina < 20; pagina++) {
+    const tasks = await tasksPorCampo(LISTA_RENOVACOES, meta_.ids.mes, mes, pagina);
+    const t = tasks.find(ehConfig);
+    if (t) return { id: t.id, ...lerPainel(t, meta_.ids.painel) };
+    if (tasks.length < 100) break;
+  }
+  return {};
 }
 
 // ── Cálculo do card ──────────────────────────────────────────────────────
