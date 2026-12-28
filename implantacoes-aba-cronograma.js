@@ -4,7 +4,10 @@
 //   2. O ISM edita o rascunho (nada vai ao cliente nem à agenda antes de publicar).
 //   3. Publicar cria as reuniões na agenda (Meet incluso) e gera o link da página do cliente (cronograma.html), onde ele
 //      ajusta datas, pede ajuste de conteúdo e confirma. O ISM acompanha pedidos e aceite aqui e no sino.
-// Servidor: api/_lib/cronograma.js (ação cronograma-hub); IA: ação estruturar-cronograma em api/ia.js.
+// Projeto sem kickoff (migrado/já em andamento): em vez de estruturar o kickoff, a IA SUGERE os próximos treinamentos a partir
+// de uma reunião de treinamento ou alinhamento (dúvidas do cliente, o que ele vai usar mais, o que ficou sem concluir) e o ISM
+// escolhe e edita antes de virar rascunho.
+// Servidor: api/_lib/cronograma.js (ação cronograma-hub); IA: ações estruturar-cronograma e sugerir-treinamentos em api/ia.js.
 (function () {
   'use strict';
   const HP = window.HubProjeto, u = HP.u, esc = u.esc;
@@ -30,6 +33,11 @@
 .cr-link{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--primary-50);border:1px solid var(--primary-100);border-radius:8px;padding:8px 10px;font-size:12px;word-break:break-all}
 .cr-pedido{border:1px solid #FCD34D;background:var(--yellow-bg);border-radius:8px;padding:10px 12px;margin-bottom:8px;font-size:12.5px}
 .cr-pedido.fechado{background:#F9FAFB;border-color:var(--border);color:var(--muted)}
+.cr-sug{border-left:4px solid var(--primary)}.cr-sug.off{opacity:.55}
+.cr-mot{display:inline-block;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:#F2F4F7;color:#475467;margin:0 5px 4px 0}
+.cr-mot.duvida{background:var(--yellow-bg);color:var(--yellow)}.cr-mot.uso_principal{background:var(--primary-50);color:var(--primary-dark)}
+.cr-mot.nao_concluido{background:var(--laranja-bg);color:var(--laranja)}.cr-mot.combinado{background:var(--green-bg);color:var(--green)}
+.cr-porque{font-size:12px;color:#475467;margin:2px 0 8px}
 `);
 
   const MODULOS = { cadastro: 'Cadastro', notas_fiscais: 'Notas Fiscais', financeiro: 'Financeiro', faturamento: 'Faturamento', outro: 'Outro' };
@@ -84,28 +92,49 @@
     }
 
     // ══════════ 1) Sem cronograma: planejar ══════════
+    // Duas origens: o kickoff (processo novo: a IA estrutura o que foi combinado) ou uma reunião de treinamento/alinhamento
+    // qualquer (projeto migrado ou já em andamento: a IA SUGERE os próximos treinamentos e o ISM escolhe).
+    const fmtReuniao = (r) => u.dataHoraCompleta(r.inicio) + ' · ' + r.nome + (r.kickoff ? ' (kickoff)' : '');
     function desenharPlanejar() {
+      est.sug = null;
       const ck = ctx.card && ctx.card.kickoff;
-      const aviso = !ck || ck.etapa !== 'realizado'
-        ? '<div class="hp-aviso atencao">O cronograma costuma ser planejado <b>depois do kickoff</b>' + (ck && ck.etapa === 'agendado' ? ' (que está agendado' + (ck.quando ? ' para ' + u.dataHoraCompleta(ck.quando) : '') + ')' : '') + '. Você pode montar agora assim mesmo, mas sem a transcrição a IA não tem o que estruturar.</div>' : '';
-      el.innerHTML = aviso + '<div class="hp-card"><h3>🗓️ Planejar cronograma <span class="dica">a IA só estrutura o que foi combinado; as datas saem da sua agenda real</span></h3>'
-        + (edita ? '<div class="hp-acoes" style="margin-bottom:10px"><button class="btn peq" type="button" id="cr-buscar">🔎 Buscar transcrição do kickoff no Meet</button>'
-          + '<span class="hp-dica" id="cr-busca-st"></span></div>'
-          + '<div class="hp-campo"><label>Transcrição ou anotações da reunião</label><textarea id="cr-trans" class="hp-ta" style="min-height:200px" placeholder="Cole aqui a transcrição ou as anotações do kickoff (ou use o botão acima)">' + esc(est.transcricao) + '</textarea></div>'
-          + '<div class="hp-acoes"><button class="btn prim" type="button" id="cr-ia">✨ Estruturar com IA e montar o rascunho</button>'
-          + '<button class="btn" type="button" id="cr-manual">Montar do zero (sem IA)</button></div>'
-          + '<div class="hp-dica" style="margin-top:8px">Nada vai ao cliente nem à agenda antes de você revisar e publicar. A IA não escolhe datas: ela só lê módulos, tópicos, pessoas e as datas em que o cliente não pode.</div>'
+      const semProcesso = !ck; // sem etapa de kickoff: veio do painel antigo ou já estava em andamento
+      const aviso = semProcesso
+        ? '<div class="hp-aviso">Este projeto não passou pela etapa de kickoff (veio do painel antigo ou já estava em andamento). Escolha a reunião de <b>treinamento ou alinhamento</b> mais recente e peça sugestões do que treinar a seguir: a IA aponta as dúvidas do cliente, o que ele vai usar mais e o que ficou sem concluir, e você escolhe e ajusta.</div>'
+        : (ck.etapa !== 'realizado'
+          ? '<div class="hp-aviso atencao">O cronograma costuma ser planejado <b>depois do kickoff</b>' + (ck.etapa === 'agendado' ? ' (que está agendado' + (ck.quando ? ' para ' + u.dataHoraCompleta(ck.quando) : '') + ')' : '') + '. Você pode montar agora assim mesmo, mas sem a transcrição a IA não tem o que estruturar.</div>' : '');
+      const btnKick = '<button class="btn ' + (semProcesso ? '' : 'prim') + '" type="button" id="cr-ia">✨ Estruturar o kickoff com IA e montar o rascunho</button>';
+      const btnSug = '<button class="btn ' + (semProcesso ? 'prim' : '') + '" type="button" id="cr-sug">💡 Sugerir treinamentos a partir desta reunião</button>';
+      el.innerHTML = aviso + '<div class="hp-card"><h3>🗓️ Planejar cronograma <span class="dica">a IA só lê a reunião; as datas saem da sua agenda real</span></h3>'
+        + (edita ? '<div class="hp-campo"><label>Reunião de origem</label><div class="hp-acoes"><select class="hp-sel" id="cr-reuniao" style="max-width:520px"><option value="">' + (semProcesso ? 'Carregando as reuniões…' : 'Automático: o kickoff mais recente') + '</option></select>'
+          + '<button class="btn peq" type="button" id="cr-buscar">🔎 Buscar transcrição no Meet</button><span class="hp-dica" id="cr-busca-st"></span></div></div>'
+          + '<div class="hp-campo"><label>Transcrição ou anotações da reunião</label><textarea id="cr-trans" class="hp-ta" style="min-height:200px" placeholder="Cole aqui a transcrição ou as anotações (ou escolha a reunião e use o botão acima)">' + esc(est.transcricao) + '</textarea></div>'
+          + '<div class="hp-acoes">' + (semProcesso ? btnSug + btnKick : btnKick + btnSug) + '<button class="btn" type="button" id="cr-manual">Montar do zero (sem IA)</button></div>'
+          + '<div class="hp-dica" style="margin-top:8px">Nada vai ao cliente nem à agenda antes de você revisar e publicar. A IA não escolhe datas: ela lê módulos, tópicos, pessoas e as datas em que o cliente não pode.</div>'
           : '<div class="hp-vazio">Ainda não há cronograma neste projeto.</div>')
         + '</div>';
       if (!edita) return;
-      const trans = $('#cr-trans'); trans.addEventListener('input', () => { est.transcricao = trans.value; });
+      const trans = $('#cr-trans'), sel = $('#cr-reuniao');
+      trans.addEventListener('input', () => { est.transcricao = trans.value; });
+      const reuniaoEscolhida = () => (est.reunioes || []).find((r) => r.id === sel.value) || null;
+      const carregarReunioes = async () => {
+        try {
+          if (!est.reunioes) est.reunioes = (await u.apiPost('cronograma-hub', { id: p.id, op: 'reunioes' })).reunioes || [];
+        } catch (_) { est.reunioes = []; }
+        if (!sel.isConnected) return;
+        const rs = est.reunioes;
+        sel.innerHTML = '<option value="">' + (semProcesso ? (rs.length ? 'Cole a transcrição abaixo (sem reunião escolhida)' : 'Nenhuma reunião do projeto na agenda: cole a transcrição') : 'Automático: o kickoff mais recente') + '</option>'
+          + rs.map((r) => '<option value="' + esc(r.id) + '">' + esc(fmtReuniao(r)) + '</option>').join('');
+        if (semProcesso && rs.length) sel.value = (rs.find((r) => !r.kickoff) || rs[0]).id;
+      };
+      carregarReunioes();
       $('#cr-buscar').onclick = async (ev) => {
         const b = ev.currentTarget, st = $('#cr-busca-st'); b.disabled = true; st.textContent = 'Buscando…';
         try {
-          const r = await u.apiPost('cronograma-hub', { id: p.id, op: 'transcricao' });
-          if (r.encontrada) { est.transcricao = r.texto; trans.value = r.texto; st.textContent = 'Encontrada: ' + (r.reserva ? r.reserva.nome : 'kickoff') + '.'; }
+          const r = await u.apiPost('cronograma-hub', { id: p.id, op: 'transcricao', ...(sel.value ? { reservaId: sel.value } : {}) });
+          if (r.encontrada) { est.transcricao = r.texto; trans.value = r.texto; st.textContent = 'Encontrada: ' + (r.reserva ? r.reserva.nome : 'reunião') + '.'; }
           else {
-            const msg = { sem_reuniao: 'Não há reunião de kickoff já realizada neste projeto. Agende o kickoff na aba Andamento.', sem_google: 'A agenda do Google do ISM não está conectada, ou o kickoff não foi criado pelo painel. Cole a transcrição.',
+            const msg = { sem_reuniao: sel.value ? 'Não achei essa reunião. Cole a transcrição.' : 'Não há reunião de kickoff já realizada neste projeto. Escolha outra reunião na lista ou cole a transcrição.', sem_google: 'A agenda do Google do ISM não está conectada, ou a reunião não foi criada pelo painel. Cole a transcrição.',
               sem_anotacao_ainda: 'O Google ainda não anexou a anotação desta reunião (costuma levar alguns minutos). Tente de novo mais tarde ou cole a transcrição.', anotacao_vazia: 'A anotação do Meet está vazia. Cole a transcrição.', google_erro: 'Não consegui ler o Google agora. Cole a transcrição.' }[r.motivo] || 'Não encontrei a transcrição. Cole-a abaixo.';
             st.textContent = msg;
           }
@@ -113,24 +142,102 @@
         finally { b.disabled = false; }
       };
       $('#cr-ia').onclick = async (ev) => {
-        const b = ev.currentTarget, t = trans.value.trim();
+        const b = ev.currentTarget, t = trans.value.trim(), rotulo = b.textContent;
         if (t.length < 20) { u.toast('Cole ou busque a transcrição do kickoff primeiro.', true); return; }
         b.disabled = true; b.textContent = 'Lendo a reunião…';
         try {
           const a = await u.apiIa('estruturar-cronograma', { id: p.id, transcricao: t });
           b.textContent = 'Montando as datas com a sua agenda…';
-          const r = await u.apiPost('cronograma-hub', { id: p.id, op: 'rascunho', estrutura: a.estrutura });
+          const r = await u.apiPost('cronograma-hub', { id: p.id, op: 'rascunho', estrutura: a.estrutura, ...(reuniaoEscolhida() ? { reuniaoEm: reuniaoEscolhida().inicio } : {}) });
           est.cron = r.cronograma; est.edit = clone(r.cronograma); est.avisos = r.avisos || [];
           desenhar();
-        } catch (e) { u.toast(u.erro(e), true); b.disabled = false; b.textContent = '✨ Estruturar com IA e montar o rascunho'; }
+        } catch (e) { u.toast(u.erro(e), true); b.disabled = false; b.textContent = rotulo; }
+      };
+      $('#cr-sug').onclick = async (ev) => {
+        const b = ev.currentTarget, t = trans.value.trim(), rotulo = b.textContent;
+        if (t.length < 20) { u.toast('Cole ou busque a transcrição da reunião primeiro.', true); return; }
+        b.disabled = true; b.textContent = 'Lendo a reunião…';
+        try {
+          const a = await u.apiIa('sugerir-treinamentos', { id: p.id, transcricao: t });
+          const r = reuniaoEscolhida();
+          est.sug = { ...a, reuniaoEm: r ? r.inicio : null, config: false, acomp: a.acompanhamento !== false };
+          est.sug.sugestoes.forEach((s) => { s.sel = s.prioridade !== 'baixa'; });
+          desenharSugestoes();
+        } catch (e) { u.toast(u.erro(e), true); b.disabled = false; b.textContent = rotulo; }
       };
       $('#cr-manual').onclick = async (ev) => {
         const b = ev.currentTarget; b.disabled = true;
         try {
-          const r = await u.apiPost('cronograma-hub', { id: p.id, op: 'rascunho', manual: true, estrutura: { treinamentos: [{ modulo: 'cadastro' }, { modulo: 'notas_fiscais' }], acompanhamento: true } });
+          const r = await u.apiPost('cronograma-hub', { id: p.id, op: 'rascunho', manual: true, estrutura: { treinamentos: [{ modulo: 'cadastro' }, { modulo: 'notas_fiscais' }], acompanhamento: true, ...(semProcesso ? { configuracoes: false } : {}) } });
           est.cron = r.cronograma; est.edit = clone(r.cronograma); est.avisos = r.avisos || [];
           desenhar();
         } catch (e) { u.toast(u.erro(e), true); b.disabled = false; }
+      };
+    }
+
+    // ── Sugestões de treinamento (a partir de uma reunião): o ISM escolhe, edita e ordena; depois vira rascunho ──
+    const MOTIVO = { duvida: '💬 Dúvida do cliente', uso_principal: '⭐ Vai usar bastante', nao_concluido: '⏳ Não concluído na reunião', combinado: '🤝 Combinado na reunião' };
+    const PRIOR = { alta: 'Prioridade alta', media: 'Prioridade média', baixa: 'Prioridade baixa' };
+    function desenharSugestoes() {
+      const s = est.sug, n = s.sugestoes.filter((x) => x.sel).length;
+      const card = (x, k) => '<div class="cr-item cr-sug' + (x.sel ? '' : ' off') + '" data-s="' + k + '">'
+        + '<div class="cab"><label style="flex-direction:row;align-items:center;gap:6px;text-transform:none;font-size:12.5px;color:var(--strong)"><input type="checkbox" data-sf="sel"' + (x.sel ? ' checked' : '') + '> Incluir no cronograma</label>'
+        + '<span class="hp-dica">' + PRIOR[x.prioridade] + '</span>'
+        + '<span class="ex"><button class="hp-link" type="button" data-sup="' + k + '"' + (k === 0 ? ' disabled' : '') + ' title="Mover para cima">↑</button> <button class="hp-link" type="button" data-sdown="' + k + '"' + (k === s.sugestoes.length - 1 ? ' disabled' : '') + ' title="Mover para baixo">↓</button></span></div>'
+        + '<div>' + x.motivos.map((m) => '<span class="cr-mot ' + m + '">' + MOTIVO[m] + '</span>').join('') + '</div>'
+        + '<div class="cr-porque">' + esc(x.porque) + '</div>'
+        + '<div class="cr-g"><label class="larga">Título<input class="hp-in" data-sf="titulo" value="' + esc(x.titulo) + '"></label>'
+        + '<label>Módulo<select class="hp-sel" data-sf="modulo">' + Object.entries(MODULOS).map(([c, nm]) => '<option value="' + c + '"' + (x.modulo === c ? ' selected' : '') + '>' + nm + '</option>').join('') + '</select></label>'
+        + '<label>Duração (min)<input class="hp-in" type="number" min="15" max="480" step="15" data-sf="duracaoMin" value="' + (x.duracaoMin || DUR_PADRAO[x.modulo] || 60) + '"></label>'
+        + '<label class="larga">Tópicos (um por linha)<textarea class="hp-ta" style="min-height:64px" data-sf="topicos">' + esc((x.topicos || []).join('\n')) + '</textarea></label>'
+        + '<label class="larga">Quem participa (separe por vírgula)<input class="hp-in" data-sf="participantes" value="' + esc((x.participantes || []).join(', ')) + '"></label>'
+        + (est.unidadesG ? '<div class="larga"><span class="hp-dica">Vale para</span> <div class="hp-chips"><button type="button" class="hp-chip' + ((x.unidades || []).length ? '' : ' on') + '" data-sun-todos="' + k + '">Grupo todo</button>'
+          + est.unidadesG.map((g) => '<button type="button" class="hp-chip' + ((x.unidades || []).includes(g.id) ? ' on' : '') + '" data-sun="' + k + '" data-id="' + esc(g.id) + '" title="' + esc(g.cliente) + '">' + esc(gUi.rotuloUnidade(g, false)) + '</button>').join('') + '</div></div>' : '')
+        + '</div></div>';
+      el.innerHTML = '<div class="hp-card"><h3>💡 Sugestões de treinamento <span class="dica">a partir da reunião' + (s.reuniaoEm ? ' de ' + u.dataHoraCompleta(s.reuniaoEm) : '') + '</span></h3>'
+        + (s.resumoReuniao ? '<div class="hp-aviso"><b>O que a reunião mostrou:</b> ' + esc(s.resumoReuniao) + '</div>' : '')
+        + '<div class="hp-dica" style="margin-bottom:10px">Marque os que entram, ajuste título, tópicos e duração, e ordene. Só entra no cronograma o que estiver marcado. Nada é enviado ao cliente ainda.</div>'
+        + s.sugestoes.map(card).join('')
+        + (s.jaCoberto && s.jaCoberto.length ? '<details style="margin:6px 0 12px"><summary class="hp-dica" style="cursor:pointer">Já resolvido na reunião (' + s.jaCoberto.length + '): não foi sugerido</summary><ul style="margin:6px 0 0 18px;font-size:12.5px">' + s.jaCoberto.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul></details>' : '')
+        + '<div class="cr-item config"><label style="flex-direction:row;align-items:center;gap:6px;text-transform:none;font-size:12.5px;margin-bottom:6px"><input type="checkbox" id="sg-config"' + (s.config ? ' checked' : '') + '> Incluir configurações internas antes dos treinamentos <span class="hp-dica">(deixe desmarcado se o projeto já está configurado)</span></label>'
+        + '<label style="flex-direction:row;align-items:center;gap:6px;text-transform:none;font-size:12.5px"><input type="checkbox" id="sg-acomp"' + (s.acomp ? ' checked' : '') + '> Incluir um acompanhamento 5 dias úteis depois do último treinamento</label></div>'
+        + '<div class="hp-acoes"><button class="btn" type="button" id="sg-voltar">← Voltar</button><button class="btn prim" type="button" id="sg-montar"' + (n ? '' : ' disabled') + '>Montar o rascunho com ' + n + ' treinamento' + (n === 1 ? '' : 's') + '</button></div></div>';
+      const trocar = (a, b) => { const l = s.sugestoes; [l[a], l[b]] = [l[b], l[a]]; desenharSugestoes(); };
+      el.querySelectorAll('[data-sup]').forEach((b) => { b.onclick = () => trocar(Number(b.dataset.sup), Number(b.dataset.sup) - 1); });
+      el.querySelectorAll('[data-sdown]').forEach((b) => { b.onclick = () => trocar(Number(b.dataset.sdown), Number(b.dataset.sdown) + 1); });
+      el.querySelectorAll('.cr-sug').forEach((box) => {
+        const x = s.sugestoes[Number(box.dataset.s)];
+        box.querySelectorAll('[data-sf]').forEach((inp) => {
+          const f = inp.dataset.sf;
+          inp.addEventListener(f === 'sel' || f === 'modulo' ? 'change' : 'input', () => {
+            if (f === 'sel') { x.sel = inp.checked; desenharSugestoes(); return; }
+            if (f === 'duracaoMin') x.duracaoMin = Number(inp.value) || null;
+            else if (f === 'topicos') x.topicos = inp.value.split('\n').map((t) => t.trim()).filter(Boolean).slice(0, 8);
+            else if (f === 'participantes') x.participantes = inp.value.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 10);
+            else x[f] = inp.value;
+          });
+        });
+      });
+      el.querySelectorAll('[data-sun-todos]').forEach((b) => { b.onclick = () => { s.sugestoes[Number(b.dataset.sunTodos)].unidades = []; desenharSugestoes(); }; });
+      el.querySelectorAll('[data-sun]').forEach((b) => {
+        b.onclick = () => { const x = s.sugestoes[Number(b.dataset.sun)], id = b.dataset.id, set = new Set(x.unidades || []); set.has(id) ? set.delete(id) : set.add(id); x.unidades = [...set]; desenharSugestoes(); };
+      });
+      $('#sg-config').onchange = (ev) => { s.config = ev.target.checked; };
+      $('#sg-acomp').onchange = (ev) => { s.acomp = ev.target.checked; };
+      $('#sg-voltar').onclick = () => { est.sug = null; desenharPlanejar(); };
+      $('#sg-montar').onclick = async (ev) => {
+        const b = ev.currentTarget, escolhidos = s.sugestoes.filter((x) => x.sel);
+        if (!escolhidos.length) return;
+        b.disabled = true; b.textContent = 'Montando as datas com a sua agenda…';
+        try {
+          const estrutura = {
+            treinamentos: escolhidos.map((x) => ({ modulo: x.modulo, titulo: x.titulo, topicos: x.topicos, duracaoMin: x.duracaoMin, participantes: x.participantes, unidades: x.unidades || [] })),
+            pessoas: s.pessoas, indisponibilidades: s.indisponibilidades, acompanhamento: s.acomp, configuracoes: s.config,
+          };
+          const r = await u.apiPost('cronograma-hub', { id: p.id, op: 'rascunho', estrutura, ...(s.reuniaoEm ? { reuniaoEm: s.reuniaoEm } : {}) });
+          est.cron = r.cronograma; est.edit = clone(r.cronograma); est.avisos = r.avisos || []; est.sug = null;
+          desenhar();
+        } catch (e) { u.toast(u.erro(e), true); b.disabled = false; b.textContent = 'Montar o rascunho'; }
       };
     }
 
@@ -360,7 +467,8 @@
 
   HP.registrarAba({
     id: 'cronograma', titulo: 'Cronograma', icone: '🗓️', ordem: 12,
-    visivel: (ctx) => ctx.trilha === 'padrao' && !!(ctx.projeto && (ctx.projeto.kickoff || (ctx.card && ctx.card.cronograma))),
+    // Também nos projetos sem kickoff (migrados ou já em andamento): o cronograma sai de uma reunião de treinamento.
+    visivel: (ctx) => ctx.trilha === 'padrao' && !!ctx.projeto,
     badge: (ctx) => {
       const c = ctx.card && ctx.card.cronograma;
       if (c && c.ajustesAbertos) return 'ajuste';

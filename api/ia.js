@@ -27,6 +27,11 @@
 //        comparecimento (compareceu/nao_compareceu/indeterminado) — a
 //        varredura automática (api/cron.js) usa isso pra marcar a reserva.
 //
+//   POST /api/ia?action=sugerir-treinamentos            { id, transcricao }
+//        Lê a transcrição de uma reunião qualquer (treinamento, alinhamento) e SUGERE os próximos treinamentos, cada um
+//        com o motivo (dúvida do cliente, uso principal, não concluído na reunião, combinado). Não grava nada: o ISM
+//        escolhe e edita, e o cronograma é montado por cronograma-hub op=rascunho.
+//
 //   POST /api/ia?action=gerar-relatorio-finalizacao     { id }
 //        Gera o RASCUNHO do relatório de finalização do projeto, lendo TODO
 //        o histórico de comentários do projeto (notas do ISM, atividades,
@@ -105,7 +110,7 @@ import {
 import { atividadeCsqParaFora, atividadesVirtuaisNaoComparecimento, atividadesVirtuaisParadas } from './clickup.js';
 import { telefoneParaE164, buscarHistoricoConversa, ErroUmbler, ErroConfigUmbler } from './_lib/umbler.js';
 import { tratarAssistente } from './_lib/assistente.js';
-import { INSTRUCOES_ESTRUTURAR_CRONOGRAMA, sanearEstruturaIa, unidadesDoGrupo } from './_lib/cronograma.js';
+import { INSTRUCOES_ESTRUTURAR_CRONOGRAMA, INSTRUCOES_SUGERIR_TREINAMENTOS, sanearEstruturaIa, sanearSugestoesIa, unidadesDoGrupo, contextoDeTreinamentos } from './_lib/cronograma.js';
 
 const MODELO = 'claude-sonnet-5';
 const ANTHROPIC_VERSION = '2023-06-01';
@@ -698,6 +703,52 @@ async function estruturarCronogramaAcao(req, res, sessao) {
   return res.status(200).json({ ok: true, estrutura });
 }
 
+// ── Ação: sugerir-treinamentos ─────────────────────────────────────────────
+// Projetos já em andamento (ex.: migrados do painel antigo, sem kickoff): a partir de uma reunião de treinamento ou
+// alinhamento, a IA sugere o que treinar a seguir. Só lê e sugere; datas e gravação ficam com cronograma-hub.
+async function sugerirTreinamentosAcao(req, res, sessao) {
+  let corpo;
+  try {
+    corpo = await lerCorpo(req, { limiteBytes: LIMITE_CORPO_BYTES });
+  } catch (e) {
+    if (e instanceof ErroCorpo) return erro(res, 400, 'corpo_invalido', e.message);
+    throw e;
+  }
+  if (!taskIdValido(corpo.id)) return erro(res, 400, 'task_invalida', 'id inválido.');
+  const transcricao = texto(corpo.transcricao, MAX_TRANSCRICAO);
+  if (transcricao.length < 20) return erro(res, 400, 'transcricao_invalida', 'Cole ou busque a transcrição da reunião antes de pedir sugestões.');
+
+  const resolvido = await resolverImplantacao(corpo.id);
+  if (!resolvido) return erro(res, 404, 'nao_encontrado', 'Projeto não encontrado.');
+  const negado = checarPosseProjeto(sessao, resolvido.projeto);
+  if (negado) return erro(res, 403, 'fora_da_carteira', negado);
+
+  const hojeMs = Date.now();
+  const hoje = new Date(hojeMs).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+  const unidades = await unidadesDoGrupo(parseWaipeState(resolvido.projeto.description)).catch(() => []);
+  const blocoGrupo = unidades.length
+    ? `\n\nEste projeto é de um GRUPO de ${unidades.length} CNPJs. Em cada sugestão, quando a reunião deixar claro que ela é só para algumas unidades, acrescente o campo "unidades" com os ids abaixo; se vale para o grupo todo, omita o campo. Use SOMENTE estes ids:\n${unidades.map((x) => `- ${x.id} = ${x.rotulo}${x.principal ? ' (principal)' : ''} · ${x.cliente}`).join('\n')}`
+    : '';
+  const ctx = await contextoDeTreinamentos(corpo.id).catch(() => null);
+  const blocoProjeto = ctx
+    ? `\n\nPlano contratado: ${ctx.plano || 'não informado'}.${ctx.jaPlanejados.length ? ` Treinamentos que o cronograma atual já prevê (não os sugira de novo): ${ctx.jaPlanejados.map((t) => t.titulo).join('; ')}.` : ''}`
+    : '';
+  let bruto;
+  try {
+    bruto = await chamarClaudeTexto({
+      system: INSTRUCOES_SUGERIR_TREINAMENTOS,
+      mensagem: `Data de hoje: ${hoje}.${blocoProjeto}${blocoGrupo}\n\nTranscrição da reunião:\n${transcricao}`,
+      maxTokens: 3500,
+    });
+  } catch (e) {
+    if (e instanceof ErroUpstreamIa) return erro(res, 502, 'falha_ia', 'A IA não respondeu — tente novamente em instantes.');
+    throw e;
+  }
+  const sugestoes = sanearSugestoesIa(jsonTolerante(bruto), hojeMs, unidades.length ? new Set(unidades.map((x) => x.id)) : null);
+  if (!sugestoes) return erro(res, 502, 'falha_ia', 'Não encontrei na reunião base para sugerir treinamentos. Monte o cronograma à mão ou use outra reunião.');
+  return res.status(200).json({ ok: true, ...sugestoes });
+}
+
 // ── Ação: gerar-relatorio-finalizacao ──────────────────────────────────────
 
 const INSTRUCOES_RELATORIO_FINAL = `Você vai gerar o RASCUNHO de um relatório de finalização de um projeto de implantação de soluções do ecossistema Londrisoft (Waipe, Gestor, Simplaz, Unique, BIME APP, entre outros — o projeto pode ser só de um desses sistemas, não necessariamente o Waipe), com base no HISTÓRICO COMPLETO de comentários do projeto (notas do ISM, atividades registradas, resumos de conversa/reunião, e-mails, sinalizações de risco de relatórios anteriores etc. — tudo que ficou registrado ao longo do projeto, não só os resumos gerados por IA) e nos dados objetivos informados. Não invente além do que o histórico e os dados objetivos dizem — mas TAMBÉM não exija uma frase explícita quando o comportamento registrado já é um sinal claro (ex: cliente que some, recusa repetida de agendamento, ou pede cancelamento, é sinal de insatisfação mesmo que ele nunca tenha dito literalmente "estou insatisfeito").
@@ -1170,6 +1221,7 @@ const ACOES_IA = {
   'resumir-conversa-umbler': resumirConversaUmblerAcao,
   'analisar-reuniao-implantacao': analisarReuniaoImplantacaoAcao,
   'estruturar-cronograma': estruturarCronogramaAcao,
+  'sugerir-treinamentos': sugerirTreinamentosAcao,
   'gerar-relatorio-finalizacao': gerarRelatorioFinalizacaoAcao,
   'analise-atencao-equipe': analiseAtencaoEquipeAcao,
   'gerar-secoes-proposta': gerarSecoesPropostaAcao,

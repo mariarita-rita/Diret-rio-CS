@@ -303,10 +303,12 @@ export function montarRascunho(estrutura, { hojeMs = Date.now(), bloqueios = [] 
   const piso = proximoUtil(hoje); // nada acontece antes do próximo dia útil
   let cursor = piso;
   const colocados = [];
+  // Projeto já em andamento (planejado a partir de uma reunião de treinamento, sem kickoff): sem configurações internas.
+  const comConfig = e.configuracoes !== false;
   treinos.forEach((t, k) => {
-    const precisaConfig = k === 0 || t.modulo === 'notas_fiscais';
+    const precisaConfig = comConfig && (k === 0 || t.modulo === 'notas_fiscais');
     // O primeiro treinamento tem configuração antes: ela começa no próximo dia útil e o treinamento vem depois.
-    let dia = k === 0 ? proximoUtil(cursor) : cursor;
+    let dia = k === 0 && comConfig ? proximoUtil(cursor) : cursor;
     let horario = null;
     for (let tentativas = 0; tentativas < 80 && dia <= limite; tentativas += 1) {
       horario = primeiroHorarioLivre(dia, t.dur, ocupados, indisponibilidades);
@@ -398,6 +400,56 @@ Regras:
 - "tributacao": "recebida" só se o cliente já passou os dados; "pendente" se ainda vai enviar. "certificado": "recebido" só se o arquivo e a senha já foram entregues; "pendente" se o cliente possui mas ainda não enviou; "nao_possui" se não tem; o modelo vai em "certificadoModelo".
 - "acompanhamento": false só se a reunião disse que não haverá acompanhamento pós-implantação; caso contrário true.`;
 
+// ── Sugestão de treinamentos a partir de uma reunião qualquer (treinamento, alinhamento) ──────────────────
+
+export const MOTIVOS_SUGESTAO = { duvida: 'Dúvida do cliente', uso_principal: 'Vai usar bastante', nao_concluido: 'Não concluído na reunião', combinado: 'Combinado na reunião' };
+
+export const INSTRUCOES_SUGERIR_TREINAMENTOS = `Você vai ler a transcrição de uma reunião de uma implantação da Londrisoft (ERP Gestor/Unique/Simplaz e outros). Pode ser um treinamento, um alinhamento ou uma conversa de acompanhamento: o projeto já está em andamento. Sua tarefa é SUGERIR os próximos treinamentos para o ISM montar o cronograma. O ISM decide, então sugira com base no que a reunião mostrou, sem inventar.
+
+Responda APENAS com um JSON (sem texto antes ou depois, sem bloco de código), neste formato:
+{"resumoReuniao":"o que a reunião tratou e o que o cliente demonstrou, até 500 caracteres","sugestoes":[{"modulo":"cadastro|notas_fiscais|financeiro|faturamento|outro","titulo":"título curto","topicos":["tópico"],"duracaoMin":60,"participantes":["nome"],"motivos":["duvida|uso_principal|nao_concluido|combinado"],"porque":"uma frase dizendo o que na reunião levou a esta sugestão","prioridade":"alta|media|baixa"}],"jaCoberto":["assuntos que a reunião já resolveu bem e não precisam de novo treinamento"],"pessoas":[{"nome":"","papel":"","lado":"cliente|londrisoft","responsavel":false}],"indisponibilidades":[{"de":"AAAA-MM-DD","ate":"AAAA-MM-DD ou null","diaSemana":null,"periodo":"dia|manha|tarde","motivo":""}],"acompanhamento":true}
+
+Regras:
+- Não invente. Cada sugestão precisa de um fundamento na reunião, escrito em "porque" (ex.: "perguntou duas vezes como emitir nota de devolução"). Sem fundamento, não sugira.
+- "motivos" (um ou mais): "duvida" = o cliente demonstrou dúvida ou dificuldade; "uso_principal" = o cliente disse que vai usar muito essa funcionalidade ou ela é o centro da operação dele; "nao_concluido" = o assunto começou na reunião e ficou pela metade, ou foi adiado por falta de tempo; "combinado" = ficou combinado fazer um treinamento ou uma sessão específica.
+- "prioridade": alta para o que trava a operação do cliente ou foi pedido por ele; baixa para o que é só complemento.
+- Os módulos de referência são cadastro, notas_fiscais, financeiro e faturamento, sem ordem obrigatória; o conteúdo varia conforme o foco da operação (ex.: faturamento com montagem de kit). Use "outro" para o que não for desses módulos. Ponha em "topicos" só os pontos principais (até 8), no foco do que a reunião mostrou. Ordene as sugestões na ordem em que fariam mais sentido.
+- Não repita o que a mensagem diz que já está no cronograma ou já foi treinado. Se a reunião fechou bem um assunto, liste em "jaCoberto" em vez de sugerir.
+- "participantes": só quem a reunião indicou para aquele assunto; vazio se não ficou claro.
+- "indisponibilidades": datas ou períodos em que o cliente disse que NÃO pode. Use a data de hoje informada na mensagem para resolver datas sem ano. Para algo recorrente ("às terças de manhã") use "diaSemana" (0=domingo a 6=sábado) sem "de".
+- Se a reunião não trouxer base para nenhuma sugestão, devolva "sugestoes" vazio.`;
+
+/** Valida e limpa o JSON de sugestões devolvido pela IA; null quando não há nenhuma sugestão aproveitável. */
+export function sanearSugestoesIa(json, hojeMs = Date.now(), idsUnidades = null) {
+  if (!json || typeof json !== 'object') return null;
+  const hoje = isoDiaSP(hojeMs);
+  const sugestoes = lista(json.sugestoes, 12).map((t) => {
+    if (!t || typeof t !== 'object') return null;
+    const modulo = MODULOS[t.modulo] ? t.modulo : 'outro';
+    const motivos = [...new Set(lista(t.motivos, 6).map(String).filter((m) => MOTIVOS_SUGESTAO[m]))];
+    return {
+      modulo,
+      titulo: texto(t.titulo, 140) || `Treinamento · ${MODULOS[modulo].nome}`,
+      topicos: textos(t.topicos, 8, 140),
+      duracaoMin: Number.isFinite(Number(t.duracaoMin)) ? Number(t.duracaoMin) : null,
+      participantes: textos(t.participantes, 10, 80),
+      motivos,
+      porque: texto(t.porque, 300),
+      prioridade: ['alta', 'media', 'baixa'].includes(t.prioridade) ? t.prioridade : 'media',
+      unidades: idsUnidades ? [...new Set(lista(t.unidades, 30).map(String).filter((x) => idsUnidades.has(x)))] : [],
+    };
+  }).filter((t) => t && t.porque); // sem fundamento na reunião, não vale como sugestão
+  if (!sugestoes.length) return null;
+  return {
+    resumoReuniao: texto(json.resumoReuniao, 600),
+    sugestoes,
+    jaCoberto: textos(json.jaCoberto, 10, 160),
+    pessoas: lista(json.pessoas, 12).map(sanearPessoa).filter(Boolean),
+    indisponibilidades: lista(json.indisponibilidades, 20).map(sanearIndisponibilidade).filter((i) => i && (!i.de || (i.ate || i.de) >= hoje)),
+    acompanhamento: json.acompanhamento !== false,
+  };
+}
+
 /** Valida e limpa o JSON devolvido pela IA; null quando não dá para aproveitar. */
 export function sanearEstruturaIa(json, hojeMs = Date.now(), idsUnidades = null) {
   if (!json || typeof json !== 'object') return null;
@@ -480,6 +532,17 @@ async function carregarProjeto(id) {
   return { pai, subtasks, estado: parseWaipeState(pai.description) };
 }
 
+/** O que a IA precisa saber do projeto para sugerir treinamentos: o plano contratado e o que o cronograma atual já prevê. */
+export async function contextoDeTreinamentos(projetoId) {
+  const proj = await carregarProjeto(projetoId);
+  if (!proj) return null;
+  const cron = sanearCronograma(proj.estado.cronograma);
+  return {
+    plano: planoDoProjeto(proj.subtasks),
+    jaPlanejados: cron ? cron.itens.filter((i) => i.tipo === 'treinamento').map((i) => ({ titulo: i.titulo, data: i.data })) : [],
+  };
+}
+
 /**
  * Unidades (CNPJs) do grupo do projeto, principal primeiro; [] quando o projeto não está em um grupo.
  * Uma leitura da lista de projetos; só é chamada ao montar o cronograma por IA e ao abrir a página do cliente.
@@ -531,13 +594,29 @@ function planoDoProjeto(subtasks) {
 
 // ── Transcrição do kickoff (sob demanda) ─────────────────────────────────────
 
-async function buscarTranscricaoKickoff(projetoId, agora = Date.now()) {
-  const reservas = await listarReservas();
-  const kicks = reservas.filter((r) => projetoDaDescricaoReserva(r.description) === projetoId
-    && KICKOFF_RE.test(String(r.name || '')) && !internaDaDescricaoReserva(r.description)
-    && statusDaDescricaoReserva(r.description) !== 'reagendado' && Number(r.start_date) <= agora)
+/** Reuniões já realizadas (ou pelo menos já passadas) com o cliente, das mais novas para as mais antigas. */
+function reunioesPassadas(reservas, projetoIds, agora) {
+  const ids = new Set(projetoIds);
+  return reservas.filter((r) => ids.has(projetoDaDescricaoReserva(r.description)) && !internaDaDescricaoReserva(r.description)
+    && !['reagendado', 'cancelado'].includes(statusDaDescricaoReserva(r.description)) && Number(r.start_date) <= agora)
     .sort((a, b) => Number(b.start_date) - Number(a.start_date));
-  const alvo = kicks.find((r) => googleEventIdDaDescricaoReserva(r.description)) || kicks[0];
+}
+
+/**
+ * Anotação do Meet de uma reunião do projeto. Sem `reservaId`, a do kickoff mais recente (comportamento de sempre);
+ * com `reservaId`, a reunião escolhida (treinamento, alinhamento…), que precisa ser do projeto ou de uma unidade do grupo.
+ */
+async function buscarTranscricaoKickoff(projetoId, agora = Date.now(), { reservaId = null, projetoIds = null } = {}) {
+  const reservas = await listarReservas();
+  const passadas = reunioesPassadas(reservas, projetoIds || [projetoId], agora);
+  let alvo;
+  if (reservaId) {
+    alvo = passadas.find((r) => r.id === reservaId);
+    if (!alvo) return { encontrada: false, motivo: 'sem_reuniao' };
+  } else {
+    const kicks = passadas.filter((r) => projetoDaDescricaoReserva(r.description) === projetoId && KICKOFF_RE.test(String(r.name || '')));
+    alvo = kicks.find((r) => googleEventIdDaDescricaoReserva(r.description)) || kicks[0];
+  }
   if (!alvo) return { encontrada: false, motivo: 'sem_reuniao' };
   const reserva = { id: alvo.id, nome: texto(alvo.name, 200), inicio: Number(alvo.start_date) || null };
   const eventoId = googleEventIdDaDescricaoReserva(alvo.description);
@@ -561,7 +640,7 @@ async function buscarTranscricaoKickoff(projetoId, agora = Date.now()) {
 
 // ── Ações do ISM ─────────────────────────────────────────────────────────────
 
-const OPS_ISM = new Set(['ler', 'transcricao', 'rascunho', 'salvar', 'publicar', 'pedido', 'novo-link', 'descartar', 'config-feito']);
+const OPS_ISM = new Set(['ler', 'transcricao', 'reunioes', 'rascunho', 'salvar', 'publicar', 'pedido', 'novo-link', 'descartar', 'config-feito']);
 
 function visaoIsm(cron, reservas, pai, deps) {
   if (!cron) return { cronograma: null, link: null };
@@ -600,8 +679,22 @@ export async function acaoCronogramaHub(req, res, sessao, deps) {
     return res.status(200).json({ ok: true, ...visaoIsm(cron, reservas, pai, deps) });
   }
 
+  // Ids do projeto e das unidades do grupo: a reunião de treinamento pode ter sido marcada em qualquer uma delas.
+  const idsDoProjeto = async () => [pai.id, ...(await unidadesDoGrupo(estado).catch(() => [])).map((x) => x.id)];
+
+  if (op === 'reunioes') {
+    const ids = await idsDoProjeto();
+    const lista = reunioesPassadas(await listarReservas(), ids, agora).slice(0, 20).map((r) => ({
+      id: r.id, nome: texto(r.name, 160), inicio: Number(r.start_date) || null, kickoff: KICKOFF_RE.test(String(r.name || '')),
+      projetoId: projetoDaDescricaoReserva(r.description), doGoogle: !!googleEventIdDaDescricaoReserva(r.description),
+    }));
+    return res.status(200).json({ ok: true, reunioes: lista });
+  }
+
   if (op === 'transcricao') {
-    const r = await buscarTranscricaoKickoff(pai.id, agora);
+    const reservaId = corpo.reservaId ? String(corpo.reservaId) : null;
+    if (reservaId && !taskIdValido(reservaId)) return erro(res, 400, 'reserva_invalida', 'Reunião inválida.');
+    const r = await buscarTranscricaoKickoff(pai.id, agora, { reservaId, projetoIds: reservaId ? await idsDoProjeto() : null });
     return res.status(200).json({ ok: true, ...r });
   }
 
@@ -617,7 +710,11 @@ export async function acaoCronogramaHub(req, res, sessao, deps) {
     const estrutura = corpo.estrutura && typeof corpo.estrutura === 'object' ? corpo.estrutura : {};
     const { cronograma: novo, avisos } = montarRascunho({ ...estrutura, origem: corpo.manual === true ? 'manual' : 'ia' }, { hojeMs: agora, bloqueios });
     const reservas = await listarReservas();
-    const final = { ...novo, linkVersao: cron ? cron.linkVersao : 1, kickoffEm: kickoffRealizadoEm(pai.id, reservas) };
+    // Data da reunião que originou o cronograma (o cliente lê "o que combinamos na nossa reunião de …"): a escolhida pelo
+    // ISM (treinamento, alinhamento), se válida e já passada; senão a do kickoff realizado.
+    const origemMs = Number(corpo.reuniaoEm);
+    const reuniaoEm = Number.isFinite(origemMs) && origemMs > agora - 400 * 86400000 && origemMs <= agora ? origemMs : null;
+    const final = { ...novo, linkVersao: cron ? cron.linkVersao : 1, kickoffEm: reuniaoEm || kickoffRealizadoEm(pai.id, reservas) };
     await gravarCronograma(pai, estado, final);
     return res.status(200).json({ ok: true, cronograma: { ...final, itens: itensComHorarioReal(final, reservas) }, avisos });
   }
