@@ -640,7 +640,7 @@ async function buscarTranscricaoKickoff(projetoId, agora = Date.now(), { reserva
 
 // ── Ações do ISM ─────────────────────────────────────────────────────────────
 
-const OPS_ISM = new Set(['ler', 'transcricao', 'reunioes', 'rascunho', 'salvar', 'publicar', 'pedido', 'novo-link', 'descartar', 'config-feito']);
+const OPS_ISM = new Set(['ler', 'transcricao', 'reunioes', 'rascunho', 'salvar', 'publicar', 'pedido', 'novo-link', 'descartar', 'excluir', 'config-feito']);
 
 function visaoIsm(cron, reservas, pai, deps) {
   if (!cron) return { cronograma: null, link: null };
@@ -727,6 +727,28 @@ export async function acaoCronogramaHub(req, res, sessao, deps) {
     }
     await gravarCronograma(pai, estado, null);
     return res.status(200).json({ ok: true, cronograma: null });
+  }
+
+  // Exclui o cronograma inteiro, inclusive o já publicado: cancela as reuniões que ainda não aconteceram (agenda do Google e
+  // ClickUp) e invalida o link do cliente. Reunião já realizada fica como está (é histórico).
+  if (op === 'excluir') {
+    if (corpo.confirmar !== true) return erro(res, 400, 'confirmacao_necessaria', 'Confirme a exclusão do cronograma.');
+    const reservas = await listarReservas();
+    const porId = new Map(reservas.map((r) => [r.id, r]));
+    const aCancelar = new Map();
+    let mantidas = 0;
+    for (const i of cron.itens) {
+      if (i.tipo === 'config' || !i.reservaId) continue;
+      const r = reservaVigente(i, porId);
+      if (!r || projetoDaDescricaoReserva(r.description) !== pai.id) continue;
+      if (statusDaDescricaoReserva(r.description) === 'agendado' && Number(r.start_date) > agora) aCancelar.set(r.id, r);
+      else mantidas += 1;
+    }
+    let canceladas = 0;
+    for (const id of aCancelar.keys()) { if (await deps.cancelarReservaCore(id)) canceladas += 1; }
+    await gravarCronograma(pai, estado, null);
+    await criarComentario(pai.id, `${autorMarcado(sessao.nome)}🗑️ **Cronograma da implantação excluído** por ${sessao.nome}. ${canceladas} reunião(ões) cancelada(s) na agenda${mantidas ? `; ${mantidas} já realizada(s) ou passada(s) mantida(s)` : ''}. O link enviado ao cliente deixou de funcionar.`).catch(() => {});
+    return res.status(200).json({ ok: true, cronograma: null, canceladas, mantidas });
   }
 
   if (op === 'novo-link') {

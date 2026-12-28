@@ -416,6 +416,7 @@
         + '<div class="cr-link"><span id="cr-link-txt">' + esc(est.link || '') + '</span></div>'
         + '<div class="hp-acoes" style="margin-top:8px"><button class="btn peq" type="button" id="cr-copiar">Copiar link</button><a class="btn peq" href="' + esc(est.link || '#') + '" target="_blank" rel="noopener">Abrir como o cliente vê ↗</a>'
         + (edita ? '<button class="btn peq" type="button" id="cr-novo-link" title="Gera um link novo; o anterior deixa de funcionar">Gerar novo link</button>' : '') + '</div>'
+        + (edita ? '<div class="hp-acoes" style="margin-top:10px"><button class="btn peq" type="button" id="cr-excluir" style="color:var(--red)" title="Apaga o cronograma, invalida o link e cancela as reuniões ainda não realizadas">🗑 Excluir cronograma</button></div>' : '')
         + (edita && M() ? '<div class="hp-acoes" style="margin-top:10px">' + msg('cronograma', 'Enviar o cronograma', c.status === 'publicado' && !c.abriuEm) + msg('ajuste', 'Avisar que atualizei', !!c.pedidos.some((x) => x.status === 'aplicado') && c.status === 'publicado') + (tribPend ? msg('tributacao', 'Cobrar tributação e certificado') : '') + (c.aceite ? msg('confirmado', 'Agradecer a confirmação') : '') + '</div>' : '') + '</div>'
         + '<div class="hp-card"><h3>🗓️ Encontros e configurações</h3>'
         + itens.map((i) => {
@@ -442,6 +443,18 @@
       if (nl) nl.onclick = async () => {
         if (!u.confirmar('Gerar um link novo? O link que você já enviou ao cliente deixa de funcionar e você precisará reenviar.')) return;
         try { const r = await u.apiPost('cronograma-hub', { id: p.id, op: 'novo-link' }); est.cron = r.cronograma; est.link = r.link; desenhar(); u.toast('Novo link gerado.'); } catch (e) { u.toast(u.erro(e), true); }
+      };
+      const ex = $('#cr-excluir');
+      if (ex) ex.onclick = async () => {
+        const futuras = est.cron.itens.filter((i) => i.tipo !== 'config' && i.reservaId && i.inicio && i.inicio > Date.now() && i.situacao === 'agendado').length;
+        if (!u.confirmar('Excluir este cronograma? O link enviado ao cliente deixa de funcionar' + (futuras ? ' e ' + futuras + ' reunião(ões) ainda não realizada(s) serão canceladas na agenda (o cliente pode continuar vendo o convite no Google até o evento sumir). Reuniões já realizadas ficam como estão.' : '.') + ' Isso não pode ser desfeito.')) return;
+        ex.disabled = true;
+        try {
+          const r = await u.apiPost('cronograma-hub', { id: p.id, op: 'excluir', confirmar: true });
+          est.cron = null; est.edit = null; est.link = null; est.avisos = []; est.reunioes = null; desenhar();
+          HP.recarregar({ quadro: true, aba: true }).catch(() => {});
+          u.toast('Cronograma excluído' + (r.canceladas ? ' e ' + r.canceladas + ' reunião(ões) cancelada(s).' : '.'));
+        } catch (e) { u.toast(u.erro(e), true); ex.disabled = false; }
       };
       const ed = $('#cr-editar'); if (ed) ed.onclick = () => { est.edit = clone(est.cron); est.avisos = []; desenharEditor(); };
       el.querySelectorAll('[data-msg]').forEach((b) => { b.onclick = () => M().abrir(ctx, b.dataset.msg, { ...extraMsg(), aoEnviar: () => HP.recarregar({ aba: true }) }); });

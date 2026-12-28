@@ -372,6 +372,7 @@ export function depsCronograma() {
     criarReservaCore,
     reagendarReservaCore,
     disponibilidadeIsmCore,
+    cancelarReservaCore,
     ismIdsDoProjeto,
     SITE_ORIGEM,
     linkTributario: (pai) => `${SITE_ORIGEM}/formulario-tributario.html?id=${pai.id}&token=${assinarTokenProjeto(pai.id)}`,
@@ -3718,6 +3719,15 @@ async function cancelarEventoGoogleDaReserva(tarefa) {
     if (!(e instanceof ErroGoogle)) throw e;
     console.error(`[clickup] falha ao cancelar evento do Google (reserva ${tarefa.id}, evento ${googleEventId}):`, e.status);
   }
+}
+
+/** Cancela uma reserva: apaga o evento do Google (se houver) e a tarefa da agenda. Mesmo caminho da aba Agenda. */
+async function cancelarReservaCore(id) {
+  const tarefa = await obterTask(id);
+  if (!tarefa || String(tarefa.list?.id || '') !== LISTA_RESERVAS_AGENDA) return false;
+  await cancelarEventoGoogleDaReserva(tarefa);
+  await excluirTask(id);
+  return true;
 }
 
 function reservaParaFora(t) {
