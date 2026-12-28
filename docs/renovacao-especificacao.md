@@ -264,6 +264,10 @@ Saídas: Não aceitou (com card em Cancelamentos), Inadimplente fora do fluxo.
 - **Funil do mês:** base → WhatsApp enviado → abriu o link → respondeu → aceitou → enviado ao
   Financeiro → boleto pago, com as saídas ao lado (não aceitou, proposta esperando, negociação
   interna, inadimplente fora do fluxo).
+- **Situação do mês:** A iniciar → Fluxo rodando → Em fechamento → Fechado. Conferir boletos não muda a
+  situação. O mês entra em fechamento quando ele chega e não há mais cliente para comunicar, responder ou enviar
+  ao Financeiro. "Fechado" é marcado pela gestão no bloco Fechamento (OUT/26 e NOV/26 já nasceram fechados).
+  Até o fechamento, o valor verde é o previsto (reajustes aceitos); depois, só os boletos com reajuste pagos.
 - **Fechamento:** resultado da última conferência dos boletos (seção 8.1). Cada item abre a lista de
   clientes. Em "reajuste menor" e "não gerado", a gestão marca **Está certo** com o motivo (renegociação,
   retenção de imposto, vencimento combinado). O ok (`painel.boletoOk`) sai da contagem de pendências e deixa

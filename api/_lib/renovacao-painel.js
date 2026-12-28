@@ -182,14 +182,14 @@ function gruposDoMes(casos, config) {
 }
 
 /**
- * Incremento do mês (o número verde do cartão). Em fechamento, conta só os
+ * Incremento do mês (o número verde do cartão). Em fechamento ou fechado, conta só os
  * boletos com reajuste pagos, como na aba de fechamento da planilha; antes
  * disso, conta os aceites (Apto e Enviado ao Financeiro) e os já efetivados.
  */
 export function incrementoDoMes(casos, config) {
   const efetivado = (c) => c.status === ETAPA.efetivado;
   const valor = (c) => (Number.isFinite(c.painel?.boleto?.reajustePago) ? c.painel.boleto.reajustePago : c.reajuste || 0);
-  const lista = estadoDoMes(casos, config) === 'fechamento' ? casos.filter(efetivado) : casos.filter((c) => ETAPAS_ACEITE.has(c.status));
+  const lista = /fecha/.test(estadoDoMes(casos, config)) ? casos.filter(efetivado) : casos.filter((c) => ETAPAS_ACEITE.has(c.status));
   return r2(lista.reduce((t, c) => t + valor(c), 0));
 }
 
@@ -208,11 +208,23 @@ export function conferenciaParcial(casos, config) {
   return feitos && feitos < alvo.length ? { feitos, total: alvo.length } : null;
 }
 
-function estadoDoMes(casos, config) {
-  if (!casos.length) return 'não iniciado';
-  if (casos.some((c) => c.status === ETAPA.efetivado) || config.ultimaConferencia) return 'fechamento';
-  if (config.fluxoIniciado) return 'fluxo rodando';
-  return 'em validação';
+/** Etapas com comunicação, resposta ou envio do Forms ainda por fazer. */
+const ETAPAS_EM_ABERTO = new Set([...ETAPAS_SEM_RESPOSTA, ETAPA.proposta, ETAPA.apto]);
+/** Meses finalizados antes de existir o botão "Marcar como fechado". */
+const FECHADOS_ATE = '2026-11';
+
+/**
+ * Situação do mês no cartão: a iniciar → fluxo rodando → em fechamento → fechado.
+ * Conferir boletos não muda a situação: o mês só entra em fechamento quando ele
+ * chega e não resta ninguém para comunicar ou enviar ao Financeiro. Fechado é
+ * decisão da gestão (config.fechado).
+ */
+function estadoDoMes(casos, config, hoje = mesAtual()) {
+  if (!casos.length) return 'a iniciar';
+  const { mes } = casos[0];
+  if (config.fechado ?? mes <= FECHADOS_ATE) return 'fechado';
+  if (!config.fluxoIniciado && !casos.some((c) => c.status === ETAPA.efetivado)) return 'a iniciar';
+  return mes <= hoje && !casos.some((c) => ETAPAS_EM_ABERTO.has(c.status)) ? 'em fechamento' : 'fluxo rodando';
 }
 
 // ── Listagem ─────────────────────────────────────────────────────────────
@@ -455,6 +467,15 @@ async function salvarConfig(req, res, sessao) {
   if (corpo.lote && typeof corpo.lote === 'object') {
     const q = Math.min(50, Math.max(1, Number(corpo.lote.quantidade) || 10));
     novo.lote = { quantidade: q, dias: texto(corpo.lote.dias, 60), horarios: texto(corpo.lote.horarios, 60), diasEmail: Math.min(30, Math.max(1, Number(corpo.lote.diasEmail) || 5)), emailNome: texto(corpo.lote.emailNome, 80), emailDe: emailValido(corpo.lote.emailDe) || '' };
+  }
+  if (typeof corpo.fechado === 'boolean') {
+    if (corpo.fechado) {
+      const { casos } = await carregarLista();
+      if (estadoDoMes(casos.filter((c) => c.mes === mes), { ...atual, fechado: false }) !== 'em fechamento') return erro(res, 409, 'mes_aberto', 'Este mês ainda tem comunicação ou envio ao Financeiro por fazer.');
+    }
+    novo.fechado = corpo.fechado;
+    novo.fechadoPor = assinatura(sessao);
+    novo.fechadoEm = Date.now();
   }
   // Inicia o fluxo com quem já está validado, ou libera os que foram validados
   // depois. Quem está pendente ou "para depois" continua em validação.
