@@ -318,10 +318,7 @@ export function excecoesDoCaso(caso, calc, param) {
   const parc = p.inadimplencia?.parcelas || 0;
   if (parc > param.corteParcelas) out.push('inadimplente');
   else if (parc === 1 && (p.inadimplencia?.dias || 0) > 300) out.push('atraso_longo');
-  const forma = p.contrato?.forma || 'Mensal';
-  const vig = p.contrato?.vigencia || 'Anual';
-  const familias = new Set(calc.linhas.filter((l) => !l.usuario).map((l) => (l.chave || '').split('-')[0]));
-  if ((forma.startsWith('Parcelado') && forma !== 'Parcelado 12x') || !['Anual', 'Semestral'].includes(vig) || (familias.has('gestor') && familias.has('unique'))) out.push('forms_sem_opcao');
+  if (formsSemOpcao(p, calc.linhas).length) out.push('forms_sem_opcao');
   return out;
 }
 
@@ -490,10 +487,90 @@ const dataBr = (v) => {
 
 export const NOMES_FORMS = {
   A: 'MD Cliente (ID Núcleo)', B: 'Nome do Consultor', C: 'Valor do reajuste', D: 'CPF/CNPJ', E: 'Razão Social', F: 'Nome contato e Telefone/Whats', G: 'E-mail',
-  H: 'Produto Contratado', I: 'Planos Unique', J: 'Planos Gestor', K: 'Qtd de usuários (Gestor MOB)', L: 'Qtd usuários (Gestor, Unique, Analytics)', M: 'Data 1º vencimento',
+  H: 'Produto Contratado', I: 'Planos Unique', J: 'Planos Gestor', K: 'Qtd de usuários (Gestor MOB)', L: 'Qtd usuários (Gestor, Unique, Analytics, Simplaz)', M: 'Data 1º vencimento',
   N: 'MRR (mensalidade)', O: 'ARR (valor anual)', P: 'Data de assinatura', Q: 'Já é da base?', R: 'Valor do onboarding', S: 'Prazo / periodicidade', T: 'Forma de pagamento',
   U: 'Observação', V: 'Observação do onboarding', W: 'Número de série',
 };
+/**
+ * Opções dos campos de escolha, escritas exatamente como no Forms "Comercial -
+ * Financeiro - CS" (inclusive os erros de digitação de lá: o Google recusa
+ * qualquer texto diferente). Conferidas em 28/12/2026. Mudou lá, mude aqui.
+ */
+export const OPCOES_FORMS = {
+  B: ['Clayton', 'Gian Luca', 'Patricia', 'Adriano', 'CS/Marketing', 'Raul Tomiotto'],
+  H: ['Gestor', 'Unique', 'Treinamento Avulso/ Impressora/ certificado', 'Analytics Inteligência de vendas', 'Simplaz', 'Assessoria de Dados', 'Projeto de Dados',
+    'Analytics Plano Basico - Modular', 'Consulta CPF', 'IA Londrisoft', 'Waipe', 'Classificador Tributário', 'Bime', 'Bime APP', 'Usuários', 'Londrosift Camp'],
+  I: ['Unique Ligt parceria', 'Unique Light', 'Unique Plus', 'Unique Plus parceria', 'Unique Preminum parceria', 'Unique Premium'],
+  J: ['NFe Local', 'NFe Nuvem', 'Starter', 'Basico Local', 'Basico Nuvem', 'Avançado Local', 'Avançado nuvem', 'Intermediário Local', 'Intermediário Nuvem'],
+  Q: ['Sim', 'Não'],
+  S: ['Anual', 'Semestral', 'Trimestral', 'Unico'],
+  T: ['Mensal', 'A vista', 'Parcelado 2x', 'Parcelado 3x', 'Parcelado 4x', 'Parcelado 5x', 'Parcelado 6x'],
+};
+const PLANO_FORMS = {
+  'gestor-local-nfe': 'NFe Local', 'gestor-nuvem-nfe': 'NFe Nuvem', 'gestor-local-basico': 'Basico Local', 'gestor-nuvem-basico': 'Basico Nuvem',
+  'gestor-local-avancado': 'Avançado Local', 'gestor-nuvem-avancado': 'Avançado nuvem', 'gestor-local-intermediario': 'Intermediário Local', 'gestor-nuvem-intermediario': 'Intermediário Nuvem',
+  'unique-light': 'Unique Light', 'unique-plus': 'Unique Plus', 'unique-premium': 'Unique Premium',
+};
+
+const familiaDe = (l) => {
+  if (l.chave) return l.chave.split('-')[0];
+  const n = String(l.nome || '').toLowerCase();
+  if (/\bunique\b/.test(n)) return 'unique';
+  if (/simplaz/.test(n)) return 'simplaz';
+  if (/waipe/.test(n)) return 'waipe';
+  if (/consulta cpf/.test(n)) return 'cpf';
+  if (/analytics.*vendas/.test(n)) return 'analytics';
+  return '';
+};
+const PRODUTO_FORMS = { gestor: 'Gestor', unique: 'Unique', simplaz: 'Simplaz', waipe: 'Waipe', cpf: 'Consulta CPF', analytics: 'Analytics Inteligência de vendas' };
+
+/** "Anual mensal", "À vista", "anual parcelado 3" -> opção do Forms (ou o texto original). */
+function pagamentoForms(v) {
+  const t = String(v || 'Mensal');
+  const parc = t.match(/parcelado\s*(\d+)/i);
+  if (parc) return `Parcelado ${parc[1]}x`;
+  if (/vista/i.test(t)) return 'A vista';
+  return /mensal/i.test(t) ? 'Mensal' : t;
+}
+const prazoForms = (v) => (/^3 meses$/i.test(String(v || '')) ? 'Trimestral' : v || 'Anual');
+
+/**
+ * Campos de escolha do Forms (H, I, J, S, T), já com as correções da gestão.
+ * O Forms aceita um produto por envio: vai o sistema (Gestor ou Unique) de maior
+ * valor; os demais produtos seguem na observação.
+ */
+function escolhasForms(p, linhas) {
+  const ed = p.formsEditado || {};
+  const maior = (f) => linhas.filter((l) => !l.usuario && familiaDe(l) === f).sort((a, b) => b.valor - a.valor)[0];
+  const gestor = maior('gestor');
+  const unique = maior('unique');
+  const sistemas = [gestor, unique].filter(Boolean).sort((a, b) => b.valor - a.valor);
+  const outros = linhas.filter((l) => !l.usuario && PRODUTO_FORMS[familiaDe(l)]).sort((a, b) => b.valor - a.valor);
+  const principal = sistemas[0] || outros[0];
+  const H = ed.H ?? (principal ? PRODUTO_FORMS[familiaDe(principal)] : '');
+  return {
+    H,
+    I: H === 'Unique' ? ed.I ?? PLANO_FORMS[unique?.chave] ?? '' : '',
+    J: H === 'Gestor' ? ed.J ?? PLANO_FORMS[gestor?.chave] ?? '' : '',
+    S: prazoForms(ed.S ?? p.contrato?.vigencia),
+    T: pagamentoForms(ed.T ?? p.contrato?.forma),
+    doisSistemas: sistemas.length > 1 && ed.H === undefined,
+  };
+}
+
+/** O que ainda não tem opção válida no Forms, em palavras. */
+function formsSemOpcao(p, linhas) {
+  const e = escolhasForms(p, linhas);
+  const out = [];
+  if (!OPCOES_FORMS.H.includes(e.H)) out.push('produto contratado');
+  if (e.doisSistemas) out.push('escolher Gestor ou Unique');
+  if (e.H === 'Unique' && !OPCOES_FORMS.I.includes(e.I)) out.push('plano Unique');
+  if (e.H === 'Gestor' && !OPCOES_FORMS.J.includes(e.J)) out.push('plano Gestor');
+  if (!OPCOES_FORMS.S.includes(e.S)) out.push('prazo');
+  if (!OPCOES_FORMS.T.includes(e.T)) out.push('forma de pagamento');
+  return out;
+}
+
 const FORMS_VALOR = new Set(['C', 'N', 'O', 'R']);
 const FORMS_INTEIRO = new Set(['K', 'L']);
 const FORMS_DATA = new Set(['M', 'P']);
@@ -520,7 +597,8 @@ export function validarCampoForms(col, bruto) {
     return { valor: doc };
   }
   if (col === 'G' && t && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t)) return { erro: `${nome}: e-mail inválido.` };
-  if (['E', 'H', 'S', 'T'].includes(col) && !t) return { erro: `${nome}: não pode ficar vazio.` };
+  if (['B', 'E', 'H', 'Q', 'S', 'T'].includes(col) && !t) return { erro: `${nome}: não pode ficar vazio.` };
+  if (OPCOES_FORMS[col] && t && !OPCOES_FORMS[col].includes(t)) return { erro: `${nome}: "${t}" não existe no Forms do Financeiro.` };
   return { valor: t };
 }
 
@@ -528,10 +606,7 @@ export function validarCampoForms(col, bruto) {
 export function colunasForms(caso, calc) {
   const p = caso.painel || {};
   const linhas = calc.linhas;
-  const fam = new Set(linhas.filter((l) => !l.usuario).map((l) => (l.chave || '').split('-')[0]));
-  const produto = fam.has('gestor') && fam.has('unique') ? 'Gestor + Unique' : fam.has('unique') ? 'Unique' : 'Gestor';
-  const unique = linhas.find((l) => (l.chave || '').startsWith('unique') && !l.usuario);
-  const gestor = linhas.find((l) => (l.chave || '').startsWith('gestor') && !l.usuario);
+  const escolha = escolhasForms(p, linhas);
   const qtd = (filtro, unit) => linhas.filter(filtro).reduce((t, l) => t + (unit && l.tabela ? Math.max(1, Math.round(l.valor / l.tabela)) : 1), 0);
   const ct = (p.contatos || []);
   const cel = ct.find((c) => c.whats) || ct.find((c) => c.fixo) || {};
@@ -544,9 +619,9 @@ export function colunasForms(caso, calc) {
     E: caso.razao,
     F: [cel.nome, tel ? `55${tel}` : ''].filter(Boolean).join(' '),
     G: ct.find((c) => c.email)?.email || '',
-    H: produto,
-    I: unique ? String(unique.produto || unique.nome).replace(/^Unique · /, '') : '',
-    J: gestor ? String(gestor.nome).replace(/cloud/i, 'Nuvem') : '',
+    H: escolha.H,
+    I: escolha.I,
+    J: escolha.J,
     K: qtd((l) => l.chave === 'bime-usuario', true),
     L: qtd((l) => l.usuario && l.chave !== 'bime-usuario', true),
     M: dataBr(p.primeiroVencimento),
@@ -555,8 +630,8 @@ export function colunasForms(caso, calc) {
     P: dataBr(caso.assinatura),
     Q: 'Sim',
     R: 0,
-    S: p.contrato?.vigencia || 'Anual',
-    T: p.contrato?.forma || 'Mensal',
+    S: escolha.S,
+    T: escolha.T,
     U: [calc.observacao, p.observacao].filter(Boolean).join(' | '),
     V: '-',
     W: 0,
@@ -566,14 +641,13 @@ export function colunasForms(caso, calc) {
   const editados = [];
   for (const [col, valor] of Object.entries(p.formsEditado || {})) {
     if (!(col in colunas) || col === 'N') continue;
-    colunas[col] = valor;
+    if (!['H', 'I', 'J', 'S', 'T'].includes(col)) colunas[col] = valor;
     editados.push(col);
   }
   if (p.negociado?.origem === 'forms') editados.push('N');
-  const falta = [];
+  const falta = formsSemOpcao(p, linhas);
   if (String(colunas.F).replace(/\D/g, '').length < 10) falta.push('telefone');
   if (!colunas.P) falta.push('data de assinatura');
-  if (!linhas.some((l) => !l.usuario) && !editados.includes('H')) falta.push('produto');
   if (!colunas.M) falta.push('1º vencimento');
   return { colunas, falta, editados };
 }

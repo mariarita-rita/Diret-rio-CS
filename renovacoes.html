@@ -232,7 +232,7 @@ td input{width:110px;min-height:30px;padding:4px 8px;border:1px solid var(--bord
 .forms td:first-child{width:46px;color:var(--muted);font-weight:700}
 .forms td:nth-child(2){color:var(--muted);width:42%}
 .forms td:last-child{font-weight:700}
-.forms input,.forms textarea{width:100%;text-align:left;box-sizing:border-box;font:inherit;font-weight:500;padding:6px 8px;border:1px solid #CBD2DC;border-radius:6px;background:#fff}
+.forms input,.forms select,.forms textarea{width:100%;text-align:left;box-sizing:border-box;font:inherit;font-weight:500;padding:6px 8px;border:1px solid #CBD2DC;border-radius:6px;background:#fff}
 
 /* ===== TELA 4: página do cliente ===== */
 .cliente-fundo{min-height:calc(100vh - 31px);display:flex;justify-content:center;align-items:flex-start;padding:40px 16px;background:linear-gradient(180deg,#000035 0,#000035 220px,#F7F8FC 220px)}
@@ -912,7 +912,7 @@ const DESC_GRUPO={
   inadimplente:'Ficam fora do fluxo automático (etapa Inadimplente). Dá para reincluir pelo card, com reajuste negociado.',
   atraso_longo:'1 parcela em aberto há mais de 300 dias: pode ser boleto sem baixa. Confira com o Financeiro.',
   contato_compartilhado:'O mesmo e-mail ou telefone aparece em mais de um CNPJ (mesmo grupo). O cliente recebe uma mensagem por empresa.',
-  forms_sem_opcao:'Parcelado diferente de 12x, prazo diferente de anual ou semestral, ou Gestor + Unique. Podem precisar de envio manual ao Forms.',
+  forms_sem_opcao:'Algum campo não tem opção igual no Forms do Financeiro (plano, prazo ou parcelamento), ou o cliente tem Gestor e Unique e o Forms aceita um só. Escolha a opção em "Editar Forms", na aba Financeiro.',
   sem_itens:'Não foi possível ler os produtos do último boleto. Atualize os produtos no card.',
 };
 function grupoHtml(g){
@@ -1338,17 +1338,22 @@ async function responderProposta(btn){
 }
 
 const FORMS_NUM=new Set(['C','K','L','N','O','R']),FORMS_MOEDA=new Set(['C','N','O','R']);
-const FORMS_SUGESTOES={H:['Gestor','Unique','Gestor + Unique'],S:['Anual','Semestral'],T:['Mensal','À vista','Parcelado 12x']};
 let formsEd=false;
 const valorForms=(k,v)=>FORMS_MOEDA.has(k)?fmtNum(v):String(v??'');
 function campoForms(k,v){
   const at=`id="fx-${k}" data-col="${k}" aria-label="${esc(aberto.forms.nomes[k])}" oninput="mexeuForms(this)"`;
   if(k==='U'||k==='V')return `<textarea ${at} rows="${k==='U'?5:2}">${esc(v)}</textarea>`;
-  return `<input ${at} value="${esc(valorForms(k,v))}" ${FORMS_NUM.has(k)?'inputmode="decimal"':''} ${k==='M'||k==='P'?'placeholder="dd/mm/aaaa"':''} ${FORMS_SUGESTOES[k]?`list="fl-${k}"`:''}>${FORMS_SUGESTOES[k]?`<datalist id="fl-${k}">${FORMS_SUGESTOES[k].map((o)=>`<option value="${o}">`).join('')}</datalist>`:''}`;
+  const ops=aberto.forms.opcoes[k];
+  if(ops){
+    const dono={I:'Unique',J:'Gestor'}[k],fora=dono&&aberto.forms.colunas.H!==dono;
+    return `<select ${at} ${fora?'disabled':''}>${ops.includes(v)?'':`<option value="${esc(v)}" selected>${v?esc(v)+' (não existe no Forms)':dono?'—':'Escolha'}</option>`}${ops.map((o)=>`<option ${o===v?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
+  }
+  return `<input ${at} value="${esc(valorForms(k,v))}" ${FORMS_NUM.has(k)?'inputmode="decimal"':''} ${k==='M'||k==='P'?'placeholder="dd/mm/aaaa"':''}>`;
 }
 /** A mensalidade puxa o reajuste e o valor anual, se ninguém os editou. */
 function mexeuForms(el){
   el.dataset.mexeu='1';
+  if(el.dataset.col==='H')for(const [k,d] of [['I','Unique'],['J','Gestor']]){const x=document.getElementById('fx-'+k);if(x)x.disabled=el.value!==d;}
   if(el.dataset.col!=='N')return;
   const n=numBr(el.value),f=aberto.forms;if(!(n>0))return;
   const por=(k,v)=>{const x=document.getElementById('fx-'+k);if(x&&!x.dataset.mexeu&&!f.editados.includes(k))x.value=fmtNum(v);};
@@ -1372,7 +1377,7 @@ function salvarForms(btn){
 }
 function abaFinanceiro(){
   const c=aberto.caso,f=aberto.forms,b=c.painel?.boleto,nomes=f.nomes,foi=/^enviado/i.test(c.forms||'')||['enviado ao financeiro','efetivado'].includes(c.status);
-  return `<div class="grade"><div class="bloco"><h3>Forms Financeiro <span class="dica">o que a rotina do Waipe envia quando o card está Apto</span><span class="dir">${f.falta.length?`<span class="selo vermelho">Falta: ${esc(f.falta.join(', '))}</span>`:'<span class="selo verde">Completo</span>'}</span></h3>
+  return `<div class="grade"><div class="bloco"><h3>Forms Financeiro <span class="dica">o que a rotina do Waipe envia quando o card está Apto</span><span class="dir">${foi?'<span class="selo verde">Enviado</span>':f.falta.length?`<span class="selo vermelho">Falta: ${esc(f.falta.join(', '))}</span>`:'<span class="selo verde">Completo</span>'}</span></h3>
     ${foi?'<div class="aviso">Este card já foi enviado ao Financeiro. Editar aqui atualiza só o painel: avise o Financeiro sobre a mudança.</div>':''}
     ${formsEd?'<div class="mini">Mudar a mensalidade (MRR) também muda o valor da renovação no card, e a conferência do boleto passa a esperar o novo valor.</div>':''}
     <table class="forms">${Object.entries(f.colunas).map(([k,v])=>`<tr><td>${k}</td><td>${esc(nomes[k]||k)}${f.editados.includes(k)?' <span class="selo amarelo">editado</span>':''}</td><td>${formsEd?campoForms(k,v):esc(FORMS_MOEDA.has(k)?reais(v):v)}${formsEd&&f.editados.includes(k)?`<button class="btn sec peq" type="button" style="margin-top:4px" onclick="gravarForms({${k}:null},this)">Voltar ao automático</button>`:''}</td></tr>`).join('')}</table>

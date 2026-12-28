@@ -121,7 +121,7 @@ efetivado não muda mais.
 - Cliente com mais de um contrato ativo.
 - Mais de 3 parcelas vencidas. Atraso de 1 parcela acima de 300 dias fica para conferir.
 - Mesmo e-mail ou telefone em mais de um CNPJ.
-- Valor que não existe como opção no Forms (Parcelado 6x, Gestor + Unique, prazo de 3 ou 9 meses).
+- Valor que não existe como opção no Forms (Parcelado 7x ou mais, prazo de 9 meses, Unique Empresarial) ou cliente com Gestor e Unique.
 
 ## 6. Página de renovação do cliente (low touch)
 
@@ -206,13 +206,18 @@ para escritório contábil quando o cliente usa o Unique. Dá para ir direto à 
   mensalidade (N) vira o valor negociado do card, para o boleto ser conferido com o valor novo. Cada
   mudança fica no histórico, e cada campo pode voltar ao automático. Depois do envio, a edição só muda o painel.
 
+- **Opções iguais às do Forms** (`OPCOES_FORMS` em `renovacao-nucleo.js`, conferidas em 28/12/2026): os campos de
+  escolha só aceitam o texto exato do formulário. O Forms aceita um produto por envio: vai o sistema de maior
+  valor (Gestor ou Unique), e os outros produtos seguem na observação. O plano do Simplaz também vai na
+  observação, porque a opção "Simplaz" do Forms não leva à pergunta do plano.
+
 - **Rotina agendada no Waipe Flow**, nos dias e horários escolhidos:
   1. busca os Aptos no CS Hub;
   2. envia cada um ao Forms "Comercial - Financeiro - CS", de 10 em 10;
   3. avisa o CS Hub, que marca o card como Enviado ou grava o erro.
 - **No CS Hub:** endpoints próprios para a rotina, com chave de máquina. Eles só listam os Aptos já
   no formato das colunas A a W e gravam o resultado. A chave fica nas credenciais do Waipe.
-- **A confirmar:** se o Forms exige login Google. Se exigir, a rotina do Waipe chama um script do
+- **Login:** o Forms abre sem login Google (visto em 28/12/2026). Se passar a exigir, a rotina do Waipe chama um script do
   Google (web app) que faz o envio pelo FormApp.
 - **O disparo de WhatsApp em lotes** pode usar o mesmo modelo: uma rotina do Waipe chama
   "disparar próximo lote" no CS Hub.
@@ -283,5 +288,4 @@ Saídas: Não aceitou (com card em Cancelamentos), Inadimplente fora do fluxo.
 
 - Regra do valor mínimo (por plano e por grupo de exceção).
 - Mínimo do NF-e na renovação.
-- Se o Forms do Financeiro exige login.
 - Dias sem resposta para ir ao e-mail (hoje 5, configurável). O e-mail sai pelo CS Hub (decidido em 22/12/2026).

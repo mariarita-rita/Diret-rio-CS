@@ -59,6 +59,7 @@ import {
   calculoDoCaso,
   carregarCaso,
   colunasForms,
+  OPCOES_FORMS,
   NOMES_FORMS,
   validarCampoForms,
   carregarLista,
@@ -510,7 +511,7 @@ async function obter(req, res) {
     emails: emailsDoCaso(r.caso),
     modeloEmail: modeloEmail(r.caso, emailsDoCaso(r.caso)[0]?.nome),
     link: r.caso.painel?.linkEmitidoEm ? urlDoLink(r.caso.id, r.caso.painel.linkEmitidoEm) : null,
-    forms: { ...colunasForms(r.caso, calculoDoCaso(r.caso, config)), nomes: NOMES_FORMS },
+    forms: { ...colunasForms(r.caso, calculoDoCaso(r.caso, config)), nomes: NOMES_FORMS, opcoes: OPCOES_FORMS },
   });
 }
 
