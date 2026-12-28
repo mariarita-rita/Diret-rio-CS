@@ -499,7 +499,7 @@ export const NOMES_FORMS = {
 export const OPCOES_FORMS = {
   B: ['Clayton', 'Gian Luca', 'Patricia', 'Adriano', 'CS/Marketing', 'Raul Tomiotto'],
   H: ['Gestor', 'Unique', 'Treinamento Avulso/ Impressora/ certificado', 'Analytics Inteligência de vendas', 'Simplaz', 'Assessoria de Dados', 'Projeto de Dados',
-    'Analytics Plano Basico - Modular', 'Consulta CPF', 'IA Londrisoft', 'Waipe', 'Classificador Tributário', 'Bime', 'Bime APP', 'Usuários', 'Londrosift Camp'],
+    'Analytics Plano Basico - Modular', 'Consulta CPF', 'IA Londrisoft', 'Waipe', 'Classificador Tributário', 'Bime', 'Bime APP', 'Usuários', 'Londrosift Camp', 'Gerenciamento'],
   I: ['Unique Ligt parceria', 'Unique Light', 'Unique Plus', 'Unique Plus parceria', 'Unique Preminum parceria', 'Unique Premium'],
   J: ['NFe Local', 'NFe Nuvem', 'Starter', 'Basico Local', 'Basico Nuvem', 'Avançado Local', 'Avançado nuvem', 'Intermediário Local', 'Intermediário Nuvem'],
   Q: ['Sim', 'Não'],
@@ -518,11 +518,12 @@ const familiaDe = (l) => {
   if (/\bunique\b/.test(n)) return 'unique';
   if (/simplaz/.test(n)) return 'simplaz';
   if (/waipe/.test(n)) return 'waipe';
+  if (/^gerenciamento\b/.test(n)) return 'gerenciamento';
   if (/consulta cpf/.test(n)) return 'cpf';
   if (/analytics.*vendas/.test(n)) return 'analytics';
   return '';
 };
-const PRODUTO_FORMS = { gestor: 'Gestor', unique: 'Unique', simplaz: 'Simplaz', waipe: 'Waipe', cpf: 'Consulta CPF', analytics: 'Analytics Inteligência de vendas' };
+const PRODUTO_FORMS = { gestor: 'Gestor', unique: 'Unique', simplaz: 'Simplaz', waipe: 'Waipe', cpf: 'Consulta CPF', gerenciamento: 'Gerenciamento', analytics: 'Analytics Inteligência de vendas' };
 
 /** "Anual mensal", "À vista", "anual parcelado 3" -> opção do Forms (ou o texto original). */
 function pagamentoForms(v) {
