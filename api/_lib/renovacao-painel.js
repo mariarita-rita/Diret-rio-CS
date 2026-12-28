@@ -499,6 +499,25 @@ function limparEscolha(e) {
   return out;
 }
 
+// "Está certo" do fechamento: a gestão confere um boleto menor ou não gerado e
+// diz por quê. O registro guarda o boleto que foi conferido: se o valor mudar, o
+// ok deixa de valer e o cliente volta para a lista (a tela compara os dois).
+const MOTIVOS_OK = {
+  menor: ['Renegociação com o gerente de contas', 'Retenção de imposto', 'Outro motivo'],
+  nao_gerado: ['Vencimento combinado para outra data', 'Outro motivo'],
+};
+
+export function okDoBoleto(boleto, pedido, por, agora = Date.now()) {
+  const tipo = { gerado_sem_reajuste: 'menor', pago_sem_reajuste: 'menor', nao_gerado: 'nao_gerado' }[boleto?.situacao];
+  if (!tipo) return { erro: 'Este boleto não está na lista para conferir.' };
+  if (!MOTIVOS_OK[tipo].includes(pedido?.motivo)) return { erro: 'Escolha o motivo.' };
+  const nota = texto(pedido.nota, 300);
+  if (pedido.motivo === 'Outro motivo' && !nota) return { erro: 'Escreva o motivo na observação.' };
+  const previsto = String(pedido.previsto || '');
+  if (pedido.motivo === 'Vencimento combinado para outra data' && (!/^\d{4}-\d{2}-\d{2}$/.test(previsto) || Number.isNaN(Date.parse(previsto)))) return { erro: 'Informe a data combinada.' };
+  return { ok: { tipo, motivo: pedido.motivo, nota, valor: tipo === 'menor' ? boleto.valor : null, previsto: tipo === 'nao_gerado' && previsto ? previsto : null, por, em: agora } };
+}
+
 async function salvar(req, res, sessao) {
   const corpo = await corpoOuErro(req, res);
   if (!corpo) return undefined;
@@ -522,6 +541,17 @@ async function salvar(req, res, sessao) {
   if (corpo.painel?.observacao !== undefined) painel.observacao = texto(corpo.painel.observacao, 2000);
   if (corpo.negociado === null) delete painel.negociado;
   else if (Number(corpo.negociado?.valor) > 0) painel.negociado = { valor: r2(corpo.negociado.valor), origem: 'manual', em: Date.now() };
+
+  let notaOk = '';
+  if (corpo.boletoOk === null) {
+    if (painel.boletoOk) notaOk = `${assinatura(sessao)} desfez o ok do boleto.`;
+    delete painel.boletoOk;
+  } else if (corpo.boletoOk !== undefined) {
+    const o = okDoBoleto(painel.boleto, corpo.boletoOk, assinatura(sessao));
+    if (o.erro) return erro(res, 400, 'boleto_ok', o.erro);
+    painel.boletoOk = o.ok;
+    notaOk = `${assinatura(sessao)} conferiu o boleto (${o.ok.tipo === 'menor' ? `gerado com ${brl(o.ok.valor)}` : 'ainda não gerado'}) e marcou como certo: ${[o.ok.motivo, o.ok.previsto ? `para ${o.ok.previsto.split('-').reverse().join('/')}` : '', o.ok.nota].filter(Boolean).join(' · ')}.`;
+  }
 
   // Correção do Forms Financeiro. null devolve o campo ao cálculo automático.
   let notaForms = '';
@@ -564,7 +594,7 @@ async function salvar(req, res, sessao) {
   const registro = texto(corpo.registro, 4000);
   const atualizado = await gravarCaso(caso, m, {
     painel, status, config, extra,
-    comentario: [registro ? `${assinatura(sessao)} (painel): ${registro}` : '', notaForms].filter(Boolean).join('\n'),
+    comentario: [registro ? `${assinatura(sessao)} (painel): ${registro}` : '', notaForms, notaOk].filter(Boolean).join('\n'),
     autor: `${assinatura(sessao)} (painel)`,
   });
   return res.status(200).json({ ok: true, caso: projetar(atualizado, config) });

@@ -247,7 +247,11 @@ Saídas: Não aceitou (com card em Cancelamentos), Inadimplente fora do fluxo.
 - **Funil do mês:** base → WhatsApp enviado → abriu o link → respondeu → aceitou → enviado ao
   Financeiro → boleto pago, com as saídas ao lado (não aceitou, proposta esperando, negociação
   interna, inadimplente fora do fluxo).
-- **Fechamento:** resultado da última conferência dos boletos (seção 8.1).
+- **Fechamento:** resultado da última conferência dos boletos (seção 8.1). Cada item abre a lista de
+  clientes. Em "reajuste menor" e "não gerado", a gestão marca **Está certo** com o motivo (renegociação,
+  retenção de imposto, vencimento combinado). O ok (`painel.boletoOk`) sai da contagem de pendências e deixa
+  de valer se o valor do boleto mudar ou se a data combinada passar. Ele não muda a etapa nem o incremento.
+  "Copiar pendências" leva os menores e os não gerados que já foram ao Financeiro, sem os que têm ok.
 - **MRR** previsto, aceito, negociado, enviado e efetivado, por plano e por regra.
 
 ## 11. Ordem de construção
