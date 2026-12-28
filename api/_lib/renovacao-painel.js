@@ -1207,6 +1207,9 @@ async function enviarForms(req, res, sessao) {
   if (!mesValido(mes)) return erro(res, 400, 'mes', 'Mês inválido.');
   // `reenviar`: um card com resultado duvidoso que a gestão conferiu no Financeiro.
   const reenviar = corpo.reenviar ? String(corpo.reenviar) : '';
+  // O login da gestão é compartilhado, então quem envia informa o próprio e-mail.
+  const email = emailValido(corpo.email);
+  if (!email) return erro(res, 400, 'email', 'Informe o e-mail que o Forms registra e que recebe a cópia do envio.');
   const { casos, configs, m } = await carregarLista();
   const config = configs[mes] || {};
   const pronto = (c) => c.status === ETAPA.apto && !c.painel?.cancelado && !faltaParaEnviar(colunasForms(c, calculoDoCaso(c, config))).length;
@@ -1240,9 +1243,9 @@ async function enviarForms(req, res, sessao) {
     const quando = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
     // Marca antes de enviar: se algo cair no meio, o card fica para conferir, e não é reenviado.
     await gravarCampo(c.id, m.ids.forms, `Enviando ${quando}`);
-    const r = await enviarAoForms(colunas, forms);
+    const r = await enviarAoForms(colunas, forms, email);
     if (r.ok) {
-      await gravarCaso(atual, m, { status: ETAPA.enviado, config, extra: { forms: `Enviado ${quando}` }, autor, comentario: `Forms do Financeiro enviado pelo painel em ${quando}.` });
+      await gravarCaso(atual, m, { status: ETAPA.enviado, config, extra: { forms: `Enviado ${quando}` }, autor, comentario: `Forms do Financeiro enviado pelo painel em ${quando}. Cópia para ${email}.` });
       enviados.push(c.razao);
     } else {
       await gravarCaso(atual, m, { config, extra: { forms: r.recusado ? `Erro: ${r.recusado}` : `Conferir: ${r.duvida} em ${quando}` }, autor });

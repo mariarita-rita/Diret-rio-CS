@@ -214,8 +214,9 @@ para escritório contábil quando o cliente usa o Unique. Dá para ir direto à 
 - **Envio pelo painel (28/12/2026):** "Ver e enviar", em Disparos e rotinas, manda os Aptos completos direto ao
   Forms (`api/_lib/renovacao-forms.js`) e move para "Enviado ao Financeiro". O card é marcado "Enviando" antes do
   envio. Sem confirmação do Google, fica em "Confirmar com o Financeiro se chegou" e nunca é reenviado sozinho.
-  O Forms precisa aceitar resposta sem login (Configurações > Respostas: "Coletar endereços de e-mail" em "Não
-  coletar" e "Limitar a 1 resposta" desligado); senão o Google responde 401 e nada é registrado.
+  O Forms precisa aceitar resposta sem login (Configurações > Respostas: a coleta de e-mails na opção em
+  que a pessoa digita, não "Verificado", e "Limitar a 1 resposta" desligado); senão o Google responde 401 e nada é
+  registrado. O Financeiro usa esse e-mail para a cópia aos vendedores: quem envia informa o e-mail na tela.
   A rotina do Waipe abaixo não foi criada; os endpoints dela continuam disponíveis.
 
 - **Rotina agendada no Waipe Flow**, nos dias e horários escolhidos:

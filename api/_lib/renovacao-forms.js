@@ -33,9 +33,13 @@ export function faltaParaEnviar({ colunas, falta }) {
   return out;
 }
 
-/** Corpo do envio, com o caminho de páginas que cada produto percorre no Forms. */
-export function corpoDoForms(colunas, ocultos = {}) {
+/**
+ * Corpo do envio, com o caminho de páginas que cada produto percorre no Forms.
+ * `email` = quem o Forms registra como autor, e que recebe a cópia da resposta.
+ */
+export function corpoDoForms(colunas, ocultos = {}, email = '') {
   const corpo = new URLSearchParams();
+  if (email) corpo.append('emailAddress', email);
   const por = (id, v) => corpo.append(`entry.${id}`, String(v));
   por(TIPO_SOLICITACAO, 'Renovação');
   por(FUNIL, 'Renovação');
@@ -88,15 +92,15 @@ export function divergencia(colunas, opcoes) {
 }
 
 /** Envia uma resposta. { ok } | { recusado } (nada foi registrado; `login` = vale para todos) | { duvida }. */
-export async function enviarAoForms(colunas, forms) {
+export async function enviarAoForms(colunas, forms, email) {
   let r;
   try {
-    r = await buscar(`${FORM}/formResponse`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: corpoDoForms(colunas, forms.ocultos).toString() });
+    r = await buscar(`${FORM}/formResponse`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: corpoDoForms(colunas, forms.ocultos, email).toString() });
   } catch (e) {
     return { duvida: `sem resposta do Google (${e?.name || 'erro'})` };
   }
   // Com "Coletar e-mails: verificado" ou "Limitar a 1 resposta", o Google só aceita quem está logado.
-  if (r.status === 401 || r.status === 403) return { login: true, recusado: 'o Forms está exigindo login do Google. Em Configurações > Respostas, a coleta de e-mails precisa ficar em "Não coletar"' };
+  if (r.status === 401 || r.status === 403) return { login: true, recusado: 'o Forms está exigindo login do Google. Em Configurações > Respostas, a coleta de e-mails não pode ficar em "Verificado": escolha a opção em que a pessoa digita o e-mail' };
   if (r.status === 400) return { recusado: 'o Forms recusou os dados' };
   if (r.status === 200 && !/name="fbzx"/.test(r.html)) return { ok: true };
   return { duvida: `resposta inesperada do Google (${r.status})` };
