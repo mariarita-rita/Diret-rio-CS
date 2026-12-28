@@ -129,6 +129,7 @@ function projetar(caso, config, compartilhado) {
   return {
     ...caso,
     excecoes,
+    boletoCerto: r2(calc.final.nova * mensalidadesPorBoleto(caso.painel?.contrato)),
     calc: {
       atual: calc.atual, reajuste: calc.reajuste, nova: calc.nova, minimo: calc.minimo, noTeto: calc.noTeto, teto: calc.teto, acimaTetoTotal: calc.acimaTetoTotal,
       regra: calc.regra, regraCampo: calc.importado ? 'Planilha' : calc.regraCampo, negociado: calc.negociado, final: calc.final, observacao: calc.observacao, importado: !!calc.importado,
@@ -527,7 +528,7 @@ const foiAoFinanceiro = (c) => c.status === ETAPA.enviado || c.status === ETAPA.
  */
 export function reajusteComOk(ok, boleto, calc) {
   if (ok?.tipo !== 'menor' || boleto?.situacao !== 'pago_sem_reajuste' || Math.abs((ok.valor || 0) - boleto.valor) >= 0.01) return null;
-  return ok.motivo === 'Retenção de imposto' ? r2(calc.final.reajuste) : r2(Math.max(0, boleto.valor - calc.atual));
+  return ok.motivo === 'Retenção de imposto' ? r2(calc.final.reajuste) : r2(Math.max(0, boleto.valor / (boleto.fator || 1) - calc.atual));
 }
 
 async function salvar(req, res, sessao) {
@@ -888,8 +889,8 @@ async function contatosOs(req, res) {
  * a renovação: sem este corte, clientes adiantados na base de DEZ/26 (que
  * renovam em JAN e FEV) apareceriam como "boleto sem reajuste".
  */
-export function boletosDoMes(boletos, mes, nova) {
-  return (boletos || []).filter((b) => b.vencimento >= `${mes}-01` || b.valor >= nova - 0.05);
+export function boletosDoMes(boletos, mes, nova, fator = 1) {
+  return (boletos || []).filter((b) => b.vencimento >= `${mes}-01` || b.valor >= nova * fator - TOLERANCIA * fator);
 }
 
 /** 1º vencimento usado como referência: nunca antes do mês de renovação. */
@@ -900,13 +901,29 @@ export function vencimentoNoMes(primeiroVenc, mes) {
   return `${mes}-${String(Math.min(Number(primeiroVenc.slice(8, 10)), ultimo)).padStart(2, '0')}`;
 }
 
-export function situacaoBoleto(boletos, nova, primeiroVenc, atual) {
+const TOLERANCIA = 0.05; // por mês, por causa do arredondamento da mensalidade
+
+/**
+ * Quantas mensalidades cabem em cada boleto: à vista anual = 12, semestral à
+ * vista = 6, anual em 3x = 4, mensal = 1. A nova mensalidade vezes isto é o
+ * valor certo do boleto.
+ */
+export function mensalidadesPorBoleto(contrato) {
+  const forma = String(contrato?.forma || '');
+  const meses = /semestral/i.test(`${forma} ${contrato?.vigencia || ''}`) ? 6 : Number(contrato?.meses) || 12;
+  const n = /vista/i.test(forma) ? 1 : Number(forma.match(/parcelad[oa]\D*(\d+)/i)?.[1]) || meses;
+  return n >= meses ? 1 : meses / n;
+}
+
+export function situacaoBoleto(boletos, nova, primeiroVenc, atual, fatorContrato = 1) {
   if (!boletos?.length) return { situacao: 'nao_gerado' };
   const alvo = primeiroVenc ? boletos.slice().sort((a, b) => Math.abs(Date.parse(a.vencimento) - Date.parse(primeiroVenc)) - Math.abs(Date.parse(b.vencimento) - Date.parse(primeiroVenc)))[0] : boletos[0];
-  const reajustado = alvo.valor >= nova - 0.05;
+  // Contrato gravado como à vista ou parcelado, mas cobrado todo mês com o valor certo.
+  const fator = Math.abs(alvo.valor - nova) < TOLERANCIA ? 1 : fatorContrato;
+  const reajustado = alvo.valor >= (nova - TOLERANCIA) * fator;
   const pago = !!alvo.pagamento || alvo.valorPago > 0;
-  const out = { situacao: reajustado ? (pago ? 'pago_reajustado' : 'gerado_reajustado') : (pago ? 'pago_sem_reajuste' : 'gerado_sem_reajuste'), vencimento: alvo.vencimento, valor: alvo.valor, pago, pagamento: alvo.pagamento, esperado: nova };
-  if (pago && reajustado && Number.isFinite(atual)) out.reajustePago = Math.round(Math.max(0, Math.min(nova, alvo.valor) - atual) * 100) / 100;
+  const out = { situacao: reajustado ? (pago ? 'pago_reajustado' : 'gerado_reajustado') : (pago ? 'pago_sem_reajuste' : 'gerado_sem_reajuste'), vencimento: alvo.vencimento, valor: alvo.valor, pago, pagamento: alvo.pagamento, esperado: r2(nova * fator), ...(fator !== 1 ? { fator } : {}) };
+  if (pago && reajustado && Number.isFinite(atual)) out.reajustePago = r2(Math.max(0, nova - atual));
   return out;
 }
 
@@ -930,7 +947,8 @@ export function planejarConferencia(casos, porCliente, mes, config, agora = Date
       continue;
     }
     const calc = calculoDoCaso(c, config);
-    const s = situacaoBoleto(boletosDoMes(porCliente.get(c.painel.clienteId), mes, calc.final.nova), calc.final.nova, vencimentoNoMes(c.painel.primeiroVencimento, mes), calc.atual);
+    const fator = mensalidadesPorBoleto(c.painel.contrato);
+    const s = situacaoBoleto(boletosDoMes(porCliente.get(c.painel.clienteId), mes, calc.final.nova, fator), calc.final.nova, vencimentoNoMes(c.painel.primeiroVencimento, mes), calc.atual, fator);
     if (s.situacao === 'nao_gerado') resumo.semBoleto++;
     const ok = c.painel.boletoOk;
     const pagoComOk = foiAoFinanceiro(c) ? reajusteComOk(ok, s, calc) : null;
@@ -946,6 +964,8 @@ export function planejarConferencia(casos, porCliente, mes, config, agora = Date
       }
     } else if (ok?.etapaAntes && c.status === ETAPA.efetivado && s.situacao !== 'pago_reajustado') {
       status = ok.etapaAntes; // o boleto mudou depois do ok: volta para conferir
+    } else if (c.status === ETAPA.efetivado && atual?.situacao === 'pago_reajustado' && /sem_reajuste$/.test(s.situacao)) {
+      status = ETAPA.enviado; // foi efetivado por um boleto que não tem o reajuste completo
     }
     const extra = {};
     if (s.situacao === 'pago_reajustado') {

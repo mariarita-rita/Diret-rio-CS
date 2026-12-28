@@ -253,6 +253,8 @@ Saídas: Não aceitou (com card em Cancelamentos), Inadimplente fora do fluxo.
   de valer se o valor do boleto mudar ou se a data combinada passar. Boleto menor com ok
   e pago vai para Efetivado (se já tinha ido ao Financeiro) e soma no incremento: reajuste cheio na retenção
   de imposto, só a diferença paga nos outros motivos. Desfazer o ok devolve a etapa.
+  O boleto é comparado com o valor certo da parcela: à vista = mensalidade × meses do contrato; parcelado =
+  esse total dividido pelas parcelas. O incremento continua por mês.
   "Copiar pendências" leva os menores e os não gerados que já foram ao Financeiro, sem os que têm ok.
 - **MRR** previsto, aceito, negociado, enviado e efetivado, por plano e por regra.
 
