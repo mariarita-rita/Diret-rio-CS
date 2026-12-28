@@ -1247,6 +1247,7 @@ async function enviarForms(req, res, sessao) {
     } else {
       await gravarCaso(atual, m, { config, extra: { forms: r.recusado ? `Erro: ${r.recusado}` : `Conferir: ${r.duvida} em ${quando}` }, autor });
       falhas.push({ razao: c.razao, erro: r.recusado || `${r.duvida}. Confira com o Financeiro se chegou` });
+      if (r.login) break; // os próximos dariam o mesmo erro
     }
   }
   const feitos = enviados.length + falhas.length;

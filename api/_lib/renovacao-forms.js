@@ -87,7 +87,7 @@ export function divergencia(colunas, opcoes) {
   return null;
 }
 
-/** Envia uma resposta. { ok } | { recusado } (nada foi registrado) | { duvida }. */
+/** Envia uma resposta. { ok } | { recusado } (nada foi registrado; `login` = vale para todos) | { duvida }. */
 export async function enviarAoForms(colunas, forms) {
   let r;
   try {
@@ -95,6 +95,8 @@ export async function enviarAoForms(colunas, forms) {
   } catch (e) {
     return { duvida: `sem resposta do Google (${e?.name || 'erro'})` };
   }
+  // Com "Coletar e-mails: verificado" ou "Limitar a 1 resposta", o Google só aceita quem está logado.
+  if (r.status === 401 || r.status === 403) return { login: true, recusado: 'o Forms está exigindo login do Google. Em Configurações > Respostas, a coleta de e-mails precisa ficar em "Não coletar"' };
   if (r.status === 400) return { recusado: 'o Forms recusou os dados' };
   if (r.status === 200 && !/name="fbzx"/.test(r.html)) return { ok: true };
   return { duvida: `resposta inesperada do Google (${r.status})` };
