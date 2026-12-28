@@ -18,6 +18,12 @@
 //   POST ?action=migrar-implantacao-hub   { id, migrar }          (só gestão)
 //   POST ?action=mover-fase-hub           { id, trilha, fase }
 //   POST ?action=kickoff-hub              { id, op: 'iniciar'|'roteiro'|'remover', chave?, feito? }
+//   GET  ?action=grupo-hub[&id=]          -> sugestões de grupo (ou candidatos para o projeto `id`)
+//   POST ?action=grupo-hub                { op: 'criar'|'adicionar'|'remover'|'principal'|'csm', ... }
+//
+// GRUPO DE IMPLANTAÇÃO (matriz e filiais do mesmo cliente): um projeto por CNPJ continua existindo, mas ligados por
+// `estado.grupo = { id, principal }`. O Hub mostra UM cartão por grupo (o do principal) e conta UMA demanda por grupo;
+// o gerente de contas é o mesmo para todas as unidades (copiado do principal). Ver implantacoes-grupo.js.
 //
 // KICKOFF COMO PRIMEIRA ETAPA (trilha padrão): projeto novo nasce com `estado.kickoff` = { iniciadoEm, roteiro }.
 // A etapa NÃO é gravada, é derivada das reservas do projeto cujo título tem "kickoff" (sem item, não interna):
@@ -28,10 +34,12 @@
 import { erro, lerCorpo, taskIdValido, ErroCorpo } from './http.js';
 import { pertenceAoCsm } from './auth.js';
 import { resumoCronograma } from './cronograma.js';
+import { sanearGrupo, novoGrupoId, sugerirGrupos, motivoDeParecer } from './implantacoes-grupo.js';
 import {
   LISTA_IMPLANTACOES_WAIPE,
   alertasDaTask,
   atualizarTask,
+  contextoSemEstado,
   csmDaDescricaoImplantacao,
   diasUteisEntre,
   internaDaDescricaoReserva,
@@ -45,7 +53,7 @@ import {
   stringifyWaipeState,
 } from './clickup.js';
 
-export const ACOES_PAINEL_IMPLANTACOES = new Set(['implantacoes-hub', 'migrar-implantacao-hub', 'mover-fase-hub', 'kickoff-hub']);
+export const ACOES_PAINEL_IMPLANTACOES = new Set(['implantacoes-hub', 'migrar-implantacao-hub', 'mover-fase-hub', 'kickoff-hub', 'grupo-hub']);
 
 export const TRILHAS = ['padrao', 'waipe'];
 const NIVEIS_LEITURA = new Set(['gestao', 'csm', 'ism', 'csq']);
@@ -252,7 +260,29 @@ export function transicaoFase({ estado, statusAtual, trilha, novaFase, trilhasDo
   return { estado: novoEstado, status };
 }
 
-/** Cards de uma trilha, a partir da lista crua (projetos + subtasks juntos), só dos projetos migrados. */
+/** Situação de um projeto numa trilha, pelas mesmas regras do card (fase, se já acabou, se saiu da janela de 90 dias). */
+function situacaoNaTrilha(p, a, trilha, agora) {
+  const aberto = (p.status?.status || '') !== 'concluído';
+  let fase = a.fases[trilha];
+  // Projeto fechado pelo status nativo, mas com fase que não diz isso: mostra em Entregue.
+  if (!aberto && !FASES_FINAIS.has(fase)) fase = 'entregue';
+  const final = FASES_FINAIS.has(fase);
+  const fimEm = Number(a.estado.fimTrilha?.[trilha]) || Number(a.estado.dataFimReal) || Number(p.date_updated) || 0;
+  return { aberto, fase, final, fimEm, foraDaJanela: final && agora - fimEm > JANELA_FINALIZADOS_MS };
+}
+
+/** Ordem de preferência da fase mostrada no cartão do grupo quando o representante já terminou e outras unidades não. */
+const PRIORIDADE_FASE_GRUPO = ['em_andamento', 'aguardando_interno', 'aguardando_cliente', 'agendado', 'nao_iniciado'];
+
+/**
+ * Cards de uma trilha, a partir da lista crua (projetos + subtasks juntos), só dos projetos migrados.
+ *
+ * GRUPOS: projetos ligados por `estado.grupo` (matriz e filiais) viram UM cartão, o do representante (o principal, ou, se ele
+ * não está nesta trilha/painel, o mais antigo que está). As outras unidades ficam em `card.grupo.unidades` (com o card de cada
+ * uma, para abrir o projeto). Reuniões e "última atividade" das unidades são creditadas ao representante, então kickoff,
+ * aviso de parado e não comparecimento valem pelo grupo, não por CNPJ. Devolve também `tasks` e `reservas` já ajustadas
+ * para o sino (eventosDoSino).
+ */
 export function construirCardsHub({ tasks, trilha, sessao, agora = Date.now(), deps, reservas = [] }) {
   const projetos = tasks.filter((t) => !t.parent);
   const subsPorProjeto = new Map();
@@ -261,33 +291,53 @@ export function construirCardsHub({ tasks, trilha, sessao, agora = Date.now(), d
     if (!subsPorProjeto.has(t.parent)) subsPorProjeto.set(t.parent, []);
     subsPorProjeto.get(t.parent).push(t);
   }
-  const cards = [];
-  const naoMigrados = [];
+
+  const analises = [];
   for (const p of projetos) {
     const a = analisarProjeto(p, subsPorProjeto.get(p.id) || [], deps);
     if (a.estado.etapaAtual === 'proposta') continue; // proposta ainda não é implantação
-    const aberto = (p.status?.status || '') !== 'concluído';
-    if (!a.estado.painelHub) {
-      if (aberto) {
-        naoMigrados.push({
-          id: p.id,
-          cliente: String(a.estado.cliente || p.name || '').slice(0, 120),
-          trilhas: a.trilhas,
-          ism: deps.nomesIsm(deps.ismIdsDoProjeto(p, a.estado).map((id) => ({ id }))),
-          csm: csmDaDescricaoImplantacao(p.description),
-        });
-      }
-      continue;
-    }
-    if (!a.trilhas.includes(trilha)) continue;
+    analises.push({ p, a, grupo: sanearGrupo(a.estado.grupo) });
+  }
 
-    let fase = a.fases[trilha];
-    // Projeto fechado pelo status nativo, mas com fase que não diz isso: mostra em Entregue.
-    if (!aberto && !FASES_FINAIS.has(fase)) fase = 'entregue';
-    const final = FASES_FINAIS.has(fase);
-    const fimEm = Number(a.estado.fimTrilha?.[trilha]) || Number(a.estado.dataFimReal) || Number(p.date_updated) || 0;
-    if (final && agora - fimEm > JANELA_FINALIZADOS_MS) continue; // fora dos últimos 90 dias
+  // Grupos com 2 ou mais unidades (um grupo que sobrou com 1 projeto é tratado como projeto comum).
+  const membrosPorGrupo = new Map();
+  for (const it of analises) {
+    if (!it.grupo) continue;
+    if (!membrosPorGrupo.has(it.grupo.id)) membrosPorGrupo.set(it.grupo.id, []);
+    membrosPorGrupo.get(it.grupo.id).push(it);
+  }
+  const grupos = new Map();
+  for (const [gid, membros] of membrosPorGrupo) {
+    if (membros.length < 2) { membros.forEach((m) => { m.grupo = null; }); continue; }
+    membros.sort((x, y) => (Number(x.p.date_created) || 0) - (Number(y.p.date_created) || 0));
+    const principal = membros.find((m) => m.grupo.principal) || membros[0];
+    const elegiveis = membros.filter((m) => m.a.estado.painelHub && m.a.trilhas.includes(trilha) && !situacaoNaTrilha(m.p, m.a, trilha, agora).foraDaJanela);
+    const rep = elegiveis.includes(principal) ? principal : (elegiveis[0] || null);
+    grupos.set(gid, { id: gid, membros, principal, rep });
+    membros.forEach((m) => { m.grupoInfo = grupos.get(gid); });
+  }
 
+  // Quem é representante de quem + créditos de reunião/atividade para o sino.
+  const repDe = new Map();
+  const ultimaAtividade = new Map();
+  for (const g of grupos.values()) {
+    if (!g.rep) continue;
+    for (const m of g.membros) if (m !== g.rep) repDe.set(m.p.id, g.rep.p.id);
+    ultimaAtividade.set(g.rep.p.id, Math.max(...g.membros.map((m) => Number(m.p.date_updated) || 0)));
+  }
+  const trocarProjetoNaReserva = (r) => {
+    const alvo = repDe.get(projetoDaDescricaoReserva(r.description));
+    return alvo ? { ...r, description: String(r.description).replace(/(\*{0,2}Projeto:\*{0,2}\s*)\S+/, `$1${alvo}`) } : r;
+  };
+  const reservasDoSino = repDe.size ? reservas.map(trocarProjetoNaReserva) : reservas;
+  const tasksDoSino = ultimaAtividade.size ? tasks.map((t) => (ultimaAtividade.has(t.id) ? { ...t, date_updated: String(ultimaAtividade.get(t.id)) } : t)) : tasks;
+
+  const cartoes = new Map();
+  const naoMigrados = [];
+  const montarCard = (it) => {
+    const { p, a } = it;
+    const sit = situacaoNaTrilha(p, a, trilha, agora);
+    const { fase, final, fimEm } = sit;
     const c = camposDaTrilha(trilha, a.trilhas);
     const urgencia = deps.sanearUrgencia(a.estado.urgencia);
     const sla = slaDaTrilha({
@@ -305,14 +355,15 @@ export function construirCardsHub({ tasks, trilha, sessao, agora = Date.now(), d
     let kickoff = null;
     let slaCard = sla;
     if (kickoffEstado && !final) {
-      kickoff = { ...etapaDoKickoff(p.id, reservas), iniciadoEm: kickoffEstado.iniciadoEm };
+      // O representante enxerga as reuniões de todas as unidades (reservasDoSino); as demais só as próprias.
+      kickoff = { ...etapaDoKickoff(p.id, repDe.has(p.id) ? reservas : reservasDoSino), iniciadoEm: kickoffEstado.iniciadoEm };
       slaCard = kickoff.etapa === 'a_agendar' ? slaDoKickoff({ iniciadoEm: kickoffEstado.iniciadoEm, urgencia }, agora) : null;
       kickoff.sla = slaCard;
     }
 
     const outraTrilha = TRILHAS.find((t) => t !== trilha);
     const ismIds = deps.ismIdsDoProjeto(p, a.estado);
-    cards.push({
+    return {
       id: p.id,
       cliente: String(a.estado.cliente || p.name || '').slice(0, 120),
       status: p.status?.status || '',
@@ -336,9 +387,92 @@ export function construirCardsHub({ tasks, trilha, sessao, agora = Date.now(), d
       alertas: alertasDaTask(p).alertas,
       dataCriacao: Number(p.date_created) || null,
       dataInicioReal: Number(a.estado.dataInicioReal) || null,
-    });
+    };
+  };
+
+  for (const it of analises) {
+    const { p, a } = it;
+    const aberto = (p.status?.status || '') !== 'concluído';
+    if (!a.estado.painelHub) {
+      if (aberto) {
+        const g = it.grupoInfo;
+        const grupoMigrado = !!g && g.membros.some((m) => m.a.estado.painelHub);
+        // Grupo inteiro ainda no painel antigo: uma linha só, pelo principal (migrar leva o grupo todo).
+        if (g && !grupoMigrado && it !== g.principal) continue;
+        naoMigrados.push({
+          id: p.id,
+          cliente: String(a.estado.cliente || p.name || '').slice(0, 120),
+          trilhas: g && !grupoMigrado ? TRILHAS.filter((t) => g.membros.some((m) => m.a.trilhas.includes(t))) : a.trilhas,
+          ism: deps.nomesIsm(deps.ismIdsDoProjeto(p, a.estado).map((id) => ({ id }))),
+          csm: csmDaDescricaoImplantacao(p.description),
+          grupo: g ? { id: g.id, total: g.membros.length, doGrupoTodo: !grupoMigrado } : null,
+        });
+      }
+      continue;
+    }
+    if (!a.trilhas.includes(trilha)) continue;
+    if (situacaoNaTrilha(p, a, trilha, agora).foraDaJanela) continue; // fora dos últimos 90 dias
+    cartoes.set(p.id, montarCard(it));
   }
-  return { cards, naoMigrados };
+
+  // Monta o bloco `grupo` do cartão do representante e anexa a referência nos cartões das outras unidades.
+  const pessoasUnicas = (xs) => [...new Set(xs.filter(Boolean))];
+  for (const g of grupos.values()) {
+    if (!g.rep) continue;
+    const repCard = cartoes.get(g.rep.p.id);
+    if (!repCard) continue;
+    const unidades = g.membros.map((m) => {
+      const temTrilha = m.a.trilhas.includes(trilha);
+      const sit = temTrilha ? situacaoNaTrilha(m.p, m.a, trilha, agora) : null;
+      const card = m === g.rep ? null : (cartoes.get(m.p.id) || null);
+      if (card) card.grupo = { id: g.id, principalId: g.principal.p.id, ehPrincipal: m === g.principal, representanteId: g.rep.p.id, total: g.membros.length };
+      return {
+        id: m.p.id,
+        cliente: String(m.a.estado.cliente || m.p.name || '').slice(0, 120),
+        cnpj: String(m.a.estado.cnpj || '').replace(/\D/g, '').slice(0, 14),
+        csm: csmDaDescricaoImplantacao(m.p.description),
+        ism: deps.nomesIsm(deps.ismIdsDoProjeto(m.p, m.a.estado).map((id) => ({ id }))),
+        trilhas: m.a.trilhas,
+        fase: sit ? sit.fase : null,
+        final: sit ? sit.final : false,
+        aberta: (m.p.status?.status || '') !== 'concluído',
+        progresso: temTrilha ? m.a.progresso[trilha] : null,
+        painelHub: !!m.a.estado.painelHub,
+        principal: m === g.principal,
+        representante: m === g.rep,
+        card,
+      };
+    });
+    const doGrupo = unidades.map((u) => u.card || (u.representante ? repCard : null)).filter(Boolean);
+    const progresso = unidades.reduce((s, u) => (u.progresso ? { total: s.total + u.progresso.total, concluidos: s.concluidos + u.progresso.concluidos } : s), { total: 0, concluidos: 0 });
+    const csms = pessoasUnicas(unidades.map((u) => u.csm));
+    repCard.grupo = {
+      id: g.id,
+      principalId: g.principal.p.id,
+      representanteId: g.rep.p.id,
+      ehPrincipal: g.rep === g.principal,
+      total: unidades.length,
+      abertas: unidades.filter((u) => u.aberta && !u.final).length,
+      entregues: unidades.filter((u) => !u.aberta || u.final).length,
+      progresso,
+      csms,
+      csmDivergente: csms.length > 1,
+      unidades,
+    };
+    // Cartão do grupo: mensagem nova e alertas valem para qualquer unidade.
+    repCard.temMensagemNova = doGrupo.some((c) => c.temMensagemNova);
+    repCard.ultimaMensagemEm = Math.max(0, ...doGrupo.map((c) => Number(c.ultimaMensagemEm) || 0)) || null;
+    repCard.alertas = pessoasUnicas(doGrupo.flatMap((c) => c.alertas || []));
+    // O representante já terminou mas há unidades em andamento: o cartão não pode ir para Entregue.
+    if (FASES_FINAIS.has(repCard.fase)) {
+      const abertas = doGrupo.filter((c) => c !== repCard && !FASES_FINAIS.has(c.fase));
+      const escolhida = abertas.sort((x, y) => PRIORIDADE_FASE_GRUPO.indexOf(x.fase) - PRIORIDADE_FASE_GRUPO.indexOf(y.fase))[0];
+      if (escolhida) { repCard.fase = escolhida.fase; repCard.sla = escolhida.sla; repCard.fimEm = null; }
+    }
+  }
+
+  const cards = [...cartoes.values()].filter((c) => !repDe.has(c.id));
+  return { cards, naoMigrados, tasks: tasksDoSino, reservas: reservasDoSino };
 }
 
 /** Eventos do sino: SLA estourado, mensagem nova do cliente, projeto parado e não comparecimento. */
@@ -441,8 +575,8 @@ async function listarHub(req, res, sessao, deps) {
   const trilha = req.query?.trilha === 'waipe' ? 'waipe' : 'padrao';
   const [tasks, reservas] = await Promise.all([listarImplantacoes(), listarReservas()]);
   const agora = Date.now();
-  const { cards, naoMigrados } = construirCardsHub({ tasks, trilha, sessao, agora, deps, reservas });
-  const eventos = eventosDoSino({ cards, tasks, reservas, agora, deps });
+  const { cards, naoMigrados, tasks: tasksDoSino, reservas: reservasDoSino } = construirCardsHub({ tasks, trilha, sessao, agora, deps, reservas });
+  const eventos = eventosDoSino({ cards, tasks: tasksDoSino, reservas: reservasDoSino, agora, deps });
   return res.status(200).json({
     trilha,
     agora,
@@ -470,9 +604,25 @@ async function migrarHub(req, res, sessao) {
   const estado = parseWaipeState(pai.description);
   if (estado.etapaAtual === 'proposta') return erro(res, 400, 'ainda_proposta', 'Proposta ainda não é um projeto de implantação.');
   const migrar = corpo.migrar !== false;
-  const novoEstado = { ...estado, painelHub: migrar, painelHubEm: migrar ? (estado.painelHubEm || Date.now()) : null };
-  await atualizarTask(pai.id, { markdown_description: stringifyWaipeState(pai.description, novoEstado) });
-  return res.status(200).json({ ok: true, migrado: migrar });
+  // Projeto de um grupo: migrar (ou devolver ao painel antigo) leva todas as unidades juntas.
+  const alvos = [{ pai, estado }];
+  const g = sanearGrupo(estado.grupo);
+  if (g) {
+    const todas = await listarImplantacoes();
+    for (const t of todas) {
+      if (t.parent || t.id === pai.id) continue;
+      const e = parseWaipeState(t.description);
+      if (sanearGrupo(e.grupo)?.id === g.id) alvos.push({ pai: t, estado: e });
+    }
+  }
+  let n = 0;
+  for (const alvo of alvos) {
+    if (alvo.estado.etapaAtual === 'proposta') continue;
+    const novoEstado = { ...alvo.estado, painelHub: migrar, painelHubEm: migrar ? (alvo.estado.painelHubEm || Date.now()) : null };
+    await atualizarTask(alvo.pai.id, { markdown_description: stringifyWaipeState(alvo.pai.description, novoEstado) });
+    n++;
+  }
+  return res.status(200).json({ ok: true, migrado: migrar, unidades: n });
 }
 
 async function moverFaseHub(req, res, sessao, deps) {
@@ -575,11 +725,212 @@ async function kickoffHub(req, res, sessao) {
   return res.status(200).json({ ok: true, kickoff });
 }
 
+// ── Grupo de implantação ─────────────────────────────────────────────────────
+
+const PERFIS_GRUPO = new Set(['gestao', 'ism', 'csm']);
+const OPS_GRUPO = new Set(['criar', 'adicionar', 'remover', 'principal', 'csm']);
+const GRUPO_MAX_UNIDADES = 30;
+
+const infoProjeto = (t) => { const estado = parseWaipeState(t.description); return { task: t, id: t.id, estado, grupo: sanearGrupo(estado.grupo) }; };
+const projetoAberto = (i) => (i.task.status?.status || '') !== 'concluído' && i.estado.etapaAtual !== 'proposta';
+
+/** Quem pode mexer numa unidade do grupo: gestão sempre; ISM se é ISM do projeto (ou ele não tem ISM); CSM se é da carteira. */
+function podeMexerNaUnidade(sessao, info, deps) {
+  if (sessao.nivel === 'gestao') return true;
+  if (sessao.nivel === 'ism') {
+    const ids = (deps.ismIdsDoProjeto(info.task, info.estado) || []).map(String);
+    return !ids.length || ids.includes(String(sessao.ismId));
+  }
+  if (sessao.nivel === 'csm') return pertenceAoCsm(csmDaDescricaoImplantacao(info.task.description), sessao.csm);
+  return false;
+}
+
+/** Grava o estado (e, se pedido, o gerente de contas) de um projeto. `mutar` recebe uma cópia do estado. */
+async function gravarProjetoGrupo(info, mutar, csmNovo) {
+  const novo = mutar({ ...info.estado });
+  let texto = contextoSemEstado(info.task.description);
+  if (csmNovo) {
+    texto = /\*{0,2}CSM:\*{0,2}\s*.+/.test(texto)
+      ? texto.replace(/(\*{0,2}CSM:\*{0,2}\s*).+/, (_, pre) => pre + csmNovo)
+      : `**CSM:** ${csmNovo}\n\n${texto}`;
+  }
+  await atualizarTask(info.id, { markdown_description: stringifyWaipeState(texto, novo) });
+}
+
+/** Resumo enxuto de um projeto para a tela de grupo. */
+const resumoProjetoGrupo = (i, deps) => ({
+  id: i.id,
+  cliente: String(i.estado.cliente || i.task.name || '').slice(0, 120),
+  cnpj: String(i.estado.cnpj || '').replace(/\D/g, '').slice(0, 14),
+  csm: csmDaDescricaoImplantacao(i.task.description),
+  ism: deps.nomesIsm((deps.ismIdsDoProjeto(i.task, i.estado) || []).map((id) => ({ id }))),
+  painelHub: !!i.estado.painelHub,
+  criadoEm: Number(i.task.date_created) || 0,
+});
+
+/**
+ * Sugestões de grupo. Sem `id`: conjuntos de projetos abertos, ainda sem grupo, que parecem do mesmo cliente
+ * (mesmo CNPJ, mesma raiz de CNPJ ou nome parecido). Com `id`: candidatos para juntar a esse projeto
+ * (`parecidos`, com o motivo) e a lista completa de projetos abertos sem grupo (`todos`) para escolha manual.
+ */
+async function grupoSugestoes(req, res, sessao, deps) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!NIVEIS_LEITURA.has(sessao.nivel)) return erro(res, 403, 'nivel_nao_permitido', 'Este perfil não tem acesso ao painel de Implantações.');
+  const tasks = await listarImplantacoes();
+  const infos = tasks.filter((t) => !t.parent).map(infoProjeto);
+  const tamanhoGrupo = new Map();
+  for (const i of infos) if (i.grupo) tamanhoGrupo.set(i.grupo.id, (tamanhoGrupo.get(i.grupo.id) || 0) + 1);
+  const semGrupo = infos.filter((i) => projetoAberto(i) && !(i.grupo && tamanhoGrupo.get(i.grupo.id) >= 2));
+  const lista = semGrupo.map((i) => resumoProjetoGrupo(i, deps));
+  const csms = [...new Set(infos.map((i) => csmDaDescricaoImplantacao(i.task.description)).filter(Boolean))].sort();
+  const id = String(req.query?.id || '');
+  if (id) {
+    if (!taskIdValido(id)) return erro(res, 400, 'task_invalida', 'id inválido.');
+    const ref = lista.find((p) => p.id === id) || (infos.find((i) => i.id === id) ? resumoProjetoGrupo(infos.find((i) => i.id === id), deps) : null);
+    if (!ref) return erro(res, 404, 'nao_encontrado', 'Projeto não encontrado.');
+    const parecidos = lista.filter((p) => p.id !== id).map((p) => ({ ...p, motivo: motivoDeParecer(p, ref) })).filter((p) => p.motivo);
+    return res.status(200).json({ parecidos, todos: lista.filter((p) => p.id !== id), csms });
+  }
+  const conjuntos = sugerirGrupos(lista).map((c) => ({ motivo: c.motivo, principalSugerido: c.principalSugerido, projetos: c.projetos }));
+  return res.status(200).json({ sugestoes: conjuntos, csms });
+}
+
+/** Cria, altera e desfaz grupos. Mantém o gerente de contas igual em todas as unidades (copiado do principal). */
+async function grupoOperar(req, res, sessao, deps) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!PERFIS_GRUPO.has(sessao.nivel)) return erro(res, 403, 'sem_permissao', 'Seu perfil não pode alterar grupos.');
+  const corpo = await corpoJson(req, res);
+  if (!corpo) return undefined;
+  if (!OPS_GRUPO.has(corpo.op)) return erro(res, 400, 'op_invalida', 'Operação inválida.');
+
+  const tasks = await listarImplantacoes();
+  const infos = tasks.filter((t) => !t.parent).map(infoProjeto);
+  const porId = new Map(infos.map((i) => [i.id, i]));
+  const membrosDe = (gid) => infos.filter((i) => i.grupo?.id === gid);
+  // Grupo que sobrou com 1 projeto não conta (é só lixo de um desfazer interrompido).
+  const grupoDe = (i) => (i.grupo && membrosDe(i.grupo.id).length >= 2 ? i.grupo : null);
+  const principalDe = (membros) => membros.find((m) => m.grupo.principal) || [...membros].sort((a, b) => (Number(a.task.date_created) || 0) - (Number(b.task.date_created) || 0))[0];
+  const agora = Date.now();
+  const por = String(sessao.nome || '').slice(0, 60);
+  const nega = () => erro(res, 403, 'sem_permissao', 'Você só altera grupos de projetos que são seus (ISM do projeto, gerente de contas da carteira ou Gestão).');
+  const csmDoProjeto = (i) => csmDaDescricaoImplantacao(i.task.description);
+  const exigirIds = () => {
+    for (const id of [corpo.id, ...(Array.isArray(corpo.ids) ? corpo.ids : [])].filter((x) => x != null)) if (!taskIdValido(id)) return false;
+    return true;
+  };
+  if (!exigirIds()) return erro(res, 400, 'task_invalida', 'id inválido.');
+
+  // ── criar: { ids: [...], principalId } ──
+  if (corpo.op === 'criar') {
+    const ids = [...new Set((Array.isArray(corpo.ids) ? corpo.ids : []).map(String))];
+    if (ids.length < 2) return erro(res, 400, 'poucos_projetos', 'Escolha pelo menos 2 projetos para formar um grupo.');
+    if (ids.length > GRUPO_MAX_UNIDADES) return erro(res, 400, 'projetos_demais', `Um grupo tem no máximo ${GRUPO_MAX_UNIDADES} unidades.`);
+    const principalId = String(corpo.principalId || ids[0]);
+    if (!ids.includes(principalId)) return erro(res, 400, 'principal_invalido', 'O principal precisa ser um dos projetos do grupo.');
+    const alvos = ids.map((id) => porId.get(id));
+    if (alvos.some((a) => !a)) return erro(res, 404, 'nao_encontrado', 'Algum projeto não foi encontrado.');
+    if (alvos.some((a) => !projetoAberto(a))) return erro(res, 400, 'projeto_encerrado', 'Só projetos abertos entram em um grupo.');
+    if (alvos.some((a) => grupoDe(a))) return erro(res, 409, 'ja_em_grupo', 'Algum projeto já faz parte de um grupo. Remova-o do grupo atual primeiro.');
+    const principal = porId.get(principalId);
+    // gestão: tudo; ISM: de algum projeto do grupo; CSM: da carteira do principal.
+    const permitido = sessao.nivel === 'gestao'
+      || (sessao.nivel === 'ism' && alvos.some((a) => podeMexerNaUnidade(sessao, a, deps)))
+      || (sessao.nivel === 'csm' && podeMexerNaUnidade(sessao, principal, deps));
+    if (!permitido) return nega();
+    const gid = novoGrupoId(agora);
+    const csmGrupo = csmDoProjeto(principal);
+    for (const a of alvos) {
+      await gravarProjetoGrupo(a, (e) => ({ ...e, grupo: { id: gid, principal: a.id === principalId, em: agora, por } }), csmGrupo && csmDoProjeto(a) !== csmGrupo ? csmGrupo : null);
+    }
+    return res.status(200).json({ ok: true, grupoId: gid, unidades: alvos.length, csm: csmGrupo || null });
+  }
+
+  // As demais operações partem de uma unidade (`id`) ou do grupo (`grupoId`).
+  const alvo = corpo.id ? porId.get(String(corpo.id)) : null;
+  if (corpo.id && !alvo) return erro(res, 404, 'nao_encontrado', 'Projeto não encontrado.');
+
+  // ── adicionar: { id, grupoId } ──
+  if (corpo.op === 'adicionar') {
+    if (!alvo) return erro(res, 400, 'task_invalida', 'Informe o projeto a adicionar.');
+    if (!projetoAberto(alvo)) return erro(res, 400, 'projeto_encerrado', 'Só projetos abertos entram em um grupo.');
+    if (grupoDe(alvo)) return erro(res, 409, 'ja_em_grupo', 'Este projeto já faz parte de um grupo.');
+    const membros = membrosDe(String(corpo.grupoId || ''));
+    if (membros.length < 2) return erro(res, 404, 'grupo_inexistente', 'Grupo não encontrado.');
+    if (membros.length >= GRUPO_MAX_UNIDADES) return erro(res, 400, 'projetos_demais', `Um grupo tem no máximo ${GRUPO_MAX_UNIDADES} unidades.`);
+    const principal = principalDe(membros);
+    const permitido = sessao.nivel === 'gestao'
+      || (sessao.nivel === 'ism' && [alvo, ...membros].some((m) => podeMexerNaUnidade(sessao, m, deps)))
+      || (sessao.nivel === 'csm' && podeMexerNaUnidade(sessao, principal, deps));
+    if (!permitido) return nega();
+    const csmGrupo = csmDoProjeto(principal);
+    await gravarProjetoGrupo(alvo, (e) => ({ ...e, grupo: { id: principal.grupo.id, principal: false, em: agora, por } }), csmGrupo && csmDoProjeto(alvo) !== csmGrupo ? csmGrupo : null);
+    return res.status(200).json({ ok: true, grupoId: principal.grupo.id, unidades: membros.length + 1 });
+  }
+
+  // ── remover: { id } ──
+  if (corpo.op === 'remover') {
+    if (!alvo || !alvo.grupo) return erro(res, 400, 'sem_grupo', 'Este projeto não está em um grupo.');
+    const membros = membrosDe(alvo.grupo.id);
+    const principal = principalDe(membros);
+    const permitido = sessao.nivel === 'gestao'
+      || (sessao.nivel === 'ism' && membros.some((m) => podeMexerNaUnidade(sessao, m, deps)))
+      || (sessao.nivel === 'csm' && (podeMexerNaUnidade(sessao, alvo, deps) || (principal && podeMexerNaUnidade(sessao, principal, deps))));
+    if (!permitido) return nega();
+    const restantes = membros.filter((m) => m.id !== alvo.id);
+    await gravarProjetoGrupo(alvo, (e) => { const { grupo, ...resto } = e; return resto; });
+    if (restantes.length === 1) {
+      await gravarProjetoGrupo(restantes[0], (e) => { const { grupo, ...resto } = e; return resto; });
+    } else if (alvo.grupo.principal || !restantes.some((m) => m.grupo.principal)) {
+      const novo = principalDe(restantes);
+      await gravarProjetoGrupo(novo, (e) => ({ ...e, grupo: { ...e.grupo, principal: true } }));
+    }
+    return res.status(200).json({ ok: true, grupoDesfeito: restantes.length <= 1, unidades: restantes.length });
+  }
+
+  // ── principal: { id } ──
+  if (corpo.op === 'principal') {
+    if (!alvo || !alvo.grupo) return erro(res, 400, 'sem_grupo', 'Este projeto não está em um grupo.');
+    const membros = membrosDe(alvo.grupo.id);
+    if (membros.length < 2) return erro(res, 400, 'sem_grupo', 'Este projeto não está em um grupo.');
+    const atual = principalDe(membros);
+    const permitido = sessao.nivel === 'gestao'
+      || (sessao.nivel === 'ism' && membros.some((m) => podeMexerNaUnidade(sessao, m, deps)))
+      || (sessao.nivel === 'csm' && (podeMexerNaUnidade(sessao, atual, deps) || podeMexerNaUnidade(sessao, alvo, deps)));
+    if (!permitido) return nega();
+    for (const m of membros) {
+      const deveSer = m.id === alvo.id;
+      if (m.grupo.principal === deveSer) continue;
+      await gravarProjetoGrupo(m, (e) => ({ ...e, grupo: { ...e.grupo, principal: deveSer, em: agora, por } }));
+    }
+    return res.status(200).json({ ok: true, principalId: alvo.id });
+  }
+
+  // ── csm: { id | grupoId, csm } — iguala o gerente de contas de todas as unidades ──
+  const gid = alvo?.grupo?.id || String(corpo.grupoId || '');
+  const membros = membrosDe(gid);
+  if (membros.length < 2) return erro(res, 400, 'sem_grupo', 'Grupo não encontrado.');
+  const principal = principalDe(membros);
+  const permitido = sessao.nivel === 'gestao' || (sessao.nivel === 'csm' && podeMexerNaUnidade(sessao, principal, deps));
+  if (!permitido) return erro(res, 403, 'sem_permissao', 'Só a Gestão ou o gerente de contas do projeto principal altera o gerente de contas do grupo.');
+  const conhecidos = new Set(infos.map((i) => csmDoProjeto(i)).filter(Boolean));
+  const csm = String(corpo.csm || '').trim();
+  if (!csm || !conhecidos.has(csm)) return erro(res, 400, 'csm_invalido', 'Escolha um gerente de contas da lista.');
+  let n = 0;
+  for (const m of membros) {
+    if (csmDoProjeto(m) === csm) continue;
+    await gravarProjetoGrupo(m, (e) => e, csm);
+    n++;
+  }
+  return res.status(200).json({ ok: true, csm, alteradas: n });
+}
+
 /** Despacha as ações deste painel. `deps` traz o que vive em api/clickup.js (evita import circular). */
 export async function tratarPainelImplantacoes(req, res, sessao, acao, deps) {
   if (acao === 'implantacoes-hub' && req.method === 'GET') return listarHub(req, res, sessao, deps);
   if (acao === 'migrar-implantacao-hub' && req.method === 'POST') return migrarHub(req, res, sessao);
   if (acao === 'mover-fase-hub' && req.method === 'POST') return moverFaseHub(req, res, sessao, deps);
   if (acao === 'kickoff-hub' && req.method === 'POST') return kickoffHub(req, res, sessao);
+  if (acao === 'grupo-hub' && req.method === 'GET') return grupoSugestoes(req, res, sessao, deps);
+  if (acao === 'grupo-hub' && req.method === 'POST') return grupoOperar(req, res, sessao, deps);
   return erro(res, 405, 'metodo_nao_permitido', 'Método não permitido para esta ação.');
 }

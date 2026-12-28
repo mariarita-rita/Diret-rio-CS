@@ -87,6 +87,11 @@ details.antigos .dica{font-weight:500;color:var(--muted);font-size:11.5px}
 .antigos-lista .lin{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid #F2F4F7}
 .antigos-lista .lin .nome{font-weight:700;flex:1;min-width:0}
 .antigos-lista .lin .meta{color:var(--muted);font-size:11px}
+.sug-grupos{margin-top:10px;border:1px dashed var(--border-2);border-radius:8px;padding:6px 12px}
+.sug-grupos .lin{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #F2F4F7}
+.sug-grupos .lin:last-child{border-bottom:0}
+.sug-grupos .nome{font-weight:700;flex:1;min-width:0}
+.sug-grupos .meta{color:var(--muted);font-size:11px;font-weight:500}
 
 /* Detalhe */
 .overlay{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,53,.45)}
@@ -159,6 +164,7 @@ td{padding:7px 8px;border-bottom:1px solid #F2F4F7}
 <script src="implantacoes-mensagens.js"></script>
 <script src="implantacoes-aba-andamento.js"></script>
 <script src="implantacoes-aba-cronograma.js"></script>
+<script src="implantacoes-aba-grupo.js"></script>
 <script src="implantacoes-aba-itens.js"></script>
 <script src="implantacoes-aba-agentes.js"></script>
 <script src="implantacoes-aba-agenda.js"></script>
@@ -235,7 +241,14 @@ async function carregar(avisar){
     if(!hashTratado){hashTratado=true;abrirDoHash();}
   }catch(e){if(e.message!=='sessao')document.getElementById('app').innerHTML='<div class="estado">Não foi possível carregar: '+esc(e.message)+'</div>';}
 }
-const cardPorId=(id)=>(dados?.cards||[]).find((c)=>c.id===id);
+// Unidades de um grupo (matriz e filiais) não têm cartão próprio no quadro: o cartão do grupo é o do principal.
+const cardPorId=(id)=>{
+  const cs=dados?.cards||[];
+  const c=cs.find((x)=>x.id===id);if(c)return c;
+  for(const g of cs){const u=(g.grupo?.unidades||[]).find((x)=>x.id===id&&x.card);if(u)return u.card;}
+  return null;
+};
+const grupoPorProjeto=(id)=>((dados?.cards||[]).find((c)=>(c.grupo?.unidades||[]).some((u)=>u.id===id))||{}).grupo||null;
 function podeEditar(c){
   if(!session)return false;
   if(session.nivel==='csm')return norm(c.csm)===norm(session.csm);
@@ -302,16 +315,22 @@ function espelhoSelo(c){
   const alvo=NOME_TRILHA[c.outra.trilha];
   return '<span class="selo roxo" title="Este projeto também é acompanhado em '+esc(alvo)+'">🔗 '+esc(alvo)+': '+esc(FASE_NOME[c.outra.fase]||c.outra.fase)+' ('+c.outra.progresso.concluidos+'/'+c.outra.progresso.total+')</span>';
 }
+function grupoSelo(c){
+  const g=c.grupo;if(!g||g.total<2)return '';
+  const div=g.csmDivergente?' · <b>gerentes diferentes</b>':'';
+  return '<span class="selo azul" title="Matriz e filiais acompanhadas juntas: '+g.entregues+' de '+g.total+' unidades entregues'+(g.csmDivergente?'. As unidades estão com gerentes de contas diferentes.':'')+'">🏢 '+g.total+' CNPJs · '+g.entregues+'/'+g.total+' entregues'+div+'</span>';
+}
 function cardHtml(c){
   const editavel=podeEditar(c);
+  const prog=c.grupo&&c.grupo.total>1?c.grupo.progresso:c.progresso;
   return '<div class="card'+(arrastando===c.id?' arrastando':'')+'" data-id="'+esc(c.id)+'"'+(editavel?' draggable="true"':'')+' onclick="abrirCard(\''+esc(c.id)+'\')"'
     +' ondragstart="iniciarArraste(event,\''+esc(c.id)+'\')" ondragend="fimArraste()">'
     +(c.temMensagemNova&&!FINAIS.has(c.fase)?'<span class="novidade" title="Mensagem nova do cliente"></span>':'')
     +'<h5>'+esc(c.cliente)+'</h5>'
     +'<div class="m">ISM: '+(c.ism.length?esc(c.ism.join(', ')):'<b style="color:var(--red)">sem ISM</b>')+(c.csm?' · GC: '+esc(c.csm):'')+'</div>'
-    +'<div class="m" style="margin-bottom:0">'+(c.progresso.total?c.progresso.concluidos+'/'+c.progresso.total+' itens':'sem itens')+'</div>'
-    +progressoHtml(c.progresso)
-    +'<div class="tags"><span class="selo '+(URG_COR[c.urgencia]||'')+'">'+esc(URG_NOME[c.urgencia]||c.urgencia)+'</span>'+kickoffSelo(c)+slaSelo(c)+espelhoSelo(c)+'</div>'
+    +'<div class="m" style="margin-bottom:0">'+(prog.total?prog.concluidos+'/'+prog.total+' itens':'sem itens')+'</div>'
+    +progressoHtml(prog)
+    +'<div class="tags"><span class="selo '+(URG_COR[c.urgencia]||'')+'">'+esc(URG_NOME[c.urgencia]||c.urgencia)+'</span>'+grupoSelo(c)+kickoffSelo(c)+slaSelo(c)+espelhoSelo(c)+'</div>'
     +'</div>';
 }
 function render(){
@@ -370,19 +389,19 @@ async function mudarFase(c,fase){
 
 // ── Projeto aberto (tela cheia, em abas — ver implantacoes-projeto.js) ─
 function abrirCard(id){
-  if(!cardPorId(id))return;
+  if(!cardPorId(id)&&!grupoPorProjeto(id))return;
   aberto=id;
   HubProjeto.abrir(id,{trilha:TRILHA});
 }
 async function voltarAoAntigo(id){
   const c=cardPorId(id);if(!c)return false;
-  if(!confirm('Devolver «'+c.cliente+'» ao painel antigo? Ele deixa de aparecer nas abas do CS Hub (a fase atual de cada trilha fica gravada).'))return false;
+  if(!confirm('Devolver «'+c.cliente+'»'+(c.grupo&&c.grupo.total>1?' (e as outras '+(c.grupo.total-1)+' unidades do grupo)':'')+' ao painel antigo? Ele deixa de aparecer nas abas do CS Hub (a fase atual de cada trilha fica gravada).'))return false;
   try{await apiPost('migrar-implantacao-hub',{id,migrar:false});toast('Projeto devolvido ao painel antigo.');aberto=null;await carregar();return true;}
   catch(e){if(e.message!=='sessao')toast(e.message,true);return false;}
 }
 function abrirDoHash(){
   const m=/projeto=([^&]+)/.exec(location.hash||'');
-  if(m&&cardPorId(decodeURIComponent(m[1])))abrirCard(decodeURIComponent(m[1]));
+  if(m&&(cardPorId(decodeURIComponent(m[1]))||grupoPorProjeto(decodeURIComponent(m[1]))))abrirCard(decodeURIComponent(m[1]));
 }
 
 // ── Gestão: projetos que ainda estão só no painel antigo ──
@@ -391,21 +410,48 @@ function antigosHtml(){
   if(session?.nivel!=='gestao')return '';
   const lista=(dados.naoMigrados||[]);
   return '<details class="antigos" id="antigos"'+(antigosAberto?' open':'')+'><summary>Projetos ainda no painel antigo <span class="dica">('+lista.length+' em aberto) · escolha quais passam a ser acompanhados aqui</span></summary>'
-    +'<div style="margin-top:10px"><input type="search" id="busca-antigos" placeholder="Buscar projeto…" style="min-height:32px;padding:5px 10px;border:1px solid var(--border-2);border-radius:7px;width:260px" oninput="buscaAntigos=this.value;renderAntigos()"></div>'
+    +'<div style="margin-top:10px"><input type="search" id="busca-antigos" placeholder="Buscar projeto…" style="min-height:32px;padding:5px 10px;border:1px solid var(--border-2);border-radius:7px;width:260px" oninput="buscaAntigos=this.value;renderAntigos()"> <button class="btn peq" type="button" onclick="sugerirGrupos()" title="Procura projetos abertos do mesmo cliente (mesmo CNPJ, mesma empresa ou nome parecido) para acompanhar em um cartão só">🏢 Sugerir grupos de CNPJs</button></div>'
+    +'<div class="sug-grupos oculto" id="sug-grupos"></div>'
     +'<div class="antigos-lista" id="antigos-lista"></div></details>';
 }
 function renderAntigos(){
   const el=document.getElementById('antigos-lista');if(!el)return;
   const lista=(dados.naoMigrados||[]).filter((p)=>!buscaAntigos||norm(p.cliente).includes(norm(buscaAntigos))).slice(0,60);
   el.innerHTML=lista.length?lista.map((p)=>'<div class="lin"><div class="nome">'+esc(p.cliente)+'<div class="meta">'
-      +(p.trilhas.map((t)=>NOME_TRILHA[t]).join(' + '))+' · ISM: '+(p.ism.length?esc(p.ism.join(', ')):'—')+' · GC: '+esc(p.csm||'—')+'</div></div>'
+      +(p.grupo?'🏢 '+(p.grupo.doGrupoTodo?'grupo de '+p.grupo.total+' CNPJs · ':'unidade de um grupo · '):'')+(p.trilhas.map((t)=>NOME_TRILHA[t]).join(' + '))+' · ISM: '+(p.ism.length?esc(p.ism.join(', ')):'—')+' · GC: '+esc(p.csm||'—')+'</div></div>'
       +'<button class="btn prim peq" type="button" onclick="migrar(\''+esc(p.id)+'\')">Migrar para o novo painel</button></div>').join('')
     :'<div style="color:var(--muted);padding:8px 0">Nenhum projeto encontrado.</div>';
+}
+// Grupos de CNPJs (matriz e filiais): a Gestão vê o que o sistema sugere juntar antes de migrar.
+let sugGrupos=[];
+const MOTIVO_GRUPO={mesmo_cnpj:'mesmo CNPJ',mesma_raiz:'mesma empresa (raiz do CNPJ)',nome_parecido:'nome parecido'};
+async function sugerirGrupos(){
+  const el=document.getElementById('sug-grupos');if(!el)return;
+  el.classList.remove('oculto');el.innerHTML='<div class="meta" style="padding:6px 0">Buscando…</div>';
+  try{const r=await apiGet('grupo-hub',{});sugGrupos=r.sugestoes||[];renderSugGrupos();}
+  catch(e){if(e.message!=='sessao')el.innerHTML='<div class="meta" style="padding:6px 0">Não foi possível buscar: '+esc(e.message)+'</div>';}
+}
+function renderSugGrupos(){
+  const el=document.getElementById('sug-grupos');if(!el)return;
+  el.classList.remove('oculto');
+  el.innerHTML=sugGrupos.length?sugGrupos.map((c,i)=>{
+    const prin=c.projetos.find((p)=>p.id===c.principalSugerido)||c.projetos[0];
+    return '<div class="lin"><div class="nome">'+esc(prin.cliente)+' <span class="selo azul">🏢 '+c.projetos.length+' projetos</span>'
+      +'<div class="meta">'+esc(MOTIVO_GRUPO[c.motivo]||c.motivo)+' · principal sugerido: '+esc(prin.cliente)+'<br>'+c.projetos.map((p)=>esc(p.cliente)+(p.cnpj?' ('+p.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5')+')':'')+' · GC: '+esc(p.csm||'—')).join('<br>')+'</div></div>'
+      +'<button class="btn prim peq" type="button" onclick="criarGrupoSug('+i+')">Criar grupo</button></div>';
+  }).join(''):'<div class="meta" style="padding:6px 0">Nenhum conjunto de projetos parecidos encontrado.</div>';
+}
+async function criarGrupoSug(i){
+  const c=sugGrupos[i];if(!c)return;
+  const prin=c.projetos.find((p)=>p.id===c.principalSugerido)||c.projetos[0];
+  if(!confirm('Criar um grupo com '+c.projetos.length+' projetos, tendo «'+prin.cliente+'» como principal?\n\nO gerente de contas de todas as unidades passa a ser o do principal ('+(prin.csm||'—')+').'))return;
+  try{await apiPost('grupo-hub',{op:'criar',ids:c.projetos.map((p)=>p.id),principalId:prin.id});toast('Grupo criado.');sugGrupos.splice(i,1);antigosAberto=true;await carregar();renderSugGrupos();}
+  catch(e){if(e.message!=='sessao')toast(e.message,true);}
 }
 document.addEventListener('toggle',(e)=>{if(e.target&&e.target.id==='antigos'){antigosAberto=e.target.open;if(antigosAberto)renderAntigos();}},true);
 async function migrar(id){
   const p=(dados.naoMigrados||[]).find((x)=>x.id===id);if(!p)return;
-  if(!confirm('Migrar «'+p.cliente+'» para o novo painel?\n\nDepois disso, a fase do projeto só muda pelo CS Hub (a página antiga continua mostrando o projeto, mas não permite mudar a fase). Dá para devolver ao painel antigo a qualquer momento.'))return;
+  if(!confirm('Migrar «'+p.cliente+'»'+(p.grupo?(p.grupo.doGrupoTodo?' e as outras '+(p.grupo.total-1)+' unidades do grupo':' (o grupo todo vai junto)'):'')+' para o novo painel?\n\nDepois disso, a fase do projeto só muda pelo CS Hub (a página antiga continua mostrando o projeto, mas não permite mudar a fase). Dá para devolver ao painel antigo a qualquer momento.'))return;
   try{await apiPost('migrar-implantacao-hub',{id,migrar:true});toast('Projeto migrado.');await carregar();}
   catch(e){if(e.message!=='sessao')toast(e.message,true);}
 }
@@ -438,7 +484,7 @@ document.addEventListener('keydown',(e)=>{if(e.key==='Escape'&&aberto&&!document
 document.addEventListener('click',(e)=>{const pop=document.getElementById('notif-pop');if(!pop.classList.contains('oculto')&&!pop.contains(e.target)&&!e.target.closest('.sino'))pop.classList.add('oculto');});
 
 HubProjeto.iniciar({
-  api,apiGet,apiPost,toast,session:()=>session,cardPorId,trilha:TRILHA,NOME_TRILHA,FASES,FASE_NOME,slaSelo,
+  api,apiGet,apiPost,toast,session:()=>session,cardPorId,grupoPorProjeto,trilha:TRILHA,NOME_TRILHA,FASES,FASE_NOME,slaSelo,
   recarregarQuadro:()=>carregar(),
   aoFechar:async()=>{aberto=null;await carregar();},
   voltarAoAntigo,

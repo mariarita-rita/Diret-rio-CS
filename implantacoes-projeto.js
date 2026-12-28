@@ -237,6 +237,8 @@ body.embutido .hp-view{top:0}
     const fase = c ? c.fase : null;
     const nomeTrilha = h.NOME_TRILHA[ctx.trilha];
     const outra = c && c.outra;
+    const gr = h.grupoPorProjeto ? h.grupoPorProjeto(p.id) : null;
+    const unidadeDoGrupo = gr ? gr.unidades.find((x) => x.id === p.id) : null;
     const selo = (cls, t, tit) => '<span class="selo ' + cls + '"' + (tit ? ' title="' + esc(tit) + '"' : '') + '>' + t + '</span>';
     const doTrilha = c ? c.itens.filter((i) => i.trilha === ctx.trilha) : [];
     const pendentes = doTrilha.filter((i) => !i.concluido).length;
@@ -264,18 +266,21 @@ body.embutido .hp-view{top:0}
       + selo('', '🧑‍💻 ' + (p.ism && p.ism.length ? esc(p.ism.join(', ')) : 'sem ISM'))
       + selo('', '🤝 ' + esc(p.csm || 'sem gerente de contas'))
       + (outra ? '<span class="selo roxo" title="Este projeto também é acompanhado em ' + esc(h.NOME_TRILHA[outra.trilha]) + '">🔗 ' + esc(h.NOME_TRILHA[outra.trilha]) + ': ' + esc(h.FASE_NOME[outra.fase] || outra.fase) + ' (' + outra.progresso.concluidos + '/' + outra.progresso.total + ')</span>' : '')
+      + (gr ? selo('azul', '🏢 Grupo · ' + gr.total + ' CNPJs', 'Matriz e filiais acompanhadas juntas: 1 cartão e 1 demanda no quadro') : '')
       + (ctx.projeto.temMensagemNova ? selo('amarelo', '💬 Mensagem nova do cliente') : '')
       + '</div>'
       + '<div class="hp-sub"><span><b>' + (c ? c.progresso.concluidos + ' de ' + c.progresso.total : '—') + '</b> itens de ' + esc(nomeTrilha) + ' entregues'
       + (jaFinal ? ' · trilha finalizada' : ' · a finalização só abre com todos entregues ou cancelados') + '</span>'
       + '<button class="btn peq prim" type="button" id="hp-finalizar" ' + (ctx.podeEditar && !pendentes && !jaFinal ? '' : 'disabled') + ' title="' + esc(jaFinal ? 'Esta trilha já está finalizada.' : motivoBloqueio) + '">'
       + (outra ? 'Finalizar trilha ' + esc(nomeTrilha) : 'Finalizar projeto') + '</button></div>'
+      + (gr && unidadeDoGrupo && !unidadeDoGrupo.principal ? '<div class="hp-aviso" style="margin:0 0 8px">🏢 Esta é uma <b>unidade do grupo</b>. Kickoff, cronograma, conversa e agenda ficam no projeto principal. <button class="hp-link" type="button" id="hp-grupo-principal">Abrir o principal</button></div>' : '')
       + '<div class="hp-abas" id="hp-abas"></div></div>'
       + '<div class="hp-corpo" id="hp-corpo"></div>';
 
     $('#hp-voltar').onclick = () => HP.fechar();
     $('#hp-link').onclick = async () => { const ok = await u.copiar(location.origin + location.pathname + '?trilha=' + ctx.trilha + '#projeto=' + encodeURIComponent(p.id)); u.toast(ok ? 'Link copiado.' : 'Não deu para copiar o link.', !ok); };
     if ($('#hp-renomear')) $('#hp-renomear').onclick = renomear;
+    if ($('#hp-grupo-principal')) $('#hp-grupo-principal').onclick = () => HP.abrir(gr.principalId, { trilha: ctx.trilha });
     if ($('#hp-voltar-antigo')) $('#hp-voltar-antigo').onclick = async () => { if (await h.voltarAoAntigo(ctx.id)) HP.fechar(); };
     if ($('#hp-excluir')) $('#hp-excluir').onclick = excluir;
     $('#hp-fase').onchange = async (ev) => { const nova = ev.target.value; if (!(await mudarFase(nova))) ev.target.value = fase; };

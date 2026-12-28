@@ -137,6 +137,7 @@ import { ACOES_PAINEL_ACOMPANHAMENTO, tratarPainelAcompanhamento } from './_lib/
 import { ACOES_PAINEL_RENOVACAO, tratarPainelRenovacao } from './_lib/renovacao-painel.js';
 import { ACOES_PLANEJAR_DIA, tratarPlanejarDia } from './_lib/planejar-dia.js';
 import { ACOES_PAINEL_IMPLANTACOES, sanearKickoff, tratarPainelImplantacoes, trilhaDoItem } from './_lib/implantacoes-hub.js';
+import { sanearGrupo } from './_lib/implantacoes-grupo.js';
 import { acaoCronogramaHub, sanearCronograma } from './_lib/cronograma.js';
 import { ACOES_IMPL_ANALISES, tratarImplAnalises } from './_lib/implantacoes-analises.js';
 import { ACOES_IMPL_SITUACAO, tratarImplSituacao } from './_lib/implantacoes-situacao.js';
@@ -2042,6 +2043,8 @@ async function obterImplantacaoAcao(req, res, sessao) {
       finalizacao: sanearFinalizacao(estadoProjeto.finalizacao),
       temMensagemNova: temMensagemNovaParaViewer(estadoProjeto, sessao),
       painelHub: estadoProjeto.painelHub === true,
+      // Grupo de implantação (matriz + filiais): só o vínculo; os dados do grupo vêm no card do Hub.
+      grupo: sanearGrupo(estadoProjeto.grupo),
       // Processo de kickoff (ver _lib/implantacoes-hub.js): null nos projetos que não entraram nele.
       kickoff: sanearKickoff(estadoProjeto.kickoff),
       cronograma: estadoProjeto.cronograma ? { status: (sanearCronograma(estadoProjeto.cronograma) || {}).status || null } : null,
