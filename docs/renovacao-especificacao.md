@@ -250,7 +250,9 @@ Saídas: Não aceitou (com card em Cancelamentos), Inadimplente fora do fluxo.
 - **Fechamento:** resultado da última conferência dos boletos (seção 8.1). Cada item abre a lista de
   clientes. Em "reajuste menor" e "não gerado", a gestão marca **Está certo** com o motivo (renegociação,
   retenção de imposto, vencimento combinado). O ok (`painel.boletoOk`) sai da contagem de pendências e deixa
-  de valer se o valor do boleto mudar ou se a data combinada passar. Ele não muda a etapa nem o incremento.
+  de valer se o valor do boleto mudar ou se a data combinada passar. Boleto menor com ok
+  e pago vai para Efetivado (se já tinha ido ao Financeiro) e soma no incremento: reajuste cheio na retenção
+  de imposto, só a diferença paga nos outros motivos. Desfazer o ok devolve a etapa.
   "Copiar pendências" leva os menores e os não gerados que já foram ao Financeiro, sem os que têm ok.
 - **MRR** previsto, aceito, negociado, enviado e efetivado, por plano e por regra.
 

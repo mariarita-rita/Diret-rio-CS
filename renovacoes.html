@@ -464,7 +464,7 @@ function indicadores(casos){
   const abriu=casos.filter((c)=>c.painel?.abriuEm);
   const respondeu=casos.filter((c)=>c.painel?.retorno||c.painel?.proposta||c.painel?.recusa);
   const enviados=casos.filter((c)=>['enviado ao financeiro','efetivado'].includes(c.status));
-  const pagos=casos.filter((c)=>c.painel?.boleto?.situacao==='pago_reajustado');
+  const pagos=casos.filter((c)=>c.painel?.boleto?.situacao==='pago_reajustado'||(c.status==='efetivado'&&Number.isFinite(c.painel?.boleto?.reajustePago)));
   const motivos={};for(const c of fora){const m=MOTIVO_NOME[c.painel?.recusa?.motivo]||c.motivo||'Sem motivo';motivos[m]=motivos[m]||{qtd:0,valor:0};motivos[m].qtd++;motivos[m].valor+=c.calc.atual;}
   return {
     base:casos.length,previsto:soma(ativos,(c)=>c.calc.final.reajuste),
@@ -577,11 +577,12 @@ function renderFechamento(casos){
   const porPag=casos.filter((c)=>c.painel?.aceitePor==='pagamento').length;
   const soma=(l)=>l.reduce((t,c)=>t+c.calc.final.reajuste,0);
   const pend=[...cont.gerado_sem_reajuste,...cont.pago_sem_reajuste];
+  const pagoOk=pend.filter((c)=>c.status==='efetivado'&&Number.isFinite(c.painel.boleto.reajustePago));
   const mesAtual=dados.meses.find((x)=>x.mes===mesSel);
   return `<div class="kvs" style="margin-bottom:10px"><div class="kv"><small>Incremento do mês ${dados.config.ultimaConferencia||cont.pago_reajustado.length||dados.casos.some((c)=>c.status==='efetivado')?'(boletos com reajuste pagos)':'(aceites)'}</small><b style="color:var(--green)">+${reais(mesAtual?.incremento)}</b></div></div><table>
     <tr ${abre('pagos',cont.pago_reajustado)}><td><b>Boleto com reajuste pago</b><br><span class="leve">vai para Efetivado e entra no MRR do fechamento</span></td><td class="num"><span class="selo verde">${cont.pago_reajustado.length} · +${reais(soma(cont.pago_reajustado))}</span></td></tr>
     <tr ${abre('pagamento',{length:porPag})}><td><b>Pagou o valor reajustado sem ter aceitado</b><br><span class="leve">conta como aceite; sem Forms vai para Apto, com Forms vai para Efetivado</span></td><td class="num"><span class="selo azul">${porPag}</span></td></tr>
-    <tr ${abre('menor',pend)}><td><b>Boleto gerado sem reajuste ou com reajuste menor</b><br><span class="leve">pendência para o Financeiro, com o valor certo</span></td><td class="num">${seloConferir(pend,'vermelho')}</td></tr>
+    <tr ${abre('menor',pend)}><td><b>Boleto gerado sem reajuste ou com reajuste menor</b><br><span class="leve">pendência para o Financeiro, com o valor certo${pagoOk.length?`. ${pagoOk.length} com ok e já pago${pagoOk.length===1?'':'s'}: +${reais(pagoOk.reduce((t,c)=>t+c.painel.boleto.reajustePago,0))} no incremento`:''}</span></td><td class="num">${seloConferir(pend,'vermelho')}</td></tr>
     <tr ${abre('a_vencer',cont.gerado_reajustado)}><td><b>Boleto com reajuste a vencer</b></td><td class="num"><span class="selo">${cont.gerado_reajustado.length}</span></td></tr>
     <tr ${abre('nao_gerado',cont.nao_gerado)}><td><b>Boleto ainda não gerado</b><br><span class="leve">${cont.nao_gerado.filter((c)=>foiAoFinanceiro(c)).length} de ${cont.nao_gerado.length} já tinham ido ao Financeiro</span></td><td class="num">${seloConferir(cont.nao_gerado,'amarelo')}</td></tr>
     <tr><td><b>Não verificado</b> <span class="leve">(falha na consulta, não conta como "não encontrado")</span></td><td class="num"><span class="selo">${nv}</span></td></tr>
@@ -593,7 +594,7 @@ const SIT_MENOR=['gerado_sem_reajuste','pago_sem_reajuste'];
 const LISTAS_BOLETO={
   pagos:{t:'Boleto com reajuste pago',f:(s)=>s==='pago_reajustado'},
   pagamento:{t:'Pagou o valor reajustado sem ter aceitado',f:(s,c)=>c.painel?.aceitePor==='pagamento'},
-  menor:{t:'Boleto sem reajuste ou com reajuste menor',f:(s)=>SIT_MENOR.includes(s),motivos:['Renegociação com o gerente de contas','Retenção de imposto','Outro motivo'],dica:'Se o valor menor estiver certo, marque "Está certo" e diga o motivo. O que ficar sem ok é pendência para o Financeiro.'},
+  menor:{t:'Boleto sem reajuste ou com reajuste menor',f:(s)=>SIT_MENOR.includes(s),motivos:['Renegociação com o gerente de contas','Retenção de imposto','Outro motivo'],dica:'Se o valor menor estiver certo, marque "Está certo" e diga o motivo. Com ok e já pago, o cliente vai para Efetivado e soma no incremento. O que ficar sem ok é pendência para o Financeiro.'},
   a_vencer:{t:'Boleto com reajuste a vencer',f:(s)=>s==='gerado_reajustado'},
   nao_gerado:{t:'Boleto ainda não gerado',f:(s)=>s==='nao_gerado',motivos:['Vencimento combinado para outra data','Outro motivo'],dica:'Se o vencimento foi combinado para depois, marque "Está certo" com a data. Se a data passar e o boleto não existir, o cliente volta para a lista.'},
 };
@@ -646,9 +647,13 @@ function confirmarOk(id,btn){
   if(motivo.startsWith('Vencimento')){if(!previsto){toast('Informe a data combinada.',true);return;}if(previsto<hojeIso()){toast('A data combinada já passou. Informe uma data futura.',true);return;}}
   gravarOk(id,{motivo,nota,...(motivo.startsWith('Vencimento')?{previsto}:{})},btn);
 }
+const contaNoMes=(c)=>c?.status!=='efetivado'?0:Number.isFinite(c.painel?.boleto?.reajustePago)?c.painel.boleto.reajustePago:c.calc.final.reajuste;
 async function gravarOk(id,ok,btn){
-  btn.disabled=true;const k=listaBol.k;
-  try{const r=await apiPost('salvar-renovacao',{id,boletoOk:ok});atualizarNaLista(r.caso);if(vista==='painel')render();toast(ok?'Marcado como certo.':'Ok desfeito.');
+  btn.disabled=true;const k=listaBol.k,antes=casoPorId(id),fechando=dados.config.ultimaConferencia||dados.casos.some((c)=>c.status==='efetivado');
+  try{const r=await apiPost('salvar-renovacao',{id,boletoOk:ok});
+    const mesAtual=dados.meses.find((x)=>x.mes===mesSel);if(mesAtual&&fechando)mesAtual.incremento=Math.round((mesAtual.incremento+contaNoMes(r.caso)-contaNoMes(antes))*100)/100;
+    atualizarNaLista(r.caso);if(vista==='painel')render();toast(!ok?'Ok desfeito.':r.caso.status==='efetivado'&&antes?.status!=='efetivado'?`Marcado como certo. Foi para Efetivado, +${reais(contaNoMes(r.caso))} no incremento.`:'Marcado como certo.');
+    if(mesAtual&&!fechando&&r.caso.status==='efetivado')carregar();
     if(listaBol?.k===k&&document.querySelector('.sub-lista')){listaBol.editando=null;desenharBoletos();}
   }catch(e){toast(e.message,true);btn.disabled=false;}
 }

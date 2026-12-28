@@ -518,6 +518,18 @@ export function okDoBoleto(boleto, pedido, por, agora = Date.now()) {
   return { ok: { tipo, motivo: pedido.motivo, nota, valor: tipo === 'menor' ? boleto.valor : null, previsto: tipo === 'nao_gerado' && previsto ? previsto : null, por, em: agora } };
 }
 
+const foiAoFinanceiro = (c) => c.status === ETAPA.enviado || c.status === ETAPA.efetivado || /^enviado/i.test(String(c.forms || ''));
+
+/**
+ * Boleto menor, já pago e com ok que ainda vale: o reajuste que conta no
+ * incremento. Na retenção de imposto o reajuste é cheio (o cliente paga o
+ * resto como imposto); nos outros motivos, só a diferença realmente paga.
+ */
+export function reajusteComOk(ok, boleto, calc) {
+  if (ok?.tipo !== 'menor' || boleto?.situacao !== 'pago_sem_reajuste' || Math.abs((ok.valor || 0) - boleto.valor) >= 0.01) return null;
+  return ok.motivo === 'Retenção de imposto' ? r2(calc.final.reajuste) : r2(Math.max(0, boleto.valor - calc.atual));
+}
+
 async function salvar(req, res, sessao) {
   const corpo = await corpoOuErro(req, res);
   if (!corpo) return undefined;
@@ -543,13 +555,27 @@ async function salvar(req, res, sessao) {
   else if (Number(corpo.negociado?.valor) > 0) painel.negociado = { valor: r2(corpo.negociado.valor), origem: 'manual', em: Date.now() };
 
   let notaOk = '';
+  let statusOk = null;
   if (corpo.boletoOk === null) {
+    if (painel.boletoOk?.etapaAntes && caso.status === ETAPA.efetivado) statusOk = painel.boletoOk.etapaAntes;
+    if (painel.boletoOk && painel.boleto) {
+      const { reajustePago, ...boleto } = painel.boleto;
+      if (boleto.situacao === 'pago_sem_reajuste') painel.boleto = boleto;
+    }
     if (painel.boletoOk) notaOk = `${assinatura(sessao)} desfez o ok do boleto.`;
     delete painel.boletoOk;
   } else if (corpo.boletoOk !== undefined) {
     const o = okDoBoleto(painel.boleto, corpo.boletoOk, assinatura(sessao));
     if (o.erro) return erro(res, 400, 'boleto_ok', o.erro);
     painel.boletoOk = o.ok;
+    const pago = foiAoFinanceiro(caso) ? reajusteComOk(o.ok, painel.boleto, calculoDoCaso({ ...caso, painel }, config)) : null;
+    if (pago !== null) {
+      painel.boleto = { ...painel.boleto, reajustePago: pago };
+      if (caso.status !== ETAPA.efetivado) {
+        painel.boletoOk.etapaAntes = caso.status;
+        statusOk = ETAPA.efetivado;
+      }
+    }
     notaOk = `${assinatura(sessao)} conferiu o boleto (${o.ok.tipo === 'menor' ? `gerado com ${brl(o.ok.valor)}` : 'ainda não gerado'}) e marcou como certo: ${[o.ok.motivo, o.ok.previsto ? `para ${o.ok.previsto.split('-').reverse().join('/')}` : '', o.ok.nota].filter(Boolean).join(' · ')}.`;
   }
 
@@ -583,7 +609,7 @@ async function salvar(req, res, sessao) {
     if (mudou.length) notaForms = `${assinatura(sessao)} (painel) editou o Forms Financeiro:\n${mudou.join('\n')}`.slice(0, 4000);
   }
 
-  let status = corpo.status ? String(corpo.status).toLowerCase() : null;
+  let status = corpo.status ? String(corpo.status).toLowerCase() : statusOk;
   if (status && !m.etapas.some((e) => e.nome === status)) return erro(res, 400, 'etapa_invalida', 'Etapa inválida.');
   const extra = {};
   if (status === ETAPA.apto && !ETAPAS_ACEITE.has(caso.status)) {
@@ -906,13 +932,25 @@ export function planejarConferencia(casos, porCliente, mes, config, agora = Date
     const calc = calculoDoCaso(c, config);
     const s = situacaoBoleto(boletosDoMes(porCliente.get(c.painel.clienteId), mes, calc.final.nova), calc.final.nova, vencimentoNoMes(c.painel.primeiroVencimento, mes), calc.atual);
     if (s.situacao === 'nao_gerado') resumo.semBoleto++;
-    if (s.situacao === 'gerado_sem_reajuste' || s.situacao === 'pago_sem_reajuste') resumo.pendencias++;
-    const painel = { ...c.painel, boleto: { ...s, verificadoEm: agora } };
+    const ok = c.painel.boletoOk;
+    const pagoComOk = foiAoFinanceiro(c) ? reajusteComOk(ok, s, calc) : null;
+    const okVale = ok?.tipo === 'menor' && Math.abs((ok.valor || 0) - (s.valor || 0)) < 0.01;
+    if ((s.situacao === 'gerado_sem_reajuste' || s.situacao === 'pago_sem_reajuste') && !okVale) resumo.pendencias++;
+    const painel = { ...c.painel, boleto: { ...s, ...(pagoComOk !== null ? { reajustePago: pagoComOk } : {}), verificadoEm: agora } };
     let status = null;
+    if (pagoComOk !== null) {
+      resumo.pagos++;
+      if (c.status !== ETAPA.efetivado) {
+        painel.boletoOk = { ...ok, etapaAntes: c.status };
+        status = ETAPA.efetivado;
+      }
+    } else if (ok?.etapaAntes && c.status === ETAPA.efetivado && s.situacao !== 'pago_reajustado') {
+      status = ok.etapaAntes; // o boleto mudou depois do ok: volta para conferir
+    }
     const extra = {};
     if (s.situacao === 'pago_reajustado') {
       resumo.pagos++;
-      const foiAoForms = c.status === ETAPA.enviado || c.status === ETAPA.efetivado || /^enviado/i.test(String(c.forms || ''));
+      const foiAoForms = foiAoFinanceiro(c);
       if (!ETAPAS_ACEITE.has(c.status) && c.status !== ETAPA.efetivado) {
         painel.aceitePor = painel.aceitePor || 'pagamento';
         painel.retorno = painel.retorno || { tipo: 'aceite', canal: 'pagamento', em: Date.parse(`${s.pagamento || s.vencimento}T12:00:00-03:00`) };
