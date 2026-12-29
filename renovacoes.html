@@ -554,9 +554,9 @@ function renderPainel(){
     </div>
   </div>
   <div class="grade2" style="grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)">
-    <div class="bloco"><h3>Não aceitaram · motivos <span class="dica">${k.naoAceitou} cliente${k.naoAceitou===1?'':'s'}</span><span class="dir"><button class="btn sec peq" type="button" onclick="filtrarEtapa('não aceitou')">Ver lista</button></span></h3>
+    <div class="bloco"><h3>Não aceitaram · motivos <span class="dica">${k.naoAceitou} cliente${k.naoAceitou===1?'':'s'}</span><span class="dir"><button class="btn ${recusasPendentes().length?'prim':'sec'} peq" type="button" ${k.naoAceitou?'':'disabled'} onclick="abrirRecusas()">${recusasPendentes().length?`Mandar aos gerentes (${recusasPendentes().length})`:'Ver lista'}</button></span></h3>
       ${motivos.length?`<div class="motivo-barras">${motivos.map(([n,v])=>`<div><span>${esc(n)}</span><i style="width:${Math.round(v.qtd/maxM*100)}%"></i><b>${v.qtd} · ${reais(v.valor)}</b></div>`).join('')}</div>`:'<div class="mini">Nenhuma recusa até agora.</div>'}
-      <div class="leve" style="margin-top:10px;font-size:11px">O valor é a mensalidade atual (o que pode ser perdido). Cada recusa vira um card em Cancelamentos com o gerente de contas, e continua contando aqui.</div>
+      <div class="leve" style="margin-top:10px;font-size:11px">O valor é a mensalidade atual (o que pode ser perdido). Quem recusa pela página vai sozinho para Cancelamentos. As recusas por outro canal você manda pelo botão acima. Todas continuam contando aqui.</div>
     </div>
     <div class="bloco"><h3>Fechamento · boletos <span class="dica">${conf?'conferido em '+dataHora(conf.em):parcial?'conferência incompleta':'ainda não conferido'}</span><span class="dir">${/fecha/.test(estado)?`<button class="btn sec peq" type="button" onclick="fecharMes(${estado!=='fechado'},this)">${estado==='fechado'?'Reabrir mês':'Marcar como fechado'}</button> `:''}<button class="btn prim peq" type="button" id="btn-conferir" ${conferindo?'disabled':''} onclick="atualizarBoletos()">${conferindo?'Conferindo em lotes…':parcial?'Continuar conferência':'Atualizar pelo LondriConnect'}</button></span></h3>
       ${parcial?`<div class="aviso">Conferência incompleta: ${parcial.feitos} de ${parcial.total} clientes. Os valores abaixo e o incremento do mês são parciais até ela terminar.</div>`:''}
@@ -674,6 +674,50 @@ async function moverCancelados(btn){
   try{await emLotes('cancelados-renovacao',{mes:mesSel},btn,(r)=>{feitos+=r.movidos||0;falhas=r.falhas||0;return r.movidos;});toast(`${feitos} cliente(s) movidos para "Não aceitou".${falhas?` ${falhas} não foram gravados: tente de novo.`:''}`,!!falhas);}
   catch(e){toast(e.message,true);}
   fecharCard();carregar();
+}
+// ── "Não aceitou" → painel de Cancelamentos ───────────────
+const CANAIS_RECUSA=['E-mail do marketing','WhatsApp','Ligação','Outro'];
+const recusaPendente=(c)=>c.status==='não aceitou'&&!c.cancelamentoUrl&&!c.jaCancelado&&!canceladoNoPortal(c);
+const recusasPendentes=()=>dados.casos.filter(recusaPendente);
+let recusaDe=null; // cliente com o formulário aberto na lista
+function formRecusa(c,cancelar,soMover){
+  const r=c.painel?.recusa||{};
+  return `<div class="campos" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+      <div class="campo"><label for="rec-canal">Por onde o cliente respondeu</label><select id="rec-canal">${CANAIS_RECUSA.map((x)=>`<option ${x===r.canal?'selected':''}>${x}</option>`).join('')}</select></div>
+      <div class="campo"><label for="rec-motivo">Motivo</label><select id="rec-motivo"><option value="">Escolha</option>${Object.entries(MOTIVO_NOME).map(([id,n])=>`<option value="${id}" ${id===r.motivo?'selected':''}>${n}</option>`).join('')}</select></div>
+    </div>
+    <div class="campo" style="margin-top:12px"><label for="rec-obs">O que o cliente disse</label><span class="leve">O gerente vê. Também aparece para o cliente se ele receber o link de confirmação do cancelamento.</span><textarea id="rec-obs" maxlength="1000" style="min-height:64px"></textarea></div>
+    <div class="linha-acoes"><button class="btn prim peq" type="button" onclick="mandarRecusa('${c.id}',this)">Mandar para Cancelamentos</button>${soMover?'<button class="btn sec peq" type="button" onclick="moverEtapa(this,true)">Só mover, sem mandar</button>':''}${cancelar?`<button class="btn sec peq" type="button" onclick="${cancelar}">Cancelar</button>`:''}</div>`;
+}
+async function mandarRecusa(id,btn){
+  const v=(x)=>document.getElementById(x).value.trim(),motivo=v('rec-motivo');
+  if(!motivo){toast('Escolha o motivo.',true);return;}
+  btn.disabled=true;btn.textContent='Mandando…';const doCard=!!aberto;
+  try{
+    const r=await apiPost('recusa-renovacao',{id,motivo,canal:v('rec-canal'),comentario:v('rec-obs')});
+    toast(`${r.existente?'Já havia um caso aberto: a recusa foi anotada nele':'Card criado em Cancelamentos'}. ${r.gerente?'Gerente: '+r.gerente+'.':'Sem gerente na Carteira: defina no painel de Cancelamentos.'}`);
+    recusaDe=null;await carregar();
+    if(doCard)abrirCard(id);else abrirRecusas();
+  }catch(e){toast(e.message,true);btn.disabled=false;btn.textContent='Mandar para Cancelamentos';}
+}
+function abrirRecusas(){
+  aberto=null;const l=dados.casos.filter((c)=>c.status==='não aceitou'),falta=l.filter(recusaPendente),foi=l.filter((c)=>c.cancelamentoUrl),canc=l.filter((c)=>!c.cancelamentoUrl&&!recusaPendente(c));
+  const motivo=(c)=>MOTIVO_NOME[c.painel?.recusa?.motivo]||c.motivo||'sem motivo';
+  const tab=(x,fim)=>`<div class="rola"><table class="tabela-email"><tbody>${x.map((c)=>`<tr><td><button class="link-cliente" type="button" onclick="abrirCard('${c.id}')">${esc(c.razao)}</button><br><span class="leve">${esc(motivo(c))}${c.gerente?' · '+esc(c.gerente):''}</span></td><td class="num">${reais(c.calc.atual)}/mês</td><td class="num">${fim(c)}</td></tr>${recusaDe===c.id?`<tr><td colspan="3">${formRecusa(c,'recusaDe=null;abrirRecusas()')}</td></tr>`:''}`).join('')}</tbody></table></div>`;
+  const bloco=(t,x,fim)=>x.length?`<h3 class="sub-lista" style="margin-top:18px">${t} · ${x.length}</h3>${tab(x,fim)}`:'';
+  document.getElementById('overlay').classList.remove('oculto');
+  document.getElementById('modal').innerHTML=`<div class="cab" style="padding-bottom:14px"><div class="cab-linha"><div><h2 id="titulo-card">Não aceitaram · ${esc(dados.rotulo)}</h2><div class="sub">O cliente vai para o painel de Cancelamentos, com o gerente de contas, e continua contando aqui na renovação.</div></div><div class="cab-dados"><button class="x" type="button" aria-label="Fechar" onclick="recusaDe=null;fecharCard()">✕</button></div></div></div>
+    <div class="corpo"><h3 class="sub-lista">Falta mandar ao gerente · ${falta.length}</h3>${falta.length?tab(falta,(c)=>recusaDe===c.id?'':`<button class="btn prim peq" type="button" onclick="recusaDe='${c.id}';abrirRecusas()">Mandar</button>`):'<div class="mini">Ninguém pendente.</div>'}
+    ${bloco('No painel de Cancelamentos',foi,(c)=>`<a class="btn sec peq" href="${esc(c.cancelamentoUrl)}" target="_blank" rel="noopener">Abrir no ClickUp</a>`)}
+    ${bloco('Já cancelados no LondriConnect, não precisam ir',canc,()=>'<span class="selo vermelho">Cancelado</span>')}</div>
+    <div class="rodape"><span class="msg"></span><a class="btn sec" href="/cancelamentos.html">Abrir Cancelamentos</a><button class="btn prim" type="button" onclick="recusaDe=null;fecharCard()">Fechar</button></div>`;
+}
+let recusaEd=false; // "Não aceitou" escolhido no card, antes de gravar
+function barraRecusa(){
+  const c=aberto.caso,daLista=dados.casos.find((x)=>x.id===c.id);
+  const pend=recusaPendente({...c,jaCancelado:daLista?.jaCancelado});
+  if(!pend&&!recusaEd)return '';
+  return `<div class="bloco" id="barra-recusa" style="margin-bottom:16px"><h3>${pend?'Não aceitou · falta mandar ao gerente de contas':'Cliente não aceitou a renovação'}</h3>${formRecusa(c,pend?'':'recusaEd=false;renderCard()',!pend)}</div>`;
 }
 // ── Envio dos Aptos ao Forms do Financeiro ───────────────
 const formsDuvida=(c)=>/^(enviando|conferir)/i.test(c.forms||'');
@@ -810,12 +854,13 @@ function cardHtml(c,perda){
   if(c.painel?.proposta&&c.status==='proposta do cliente')tags.push(`<span class="selo amarelo">${c.painel.contra?'Contraproposta '+reais(c.painel.contra.valor):'Propôs '+reais(c.painel.proposta.valor)}</span>`);
   if(c.painel?.inadimplencia?.parcelas)tags.push(`<span class="selo vermelho">${c.painel.inadimplencia.parcelas} em aberto</span>`);
   if(c.painel?.abriuEm&&SEM_RESPOSTA.has(c.status))tags.push('<span class="selo azul">Abriu o link</span>');
-  if(canceladoNoPortal(c))tags.push('<span class="selo vermelho">Cancelado</span>');
+  if(perda)tags.push(c.cancelamentoUrl?'<span class="selo azul">No Cancelamento</span>':c.jaCancelado||canceladoNoPortal(c)?'':'<span class="selo amarelo">Falta mandar ao gerente</span>');
+  if(c.jaCancelado||canceladoNoPortal(c))tags.push('<span class="selo vermelho">Cancelado</span>');
   if(c.painel?.os?.grupo)tags.push(`<span class="selo">Grupo · ${c.painel.os.grupo.empresas.length} empresas</span>`);
   if(c.painel?.diagnostico)tags.push('<span class="selo roxo">Quer diagnóstico</span>');
   const nova=c.status==='proposta do cliente'&&c.painel?.proposta&&!c.painel?.contra;
   return `<div class="card" onclick="abrirCard('${c.id}')">${nova?'<span class="novidade"></span>':''}<h5>${esc(c.razao)}</h5><div class="m">${esc(planoDe(c))} · ${reais(c.calc.atual)}${c.gerente?' · '+esc(c.gerente):''}</div>
-  ${perda?`<div class="v" style="color:var(--red)">${reais(c.calc.atual)} <small>/mês de mensalidade · → Cancelamentos</small></div>`:`<div class="v">+${reais(c.calc.final.reajuste)} <small>/mês de reajuste</small></div>`}
+  ${perda?`<div class="v" style="color:var(--red)">${reais(c.calc.atual)} <small>/mês de mensalidade</small></div>`:`<div class="v">+${reais(c.calc.final.reajuste)} <small>/mês de reajuste</small></div>`}
   <div class="tags">${tags.join('')}</div></div>`;
 }
 
@@ -1114,7 +1159,7 @@ async function abrirCard(id,aba){
     previaCalc=aberto.caso.calc;escolhaSalva=JSON.stringify(escolha);
     contatosEd=JSON.parse(JSON.stringify(aberto.caso.painel?.contatos||[]));
     abaCard=aba||(aberto.caso.status==='proposta do cliente'&&aberto.caso.painel?.proposta?'proposta':'reajuste');
-    respProp='aceitar';formsEd=false;prodEd=null;
+    respProp='aceitar';formsEd=false;prodEd=null;recusaEd=false;
     renderCard();
   }catch(e){md.innerHTML=`<div class="corpo">${esc(e.message)}</div><div class="rodape"><button class="btn" type="button" onclick="fecharCard()">Fechar</button></div>`;}
 }
@@ -1136,7 +1181,7 @@ function renderCard(){
   </div>
   <ol class="etapas">${['Validação','Pronto','WhatsApp','Proposta','Apto','Financeiro','Efetivado'].map((n,i)=>`<li class="${idx<0?'':i<idx?'feito':i===idx?'atual':''}">${n}</li>`).join('')}</ol>
   <div class="abas" role="tablist">${abas.map(([id,n])=>`<button class="aba" role="tab" type="button" aria-selected="${abaCard===id}" onclick="abaCard='${id}';renderCard()">${n}</button>`).join('')}</div></div>
-  <div class="corpo">${barraValidacao()}${({reajuste:abaReajuste,contatos:abaContatos,cliente:abaCliente,comunicacao:abaComunicacao,proposta:abaProposta,financeiro:abaFinanceiro}[abaCard]||abaReajuste)()}</div>
+  <div class="corpo">${barraRecusa()}${barraValidacao()}${({reajuste:abaReajuste,contatos:abaContatos,cliente:abaCliente,comunicacao:abaComunicacao,proposta:abaProposta,financeiro:abaFinanceiro}[abaCard]||abaReajuste)()}</div>
   <div class="rodape"><span class="msg">${esc(rodapeMsg())}</span>
     <select id="sel-etapa" class="btn sec" style="padding:0 8px">${dados.meta.etapas.map((e)=>`<option value="${esc(e.nome)}" ${e.nome===c.status?'selected':''}>${esc(NOME_ETAPA[e.nome]||e.nome)}</option>`).join('')}</select>
     <button class="btn sec" type="button" onclick="moverEtapa(this)">Mover etapa</button>
@@ -1296,11 +1341,12 @@ async function atualizarItens(btn){
   catch(e){toast(e.message,true);btn.disabled=false;}
 }
 function atualizarNaLista(caso){if(!dados)return;const i=dados.casos.findIndex((x)=>x.id===caso.id);if(i>=0){dados.casos[i]=caso;guardarCache();if(vista==='painel')renderQuadro();}}
-async function moverEtapa(btn){
-  const s=document.getElementById('sel-etapa').value;
+async function moverEtapa(btn,direto){
+  const s=direto?'não aceitou':document.getElementById('sel-etapa').value;
   if(s===aberto.caso.status)return;
+  if(s==='não aceitou'&&!direto&&!canceladoNoPortal(aberto.caso)){recusaEd=true;renderCard();document.getElementById('sel-etapa').value=s;document.querySelector('#modal .corpo').scrollTop=0;document.getElementById('rec-motivo').focus();return;}
   btn.disabled=true;
-  try{const r=await apiPost('salvar-renovacao',{id:aberto.caso.id,status:s});aberto.caso=r.caso;previaCalc=r.caso.calc;toast('Etapa alterada.');renderCard();carregar();}
+  try{const r=await apiPost('salvar-renovacao',{id:aberto.caso.id,status:s});aberto.caso=r.caso;previaCalc=r.caso.calc;recusaEd=false;toast('Etapa alterada.');renderCard();carregar();}
   catch(e){toast(e.message,true);btn.disabled=false;}
 }
 

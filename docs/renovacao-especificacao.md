@@ -148,6 +148,12 @@ O cliente recebe um link individual e assinado, no mesmo modelo de `confirmar-ca
      retenção, com o link entre os dois cards.
    - **Continua contando na renovação:** quantidade, mensalidade em risco, reajuste perdido e
      motivo (seção 10).
+   - **Recusa por outro canal** (e-mail do marketing, WhatsApp, ligação): a gestão manda pelo
+     bloco "Não aceitaram" ("Mandar aos gerentes") ou, no card, em Mover etapa → Não aceitou.
+     Informa canal, motivo e comentário. Se já houver caso aberto para o documento, a recusa vira
+     comentário nele. Quem está cancelado no LondriConnect não vai. A mesma lista mostra a recusa
+     pela página cujo card de cancelamento não pôde ser aberto na hora.
+   - Mês fechado: o card que já está em Não aceitou pode ser mandado, sem regravar etapa nem valores.
 
 ### 6.0 Apresentação antes da mensalidade
 

@@ -29,7 +29,7 @@ import {
   gravarCampo,
   listarComentarios,
 } from './clickup.js';
-import { formatarDoc, usuarioGerente } from './cancelamento.js';
+import { formatarDoc, registrarMencaoCancelamento, usuarioGerente } from './cancelamento.js';
 import { eventosDosCasos, JANELA_DIAS } from './notificacoes.js';
 import { celularDoChatHuggy } from './huggy.js';
 import { PARAMETROS_PADRAO, parametros, formatar } from './renovacao-calculo.js';
@@ -55,6 +55,7 @@ import {
   ETAPAS_ACEITE,
   ETAPAS_SEM_RESPOSTA,
   LISTA_RENOVACOES,
+  MOTIVOS,
   NOMES_CAMPOS,
   PREFIXO_CONFIG,
   TITULO_GRUPO,
@@ -96,7 +97,7 @@ export const ACOES_PAINEL_RENOVACAO = new Set([
   'obter-renovacao', 'salvar-renovacao', 'atualizar-itens-renovacao', 'link-renovacao', 'whatsapp-renovacao',
   'disparar-lote-renovacao', 'responder-proposta-renovacao', 'contatos-os-renovacao', 'atualizar-boletos-renovacao',
   'email-renovacao', 'enviar-email-renovacao', 'notificacoes-renovacao', 'previa-renovacao',
-  'enviar-forms-renovacao', 'lote-forms-renovacao', 'cancelados-renovacao',
+  'enviar-forms-renovacao', 'lote-forms-renovacao', 'cancelados-renovacao', 'recusa-renovacao',
 ]);
 
 const { brl, r2 } = formatar;
@@ -223,6 +224,7 @@ export function conferenciaParcial(casos, config) {
 const ETAPAS_EM_ABERTO = new Set([...ETAPAS_SEM_RESPOSTA, ETAPA.proposta, ETAPA.apto]);
 /** Meses finalizados antes de existir o botão "Marcar como fechado". */
 const FECHADOS_ATE = '2026-11';
+const mesFechado = (mes, config) => config.fechado ?? mes <= FECHADOS_ATE;
 
 /**
  * Situação do mês no cartão: a iniciar → fluxo rodando → em fechamento → fechado.
@@ -233,7 +235,7 @@ const FECHADOS_ATE = '2026-11';
 function estadoDoMes(casos, config, hoje = mesAtual()) {
   if (!casos.length) return 'a iniciar';
   const { mes } = casos[0];
-  if (config.fechado ?? mes <= FECHADOS_ATE) return 'fechado';
+  if (mesFechado(mes, config)) return 'fechado';
   if (!config.fluxoIniciado && !casos.some((c) => c.status === ETAPA.efetivado)) return 'a iniciar';
   return mes <= hoje && !casos.some((c) => ETAPAS_EM_ABERTO.has(c.status)) ? 'em fechamento' : 'fluxo rodando';
 }
@@ -271,11 +273,14 @@ async function listar(req, res) {
   const corte = somarMeses(atual, -3);
   const enviar = mesValido(pedido) ? [pedido] : lista.filter((x) => x >= corte || x === mes);
   const porMes = {};
+  // Quem já está cancelado no cadastro não precisa ir para os gerentes.
+  const recusas = todos.filter((c) => c.status === ETAPA.naoAceitou && enviar.includes(c.mes) && c.cnpj && !c.cancelamentoUrl);
+  const jaCancelados = recusas.length ? await docsCancelados(recusas.map((c) => c.cnpj)).catch(() => new Set()) : new Set();
   for (const x of enviar) {
     const config = configs[x] || {};
     const doMes = todos.filter((c) => c.mes === x);
     const compartilhado = marcarCompartilhados(doMes);
-    const casos = doMes.map((c) => projetar(c, config, compartilhado));
+    const casos = doMes.map((c) => ({ ...projetar(c, config, compartilhado), ...(c.status === ETAPA.naoAceitou && jaCancelados.has(c.cnpj) ? { jaCancelado: true } : {}) }));
     porMes[x] = {
       rotulo: rotuloMes(x),
       grupos: gruposDoMes(casos, config),
@@ -1194,6 +1199,62 @@ async function moverCancelados(req, res, sessao) {
   return res.status(200).json({ ok: true, movidos: lote.gravados, falhas: lote.falhas, restantes, esperarSegundos: restantes ? lote.esperar : 0 });
 }
 
+// ── "Não aceitou" → painel de Cancelamentos ──────────────────────────────
+
+const CANAIS_RECUSA = ['E-mail do marketing', 'WhatsApp', 'Ligação', 'Outro'];
+
+/**
+ * Recusa que não veio pela página do cliente (e-mail do marketing, conversa):
+ * registra o motivo e abre o card em Cancelamentos para o gerente de contas.
+ * Serve também para a recusa pela página cujo card não pôde ser aberto na hora.
+ * Card que já estava em "Não aceitou" (inclusive de mês fechado) não tem etapa
+ * nem valores regravados: só o motivo e o link do cancelamento.
+ */
+async function registrarRecusa(req, res, sessao) {
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  const r = await carregarOuErro(res, corpo.id);
+  if (!r) return undefined;
+  const { caso, m } = r;
+  const motivo = String(corpo.motivo || '');
+  if (!Object.hasOwn(MOTIVOS, motivo)) return erro(res, 400, 'motivo', 'Escolha o motivo.');
+  const canal = String(corpo.canal || '');
+  if (!CANAIS_RECUSA.includes(canal)) return erro(res, 400, 'canal', 'Informe por onde o cliente respondeu.');
+  const comentario = texto(corpo.comentario, 1000);
+  if (caso.cancelamentoUrl) return erro(res, 409, 'ja_enviado', 'Este cliente já está no painel de Cancelamentos.');
+  if (!caso.cnpj) return erro(res, 409, 'sem_documento', 'Este card está sem CNPJ/CPF: preencha no ClickUp antes de mandar.');
+  if (caso.status === ETAPA.efetivado) return erro(res, 409, 'efetivado', 'Este cliente já está efetivado.');
+  const config = await configDoMes(caso.mes, m);
+  const mover = caso.status !== ETAPA.naoAceitou;
+  if (mover && mesFechado(caso.mes, config)) return erro(res, 409, 'mes_fechado', 'Este mês está fechado: reabra o mês antes de mudar a etapa.');
+  const cancelados = await docsCancelados([caso.cnpj]).catch(() => null);
+  if (!cancelados) return erro(res, 502, 'londriconnect', 'Não foi possível consultar o LondriConnect agora. Tente de novo.');
+  if (cancelados.has(caso.cnpj)) return erro(res, 409, 'ja_cancelado', 'Este cliente já está cancelado no LondriConnect: não há o que reter.');
+
+  const quem = assinatura(sessao);
+  const canc = await registrarMencaoCancelamento({
+    doc: caso.cnpj,
+    motivo: `Não aceitou a renovação ${rotuloMes(caso.mes)} (resposta por: ${canal}). Motivo: ${MOTIVOS[motivo]}.${comentario ? ` Comentário: ${comentario}` : ''}`,
+    origem: 'interno',
+    setor: 'Renovação',
+    abertoPor: { nome: quem, email: 'renovacao@cs-hub' },
+  });
+  const agora = Date.now();
+  const anterior = caso.painel?.recusa || {};
+  const painel = { ...caso.painel, recusa: { ...anterior, motivo, canal, comentario: comentario || anterior.comentario || '', em: anterior.em || agora, por: quem, cancelamento: { id: canc.id, url: canc.url, em: agora } } };
+  const motivoId = opcaoPorNome(m.opcoes.motivo, MOTIVOS[motivo])?.id;
+  const nota = `${quem} (painel) mandou para Cancelamentos. Motivo: ${MOTIVOS[motivo]} (${canal}).${comentario ? `\nComentário: ${comentario}` : ''}\nCard em Cancelamentos: ${canc.url}`;
+  if (mover) {
+    await gravarCaso(caso, m, { painel, status: ETAPA.naoAceitou, config, extra: { cancelamentoUrl: canc.url, ...(motivoId ? { motivoId } : {}) }, autor: `${quem} (painel)`, comentario: nota });
+  } else {
+    await gravarCampo(caso.id, m.ids.painel, JSON.stringify(painel));
+    if (motivoId && m.ids.motivo) await gravarCampo(caso.id, m.ids.motivo, motivoId);
+    if (m.ids.cancelamento) await gravarCampo(caso.id, m.ids.cancelamento, canc.url);
+    await criarComentario(caso.id, nota).catch(() => {});
+  }
+  return res.status(200).json({ ok: true, url: canc.url, existente: canc.existente, gerente: canc.gerente });
+}
+
 // ── Envio dos Aptos ao Forms do Financeiro ───────────────────────────────
 
 /**
@@ -1471,6 +1532,7 @@ export async function tratarPainelRenovacao(req, res, sessao, acao) {
   if (post && acao === 'enviar-forms-renovacao') return enviarForms(req, res, sessao);
   if (post && acao === 'lote-forms-renovacao') return loteForms(req, res, sessao);
   if (post && acao === 'cancelados-renovacao') return moverCancelados(req, res, sessao);
+  if (post && acao === 'recusa-renovacao') return registrarRecusa(req, res, sessao);
   if (get && acao === 'email-renovacao') return listaEmail(req, res);
   if (get && acao === 'notificacoes-renovacao') return notificacoes(res, sessao);
   if (post && acao === 'previa-renovacao') return previa(req, res);
