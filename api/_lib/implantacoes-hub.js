@@ -44,6 +44,7 @@ import {
   LISTA_IMPLANTACOES_WAIPE,
   alertasDaTask,
   atualizarTask,
+  carteiraPorIdOuDocumento,
   contextoSemEstado,
   csmDaDescricaoImplantacao,
   diasUteisEntre,
@@ -757,6 +758,27 @@ async function conectarAgendaImplantacao(res, sessao) {
   return res.status(302).end();
 }
 
+/**
+ * Gerente de contas do cliente na Carteira CSM do ClickUp (fonte da verdade: o painel antigo só fazia rodízio manual).
+ * 1 chamada filtrada. Cliente fora da Carteira, sem gerente ou falha de leitura = null: a migração segue sem mexer no CSM.
+ */
+async function gerenteDaCarteira(estado) {
+  try {
+    const c = await carteiraPorIdOuDocumento({ idNucleo: estado.idNucleo, documento: estado.cnpj });
+    return String(c?.gerente || '').trim() || null;
+  } catch (e) {
+    console.error(`[implantacoes-hub] carteira falhou na migração: ${e?.status || e?.name}`);
+    return null;
+  }
+}
+
+/** Troca (ou cria) a linha "**CSM:**" do texto livre do projeto. */
+function comCsm(textoLivre, csm) {
+  return /\*{0,2}CSM:\*{0,2}\s*.+/.test(textoLivre)
+    ? textoLivre.replace(/(\*{0,2}CSM:\*{0,2}\s*).+/, (_, pre) => pre + csm)
+    : `**CSM:** ${csm}\n\n${textoLivre}`;
+}
+
 async function migrarHub(req, res, sessao) {
   res.setHeader('Cache-Control', 'no-store');
   if (sessao.nivel !== 'gestao') return erro(res, 403, 'somente_gestao', 'Só a Gestão escolhe os projetos do novo painel.');
@@ -783,16 +805,37 @@ async function migrarHub(req, res, sessao) {
       if (sanearGrupo(e.grupo)?.id === g.id) alvos.push({ pai: t, estado: e });
     }
   }
+  // Ao migrar, o gerente de contas passa a ser o da Carteira CSM (grupo: o do principal vale para todas as unidades).
+  const csmDaCarteira = new Map();
+  if (migrar) {
+    const principal = alvos.find((a) => sanearGrupo(a.estado.grupo)?.principal) || alvos[0];
+    const doGrupo = g ? await gerenteDaCarteira(principal.estado) : null;
+    for (const alvo of alvos) {
+      if (alvo.estado.etapaAtual === 'proposta') continue;
+      csmDaCarteira.set(alvo.pai.id, g ? doGrupo : await gerenteDaCarteira(alvo.estado));
+    }
+  }
+  const csm = { atualizados: [], semCarteira: [] };
   let n = 0;
   for (const alvo of alvos) {
     if (alvo.estado.etapaAtual === 'proposta') continue;
     const novoEstado = { ...alvo.estado, painelHub: migrar, painelHubEm: migrar ? (alvo.estado.painelHubEm || Date.now()) : null };
     if (!migrar) novoEstado.painelHubSoNovo = false;
     else if (soNoNovo !== null) novoEstado.painelHubSoNovo = soNoNovo;
-    await atualizarTask(alvo.pai.id, { markdown_description: stringifyWaipeState(alvo.pai.description, novoEstado) });
+    let descricao = alvo.pai.description;
+    if (migrar) {
+      const novo = csmDaCarteira.get(alvo.pai.id);
+      const atual = csmDaDescricaoImplantacao(alvo.pai.description);
+      if (!novo) csm.semCarteira.push(alvo.pai.id);
+      else if (novo !== atual) {
+        descricao = comCsm(contextoSemEstado(alvo.pai.description), novo);
+        csm.atualizados.push({ id: alvo.pai.id, de: atual || null, para: novo });
+      }
+    }
+    await atualizarTask(alvo.pai.id, { markdown_description: stringifyWaipeState(descricao, novoEstado) });
     n++;
   }
-  return res.status(200).json({ ok: true, migrado: migrar, soNoNovo: migrar ? (soNoNovo === null ? undefined : soNoNovo) : false, unidades: n });
+  return res.status(200).json({ ok: true, migrado: migrar, soNoNovo: migrar ? (soNoNovo === null ? undefined : soNoNovo) : false, unidades: n, ...(migrar ? { csm } : {}) });
 }
 
 async function moverFaseHub(req, res, sessao, deps) {
