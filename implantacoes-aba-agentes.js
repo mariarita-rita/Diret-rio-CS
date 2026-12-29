@@ -474,6 +474,8 @@
 
     esq.insertAdjacentHTML('beforeend',
       '<div class="hp-card"><h3>Painel de agentes <span class="dica">' + u.plural(total, 'agente', 'agentes') + ' · ' + nEnt + ' entregues · ' + nFila + ' na fila · ' + nVal + ' a validar' + (nCanc ? ' · ' + nCanc + ' cancelados' : '') + '</span></h3>'
+      + (edita ? '<div class="hp-acoes" style="margin-bottom:10px"><button class="btn peq prim" type="button" id="ag-add">+ Adicionar agente</button></div>' : '')
+      + (total ? '' : '<div class="hp-vazio">Nenhum agente definido ainda. Quando definir com o cliente, use «+ Adicionar agente».</div>')
       + '<div class="ag-grid">' + ags.map((a) => {
         const s = statusAgente(ctx, a), e = a.estrutura || {}, pg = progresso(a);
         const mostra = stValid(a) === 'validado' || entregue(p, a);
@@ -506,6 +508,7 @@
       b.onclick = (ev) => { ev.stopPropagation(); const a = ags.find((x) => x.id === b.dataset.fluxo); if (a) abrirFluxo(ctx, a); };
     });
     el.querySelectorAll('[data-etapa]').forEach((b) => { b.onclick = () => trocarEtapa(ctx, b.dataset.etapa); });
+    const addAg = el.querySelector('#ag-add'); if (addAg) addAg.onclick = () => abrirModalAdicionar(ctx);
     el.querySelectorAll('[data-camada]').forEach((cb) => {
       cb.onchange = async () => {
         const novo = Object.assign({}, p.camada1Checks, { [cb.dataset.camada]: cb.checked });
@@ -718,10 +721,51 @@
     renderComentarios(el.querySelector('#ag-coment'), ctx, a, resumirFluxo);
   }
 
+  // ── Adicionar agentes (projeto que só define a lista com o cliente depois) ───────────────────────────
+  function abrirModalAdicionar(ctx) {
+    const existentes = new Set(ctx.agentes.map((a) => String(a.nome || '').trim().toLowerCase()));
+    const m = HP.modal({
+      titulo: 'Adicionar agentes ao projeto', largura: 560,
+      corpo: '<div class="hp-campo"><label>Nome dos agentes (um por linha)</label><textarea class="hp-ta" id="ag-n-nomes" rows="6" maxlength="2400" placeholder="ex.: Cobrador Cordial&#10;Analista de Vendas Diário"></textarea></div>'
+        + '<div class="hp-campo"><label>Frente (opcional, vale para todos os agentes desta lista)</label><input class="hp-in" id="ag-n-frente" maxlength="120" placeholder="ex.: Vendas, Financeiro, Pós-venda"></div>'
+        + '<div class="hp-dica">Cada agente entra como «a validar»: frequência, canal e entrega se completam na etapa de Alinhamento, com o cliente. Cabem até 20 por vez.</div>',
+      botoes: [
+        { texto: 'Cancelar', aoClicar: ({ fechar }) => fechar() },
+        {
+          texto: 'Adicionar', classe: 'prim',
+          aoClicar: async ({ el: fundo, fechar, botao }) => {
+            const frente = semAspas(fundo.querySelector('#ag-n-frente').value).trim();
+            const vistos = new Set();
+            const nomes = semAspas(fundo.querySelector('#ag-n-nomes').value).split('\n').map((x) => x.trim().replace(/\s+/g, ' ')).filter((x) => {
+              const k = x.toLowerCase(); if (!x || vistos.has(k)) return false; vistos.add(k); return true;
+            });
+            if (!nomes.length) { u.toast('Escreva o nome de pelo menos um agente.', true); return; }
+            if (nomes.length > 20) { u.toast('Adicione no máximo 20 agentes por vez.', true); return; }
+            const repetidos = nomes.filter((n) => existentes.has(n.toLowerCase()));
+            if (repetidos.length) { u.toast('Já existe no projeto: ' + repetidos.join(', ') + '.', true); return; }
+            botao.disabled = true; botao.textContent = 'Adicionando…';
+            try {
+              const r = await u.apiPost('adicionar-agente-implantacao', { id: ctx.projeto.id, agentes: nomes.map((nome) => (frente ? { nome, frente } : { nome })) });
+              fechar();
+              const n = (r && r.ids ? r.ids.length : nomes.length);
+              u.toast(n === 1 ? 'Agente adicionado.' : n + ' agentes adicionados.');
+              await ctx.recarregar({ aba: true });
+            } catch (e) {
+              if (e.message !== 'sessao') u.toast(u.erro(e), true);
+              botao.disabled = false; botao.textContent = 'Adicionar';
+            }
+          },
+        },
+      ],
+    });
+    const ta = m.el.querySelector('#ag-n-nomes'); if (ta) ta.focus();
+  }
+  HP.componentes.agentes = { adicionar: abrirModalAdicionar };
+
   // ── Registro da aba ─────────────────────────────────────────────────────────
   HP.registrarAba({
     id: 'agentes', titulo: 'Agentes Waipe', icone: '🤖', ordem: 25,
-    visivel: (ctx) => ctx.agentes.length > 0,
+    visivel: (ctx) => ctx.agentes.length > 0 || podeEditar(ctx), // sem agente ainda, a aba existe para quem edita: é por ela que se adiciona
     badge: (ctx) => { const v = ctx.agentes.filter((a) => stValid(a) === 'validado').length; return ctx.agentes.length ? v + '/' + ctx.agentes.length : null; },
     render: async (el, ctx, params) => {
       const a = params && params.agenteId ? ctx.agentes.find((x) => x.id === params.agenteId) : null;

@@ -383,7 +383,7 @@ export function depsCronograma() {
 // Painel de Implantacoes (novo e antigo) e tudo que gira em torno dele: token proprio (CLICKUP_API_KEY_ISM).
 const ACOES_AREA_ISM = new Set([
   'listar-implantacoes', 'listar-indicadores-snapshot', 'obter-implantacao', 'criar-implantacao', 'obter-negocio-moskit',
-  'definir-gerente-contas', 'atualizar-implantacao', 'renomear-implantacao', 'adicionar-item-implantacao', 'atualizar-agente',
+  'definir-gerente-contas', 'atualizar-implantacao', 'renomear-implantacao', 'adicionar-item-implantacao', 'adicionar-agente-implantacao', 'atualizar-agente',
   'comentar-implantacao', 'atualizar-fluxo-implantacao', 'listar-comentarios', 'excluir-comentario-implantacao',
   'marcar-comentario-implantacao', 'excluir-implantacao', 'anexar-arquivo-implantacao', 'salvar-proposta-implantacao',
   'confirmar-fechamento-implantacao', 'listar-reservas', 'compromissos-hoje', 'criar-reserva', 'atualizar-reserva',
@@ -485,6 +485,9 @@ async function tratarRequisicao(req, res) {
     if (req.method === 'POST' && acao === 'adicionar-item-implantacao') {
       return await adicionarItemImplantacaoAcao(req, res, sessao);
     }
+    if (req.method === 'POST' && acao === 'adicionar-agente-implantacao') {
+      return await adicionarAgenteImplantacaoAcao(req, res, sessao);
+    }
     if (req.method === 'POST' && acao === 'atualizar-agente') return await atualizarAgenteAcao(req, res, sessao);
     if (req.method === 'POST' && acao === 'comentar-implantacao') return await comentarImplantacaoAcao(req, res, sessao);
     if (req.method === 'POST' && acao === 'atualizar-fluxo-implantacao') return await atualizarFluxoImplantacaoAcao(req, res, sessao);
@@ -551,7 +554,7 @@ async function tratarRequisicao(req, res) {
       'carteira', 'busca', 'metas', 'cliente', 'set-field', 'log-proposta',
       'listar-implantacoes', 'listar-indicadores-snapshot', 'obter-implantacao', 'criar-implantacao',
       'obter-negocio-moskit', 'definir-gerente-contas',
-      'atualizar-implantacao', 'renomear-implantacao', 'adicionar-item-implantacao',
+      'atualizar-implantacao', 'renomear-implantacao', 'adicionar-item-implantacao', 'adicionar-agente-implantacao',
       'atualizar-agente', 'comentar-implantacao', 'atualizar-fluxo-implantacao',
       'listar-comentarios', 'excluir-comentario-implantacao', 'marcar-comentario-implantacao', 'excluir-implantacao',
       'anexar-arquivo-implantacao', 'salvar-proposta-implantacao',
@@ -3122,6 +3125,86 @@ async function adicionarItemImplantacaoAcao(req, res, sessao) {
   });
 
   return res.status(200).json({ ok: true, id: novoId });
+}
+
+/**
+ * POST ?action=adicionar-agente-implantacao { id, agentes: [{ nome, frente?, frequencia?, canal?, publico?, entrega?, sistemas?, prereq? }] }
+ * — cria agentes Waipe (subtasks) num projeto já existente. Serve para o projeto que nasceu sem a lista de agentes e só a
+ * define com o cliente depois (ex.: Waipe + Deploy aberto antes da reunião de escopo). Cada agente nasce "pendente"
+ * (a validar no Alinhamento), com o(s) ISM do projeto; a fila (`prioridade`) e os concluídos não mudam. Só soma ao
+ * `agentesTotal` o que foi realmente criado, mesmo se o ClickUp falhar no meio.
+ */
+async function adicionarAgenteImplantacaoAcao(req, res, sessao) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!podeEscrever(sessao)) {
+    return erro(res, 403, 'somente_leitura', 'Seu perfil tem acesso somente de leitura.');
+  }
+
+  let corpo;
+  try {
+    corpo = await lerCorpo(req);
+  } catch (e) {
+    if (e instanceof ErroCorpo) return erro(res, 400, 'corpo_invalido', e.message);
+    throw e;
+  }
+
+  if (!taskIdValido(corpo.id)) {
+    return erro(res, 400, 'task_invalida', 'id inválido.');
+  }
+  const vistos = new Set();
+  const novos = (Array.isArray(corpo.agentes) ? corpo.agentes : []).map(sanearAgente).filter((a) => {
+    if (!a) return false;
+    const chave = a.nome.toLowerCase();
+    if (vistos.has(chave)) return false;
+    vistos.add(chave);
+    return true;
+  });
+  if (!novos.length) return erro(res, 400, 'agentes_invalidos', 'Informe o nome de pelo menos um agente.');
+  if (novos.length > MAX_AGENTES) return erro(res, 400, 'limite_itens', `Adicione no máximo ${MAX_AGENTES} agentes por vez.`);
+
+  const resolvido = await resolverImplantacao(corpo.id);
+  if (!resolvido) return erro(res, 404, 'nao_encontrado', 'Projeto não encontrado.');
+  const { tarefa, projeto } = resolvido;
+  if (tarefa.id !== projeto.id) {
+    return erro(res, 400, 'task_invalida', 'Adicione o agente a partir da task do projeto, não de uma subtask.');
+  }
+
+  const csm = csmDaDescricaoImplantacao(projeto.description);
+  if (sessao.nivel === 'csm' && !pertenceAoCsm(csm, sessao.csm)) {
+    return erro(res, 403, 'fora_da_carteira', 'Este projeto não está na sua carteira.');
+  }
+
+  const estadoAtual = parseWaipeState(projeto.description);
+  const totalAtual = Number.isFinite(estadoAtual.agentesTotal) ? estadoAtual.agentesTotal : 0;
+  if (totalAtual + novos.length > MAX_AGENTES + MAX_OUTRAS_SOLUCOES) {
+    return erro(res, 400, 'limite_itens', 'Este projeto já atingiu o limite de itens.');
+  }
+
+  const ism = sanearAssignees(ismIdsDoProjeto(projeto, estadoAtual));
+  const ids = [];
+  let falha = null;
+  for (const estrutura of novos) {
+    try {
+      const subtask = await criarSubtaskAgente(projeto.id, {
+        name: estrutura.nome,
+        markdown_description: stringifyWaipeState(descricaoAgente(estrutura), {
+          tipo: 'agente', estrutura, buildChecks: {}, testChecks: {}, entregaChecks: {}, prereqChecks: {}, diagnostico: {},
+          validacao: { status: 'pendente', motivo: '' },
+        }),
+        assignees: ism,
+      });
+      ids.push(subtask.id);
+    } catch (e) { falha = e; break; }
+  }
+
+  if (ids.length) {
+    await atualizarTask(projeto.id, {
+      markdown_description: stringifyWaipeState(projeto.description, { ...estadoAtual, agentesTotal: totalAtual + ids.length }),
+    });
+    if (projeto.status?.status === 'pendente') await atualizarTask(projeto.id, { status: 'in progress' }).catch(() => {});
+  }
+  if (falha) throw falha;
+  return res.status(200).json({ ok: true, ids });
 }
 
 async function iniciarConversaUmblerAcao(req, res, sessao) {

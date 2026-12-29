@@ -209,7 +209,8 @@
         + '<span class="hp-dica">' + (editavel ? 'itens desta trilha — você acompanha e edita' : 'acompanhado por outro ISM — somente leitura') + '</span></h3>'
         + (solucoes.length ? solucoes.map((o) => cardSolucao(o, editavel && edita, estaAberto(ctx.id, o.id, editavel ? abrirPorPadrao : false), ctx.id)).join('')
           : (comAgentes ? '' : '<div class="hp-vazio">Nenhum item nesta trilha ainda.' + (edita ? ' Use «+ Adicionar item».' : '') + '</div>'))
-        + (comAgentes ? '<h3 class="it-tit" style="margin-top:14px">Agentes Waipe <span class="hp-dica">' + u.plural(ctx.agentes.length, 'agente', 'agentes') + '</span></h3>' + agentesHtml(ctx, editavel && edita) : '')
+        + (comAgentes ? '<h3 class="it-tit" style="margin-top:14px">Agentes Waipe <span class="hp-dica">' + u.plural(ctx.agentes.length, 'agente', 'agentes') + '</span></h3>' + agentesHtml(ctx, editavel && edita)
+          : (trilha === 'waipe' && editavel && edita ? '<div class="hp-vazio" style="margin-top:10px">Nenhum agente Waipe definido ainda. Quando definir com o cliente, use «+ Adicionar agente».</div>' : ''))
         + '</div>';
     };
 
@@ -217,7 +218,7 @@
       (g ? seletorModo(ctx, g, 'este') : '')
       + (!edita ? '<div class="hp-aviso">👁️ <b>Somente visualização.</b> ' + (ctx.somenteLeitura ? 'Este projeto está ' + (ctx.projeto.csm ? 'na carteira de <b>' + esc(ctx.projeto.csm) + '</b>' : 'sem gerente de contas definido') + '. Só o gerente responsável edita os itens.' : 'O seu perfil só consulta os itens.') + '</div>' : '')
       + '<div class="it-topo"><h3>Itens e agentes do projeto</h3><span class="hp-dica">cada item tem a própria jornada e checklist</span>'
-      + '<span class="dir">' + (edita ? '<button class="btn prim" type="button" id="it-add">+ Adicionar item</button>' : '') + '</span></div>'
+      + '<span class="dir">' + (edita && ctx.trilha === 'waipe' ? '<button class="btn sec" type="button" id="it-add-ag">+ Adicionar agente</button> ' : '') + (edita ? '<button class="btn prim" type="button" id="it-add">+ Adicionar item</button>' : '') + '</span></div>'
       + grupo(aqui, solucoesAqui, true)
       + grupo(outra, solucoesOutra, false);
 
@@ -407,6 +408,8 @@
 
     const add = el.querySelector('#it-add');
     if (add && !(extra && extra.buscar)) add.onclick = () => abrirModalAdicionar(ctx);
+    const addAg = el.querySelector('#it-add-ag');
+    if (addAg && HP.componentes.agentes) addAg.onclick = () => HP.componentes.agentes.adicionar(ctx);
   }
 
   // ── Adicionar item ──────────────────────────────────────────────────────────
