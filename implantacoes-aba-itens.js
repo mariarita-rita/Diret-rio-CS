@@ -64,7 +64,7 @@
   const lembrar = (projetoId, itemId, v) => { if (!abertos.has(projetoId)) abertos.set(projetoId, new Map()); abertos.get(projetoId).set(itemId, v); };
 
   // Mesma regra do servidor (trilhaDoItem em api/_lib/implantacoes-hub.js).
-  const trilhaDe = (i) => (i.tipo === 'solucao' && !/^\s*(waipe|deploy)/i.test(i.produto || '') ? 'padrao' : 'waipe');
+  const trilhaDe = (i) => (i.tipo === 'solucao' && !/^\s*(waipe|deploy)/i.test(i.produto || '') && !(/^\s*treinamento/i.test(i.produto || '') && /^\s*(waipe|deploy)/i.test(i.planoSugerido || '')) ? 'padrao' : 'waipe');
   const nomeTrilha = (t) => HP.host.NOME_TRILHA[t] || t;
   const semAspas = (s) => String(s || '').replace(/"/g, "'"); // aspas retas corrompem o estado salvo no ClickUp
 

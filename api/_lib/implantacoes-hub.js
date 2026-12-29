@@ -144,7 +144,17 @@ export function camposDaTrilha(trilha, trilhasDoProjeto) {
  */
 export function trilhaDoItem(estadoItem) {
   if (!estadoItem || estadoItem.tipo !== 'solucao') return 'waipe';
-  return /^\s*(waipe|deploy)/i.test(String(estadoItem.produto || '')) ? 'waipe' : 'padrao';
+  return solucaoEhDaTrilhaWaipe(estadoItem.produto, estadoItem.planoSugerido) ? 'waipe' : 'padrao';
+}
+
+/**
+ * Solução da trilha Waipe/Deploy: produto que começa com "Waipe" ou "Deploy", ou treinamento cujo plano é de
+ * Waipe/Deploy (ex.: produto "Treinamento" + plano "Deploy 1" = "Treinamento — Deploy 1"). Treinamento de
+ * Gestor/Simplaz continua na trilha padrão. Mesma regra nos arquivos do front (itens, andamento).
+ */
+export function solucaoEhDaTrilhaWaipe(produto, planoSugerido) {
+  const waipeOuDeploy = (t) => /^\s*(waipe|deploy)/i.test(String(t || ''));
+  return waipeOuDeploy(produto) || (/^\s*treinamento/i.test(String(produto || '')) && waipeOuDeploy(planoSugerido));
 }
 
 /** Item concluído = solução entregue/cancelada ou agente validado/cancelado (mesmo critério de todosItensConcluidos). */

@@ -233,7 +233,7 @@
     const linhas = ctx.itens.map((i) => {
       const fase = i.tipo === 'solucao' ? i.fase : (i.validacao && i.validacao.status) || 'pendente';
       const rot = i.tipo === 'solucao' ? (FASE_ITEM[fase] || fase) : ({ pendente: 'Pendente', validado: 'Validado', cancelado: 'Cancelado' }[fase] || fase);
-      const trilha = (i.tipo === 'solucao' && !/^\s*(waipe|deploy)/i.test(i.produto || '')) ? 'padrao' : 'waipe';
+      const trilha = (i.tipo === 'solucao' && !/^\s*(waipe|deploy)/i.test(i.produto || '') && !(/^\s*treinamento/i.test(i.produto || '') && /^\s*(waipe|deploy)/i.test(i.planoSugerido || ''))) ? 'padrao' : 'waipe';
       return '<tr><td>' + esc(i.tipo === 'solucao' ? i.produto + (i.planoSugerido ? ' — ' + i.planoSugerido : '') : i.nome) + (i.tipo === 'agente' ? ' <span class="hp-dica">(agente)</span>' : '') + '</td>'
         + '<td><span class="selo ' + (faseCor[fase] || '') + '">' + esc(rot) + '</span></td><td>' + progressoItem(i) + '</td><td class="hp-dica">' + esc(HP.host.NOME_TRILHA[trilha]) + '</td></tr>';
     }).join('');

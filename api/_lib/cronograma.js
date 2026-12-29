@@ -585,7 +585,7 @@ function planoDoProjeto(subtasks) {
   for (const t of subtasks || []) {
     const e = parseWaipeState(t.description);
     if (e.tipo !== 'solucao') continue;
-    if (/^\s*(waipe|deploy)/i.test(String(e.produto || ''))) continue;
+    if (/^\s*(waipe|deploy)/i.test(String(e.produto || '')) || (/^\s*treinamento/i.test(String(e.produto || '')) && /^\s*(waipe|deploy)/i.test(String(e.planoSugerido || '')))) continue;
     const nome = [texto(e.produto, 60), texto(e.planoSugerido, 60)].filter(Boolean).join(' ');
     if (nome && !nomes.includes(nome)) nomes.push(nome);
   }

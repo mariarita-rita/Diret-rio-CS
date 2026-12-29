@@ -136,7 +136,7 @@ import { ACOES_PAINEL_CANCELAMENTO, tratarPainelCancelamento } from './_lib/canc
 import { ACOES_PAINEL_ACOMPANHAMENTO, tratarPainelAcompanhamento } from './_lib/acompanhamento-painel.js';
 import { ACOES_PAINEL_RENOVACAO, tratarPainelRenovacao } from './_lib/renovacao-painel.js';
 import { ACOES_PLANEJAR_DIA, tratarPlanejarDia } from './_lib/planejar-dia.js';
-import { ACOES_PAINEL_IMPLANTACOES, sanearKickoff, tratarPainelImplantacoes, trilhaDoItem } from './_lib/implantacoes-hub.js';
+import { ACOES_PAINEL_IMPLANTACOES, sanearKickoff, solucaoEhDaTrilhaWaipe, tratarPainelImplantacoes, trilhaDoItem } from './_lib/implantacoes-hub.js';
 import { itemCobertoPeloGrupo, sanearGrupo } from './_lib/implantacoes-grupo.js';
 import { acaoCronogramaHub, sanearCronograma } from './_lib/cronograma.js';
 import { ACOES_IMPL_ANALISES, tratarImplAnalises } from './_lib/implantacoes-analises.js';
@@ -2198,7 +2198,7 @@ export async function criarProjetoImplantacao({
   // Processo de kickoff: só projeto novo que tem algum item da trilha padrão (ERP/treinamento); projeto só de
   // Waipe/Deploy tem estrutura e SLA próprios e fica de fora.
   const entraNoKickoff = projetoNovo && !finalizado
-    && solucoes.some((s) => !/^\s*(waipe|deploy)/i.test(String(s?.produto || '')));
+    && solucoes.some((s) => !solucaoEhDaTrilhaWaipe(s?.produto, s?.planoSugerido));
   // Calculadas uma vez só e reaproveitadas nos dois stringifyWaipeState
   // abaixo (criação + o follow-up de finalização) — senão dois
   // `Date.now()` em momentos diferentes da mesma criação divergiam por
