@@ -46,6 +46,7 @@ import {
   atualizarTask,
   carteiraPorIdOuDocumento,
   contextoSemEstado,
+  criarComentario,
   csmDaDescricaoImplantacao,
   diasUteisEntre,
   internaDaDescricaoReserva,
@@ -61,7 +62,7 @@ import {
   stringifyWaipeState,
 } from './clickup.js';
 
-export const ACOES_PAINEL_IMPLANTACOES = new Set(['implantacoes-hub', 'migrar-implantacao-hub', 'mover-fase-hub', 'kickoff-hub', 'grupo-hub', 'planejar-implantacao-opcoes', 'planejar-implantacao', 'conectar-agenda-implantacao']);
+export const ACOES_PAINEL_IMPLANTACOES = new Set(['implantacoes-hub', 'migrar-implantacao-hub', 'mover-fase-hub', 'kickoff-hub', 'grupo-hub', 'unificar-projetos-hub', 'planejar-implantacao-opcoes', 'planejar-implantacao', 'conectar-agenda-implantacao']);
 
 export const TRILHAS = ['padrao', 'waipe'];
 const NIVEIS_LEITURA = new Set(['gestao', 'csm', 'ism', 'csq']);
@@ -413,6 +414,7 @@ export function construirCardsHub({ tasks, trilha, sessao, agora = Date.now(), d
 
   for (const it of analises) {
     const { p, a } = it;
+    if (a.estado.unificadoCom) continue; // projeto encerrado porque foi unificado a outro: o cartão é o do destino
     const aberto = (p.status?.status || '') !== 'concluído';
     if (!a.estado.painelHub) {
       if (aberto) {
@@ -1228,6 +1230,122 @@ async function grupoOperar(req, res, sessao, deps) {
   return res.status(200).json({ ok: true, csm, alteradas: n });
 }
 
+// ── Unificar dois projetos do mesmo cliente ─────────────────────────────────
+
+const vazio = (v) => v == null || v === '' || (Array.isArray(v) ? v.length === 0 : (typeof v === 'object' && !Object.values(v).some((x) => !vazio(x))));
+const soDigitos = (v) => String(v || '').replace(/\D/g, '');
+
+/**
+ * POST ?action=unificar-projetos-hub { origemId, destinoId, entregarItemIds?, simular? } — só Gestão.
+ * Cliente que fechou um projeto (ex.: Waipe) e depois contratou outro serviço (ex.: Deploy): os itens (agentes e soluções) do projeto
+ * de origem passam para o de destino, que passa a ser o único. Cada item continua o mesmo (mesmo id): comentários, reuniões e
+ * histórico ficam com ele. Junto vão a lista de concluídos, a ordem dos agentes e os dados do cliente que o destino não tem.
+ * A origem é encerrada (concluída no ClickUp) e some dos dois painéis, com comentário nas duas pontas.
+ * Os anexos do card ficam no projeto encerrado (o ClickUp não move anexo entre cards): o comentário do destino aponta para ele.
+ * `entregarItemIds`: itens do DESTINO que já foram entregues no projeto de origem (ex.: Waipe Enterprise). `simular`: só mostra o plano.
+ * Pode ser repetida: se o ClickUp limitar no meio, a repetição continua de onde parou.
+ */
+async function unificarProjetosHub(req, res, sessao) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (sessao.nivel !== 'gestao') return erro(res, 403, 'somente_gestao', 'Só a Gestão unifica projetos.');
+  const corpo = await corpoJson(req, res);
+  if (!corpo) return undefined;
+  const origemId = String(corpo.origemId || ''), destinoId = String(corpo.destinoId || '');
+  const entregarIds = [...new Set((Array.isArray(corpo.entregarItemIds) ? corpo.entregarItemIds : []).map(String))];
+  if (![origemId, destinoId, ...entregarIds].every(taskIdValido)) return erro(res, 400, 'task_invalida', 'id inválido.');
+  if (origemId === destinoId) return erro(res, 400, 'mesmo_projeto', 'Origem e destino são o mesmo projeto.');
+  const simular = corpo.simular === true;
+
+  const [o, d] = await Promise.all([
+    obterTaskComSubtasks(origemId).catch(() => ({ pai: null })),
+    obterTaskComSubtasks(destinoId).catch(() => ({ pai: null })),
+  ]);
+  const projetoValido = (x) => x.pai && String(x.pai.list?.id || '') === LISTA_IMPLANTACOES_WAIPE && !x.pai.parent;
+  if (!projetoValido(o) || !projetoValido(d)) return erro(res, 404, 'nao_encontrado', 'Projeto não encontrado.');
+  const eO = parseWaipeState(o.pai.description), eD = parseWaipeState(d.pai.description);
+
+  // Repetição de uma unificação que já terminou.
+  const itensOrigem = o.subtasks.filter((t) => ['agente', 'solucao'].includes(parseWaipeState(t.description).tipo));
+  if (eO.unificadoCom === destinoId && !itensOrigem.length) return res.status(200).json({ ok: true, jaUnificado: true, movidos: [] });
+
+  if (eO.unificadoCom && eO.unificadoCom !== destinoId) return erro(res, 409, 'ja_unificado', 'A origem já foi unificada a outro projeto.');
+  if ((o.pai.status?.status || '') === 'concluído' && !eO.unificadoCom) return erro(res, 400, 'projeto_encerrado', 'O projeto de origem já está encerrado.');
+  if ((d.pai.status?.status || '') === 'concluído') return erro(res, 400, 'projeto_encerrado', 'O projeto de destino já está encerrado.');
+  if (eO.etapaAtual === 'proposta' || eD.etapaAtual === 'proposta') return erro(res, 400, 'ainda_proposta', 'Proposta ainda não é um projeto de implantação.');
+  if (sanearGrupo(eO.grupo) || sanearGrupo(eD.grupo)) return erro(res, 400, 'em_grupo', 'Projeto de grupo de CNPJs não é unificado por aqui.');
+  const mesmoCnpj = soDigitos(eO.cnpj).length >= 11 && soDigitos(eO.cnpj) === soDigitos(eD.cnpj);
+  const nucO = String(eO.idNucleo || '').trim(), nucD = String(eD.idNucleo || '').trim();
+  const mesmoNucleo = !!nucO && nucO !== '0' && nucO === nucD;
+  if (!mesmoCnpj && !mesmoNucleo) return erro(res, 400, 'clientes_diferentes', 'Só projetos do mesmo cliente (mesmo CNPJ ou ID Núcleo) podem ser unificados.');
+
+  const itensDestino = new Map(d.subtasks.map((t) => [t.id, t]));
+  for (const id of entregarIds) {
+    const t = itensDestino.get(id);
+    if (!t || parseWaipeState(t.description).tipo !== 'solucao') return erro(res, 400, 'item_invalido', 'Só soluções do projeto de destino podem ser marcadas como entregues.');
+  }
+
+  const movidos = itensOrigem.map((t) => ({ id: t.id, nome: String(t.name || '').slice(0, 120), concluido: (eO.concluidos || []).includes(t.id) }));
+  const plano = {
+    movidos,
+    entregues: entregarIds.map((id) => ({ id, nome: String(itensDestino.get(id).name || '').slice(0, 120) })),
+    origem: { id: o.pai.id, cliente: String(eO.cliente || o.pai.name || '').slice(0, 120) },
+    destino: { id: d.pai.id, cliente: String(eD.cliente || d.pai.name || '').slice(0, 120) },
+  };
+  if (simular) return res.status(200).json({ ok: true, simulacao: true, ...plano });
+
+  const agora = Date.now();
+  const por = String(sessao.nome || '').slice(0, 60);
+  const idsMovidos = new Set(movidos.map((m) => m.id));
+  for (const m of movidos) await atualizarTask(m.id, { parent: d.pai.id });
+
+  // Itens do destino já entregues na origem.
+  const concluidosDestino = new Set(Array.isArray(eD.concluidos) ? eD.concluidos : []);
+  for (const id of entregarIds) {
+    const t = itensDestino.get(id);
+    const e = parseWaipeState(t.description);
+    if (e.fase !== 'entregue') await atualizarTask(id, { markdown_description: stringifyWaipeState(t.description, { ...e, fase: 'entregue' }), status: 'concluído' });
+    concluidosDestino.add(id);
+  }
+
+  // O que já estava no destino (resumo de uma repetição) ou acabou de chegar vale como "item do destino".
+  const doDestino = (id) => idsMovidos.has(id) || itensDestino.has(id);
+  for (const id of Array.isArray(eO.concluidos) ? eO.concluidos : []) if (doDestino(id)) concluidosDestino.add(id);
+  const prioridade = [...(Array.isArray(eD.prioridade) ? eD.prioridade : [])];
+  for (const id of Array.isArray(eO.prioridade) ? eO.prioridade : []) if (idsMovidos.has(id) && !prioridade.includes(id)) prioridade.push(id);
+
+  const novoDestino = { ...eD, concluidos: [...concluidosDestino], prioridade, unificadoDe: [...new Set([...(Array.isArray(eD.unificadoDe) ? eD.unificadoDe : []), o.pai.id])] };
+  // Dados do cliente que só a origem tem (o destino mantém o que já tem).
+  for (const campo of ['email', 'telefone', 'nomeContato', 'contatosAdicionais', 'dadosTributarios', 'endereco', 'faseWaipe']) {
+    if (vazio(eD[campo]) && !vazio(eO[campo])) novoDestino[campo] = eO[campo];
+  }
+  if (vazio(eD.agenteAtualId) && idsMovidos.has(eO.agenteAtualId)) novoDestino.agenteAtualId = eO.agenteAtualId;
+  await atualizarTask(d.pai.id, { markdown_description: stringifyWaipeState(d.pai.description, novoDestino) });
+
+  const primeira = !eO.unificadoCom;
+  const novaOrigem = {
+    ...eO,
+    concluidos: (Array.isArray(eO.concluidos) ? eO.concluidos : []).filter((id) => !doDestino(id)),
+    prioridade: (Array.isArray(eO.prioridade) ? eO.prioridade : []).filter((id) => !idsMovidos.has(id)),
+    ...(idsMovidos.has(eO.agenteAtualId) ? { agenteAtualId: null } : {}),
+    unificadoCom: d.pai.id,
+    unificadoEm: eO.unificadoEm || agora,
+    unificadoPor: eO.unificadoPor || por,
+    painelHub: true,
+    painelHubSoNovo: true,
+    painelHubEm: eO.painelHubEm || agora,
+  };
+  await atualizarTask(o.pai.id, { markdown_description: stringifyWaipeState(o.pai.description, novaOrigem), status: 'concluído' });
+
+  if (primeira) {
+    const lista = movidos.map((m) => `• ${m.nome}${m.concluido ? ' (concluído)' : ''}`).join('\n');
+    const entregues = plano.entregues.length ? `\nMarcado como entregue: ${plano.entregues.map((e) => e.nome).join(', ')}.` : '';
+    const link = (id) => `https://diretoriocs.vercel.app/implantacoes.html#projeto=${id}`;
+    await criarComentario(o.pai.id, `Projeto unificado ao projeto «${plano.destino.cliente}» em ${new Date(agora).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}, por ${por || 'Gestão'}. Os ${movidos.length} itens (agentes e soluções) foram para lá e continuam com o histórico.\n${link(d.pai.id)}\n\n${lista}`).catch(() => {});
+    await criarComentario(d.pai.id, `Recebeu ${movidos.length} itens do projeto «${plano.origem.cliente}», que foi encerrado e unificado a este, por ${por || 'Gestão'}.${entregues}\nOs anexos do projeto anterior continuam nele: ${o.pai.url || `https://app.clickup.com/t/${o.pai.id}`}\n\n${lista}`).catch(() => {});
+  }
+  return res.status(200).json({ ok: true, ...plano, origemEncerrada: true });
+}
+
 /** Despacha as ações deste painel. `deps` traz o que vive em api/clickup.js (evita import circular). */
 export async function tratarPainelImplantacoes(req, res, sessao, acao, deps) {
   if (acao === 'planejar-implantacao-opcoes' && req.method === 'GET') return planejarImplantacaoOpcoes(req, res, sessao, deps);
@@ -1239,5 +1357,6 @@ export async function tratarPainelImplantacoes(req, res, sessao, acao, deps) {
   if (acao === 'kickoff-hub' && req.method === 'POST') return kickoffHub(req, res, sessao);
   if (acao === 'grupo-hub' && req.method === 'GET') return req.query?.op === 'itens' ? grupoItens(req, res, sessao, deps) : req.query?.op === 'comentarios' ? grupoComentarios(req, res, sessao, deps) : grupoSugestoes(req, res, sessao, deps);
   if (acao === 'grupo-hub' && req.method === 'POST') return grupoOperar(req, res, sessao, deps);
+  if (acao === 'unificar-projetos-hub' && req.method === 'POST') return unificarProjetosHub(req, res, sessao);
   return erro(res, 405, 'metodo_nao_permitido', 'Método não permitido para esta ação.');
 }
