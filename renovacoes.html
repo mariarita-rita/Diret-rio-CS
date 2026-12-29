@@ -349,7 +349,7 @@ textarea.msg{width:100%;min-height:160px;padding:10px 12px;border:1px solid var(
 
 <script>
 'use strict';
-let session=null,dados=null,mesSel=null,vista='painel',filtro={busca:'',plano:'',regra:'',alerta:''};
+let session=null,dados=null,mesSel=(new URLSearchParams(location.search).get('mes')||'').match(/^\d{4}-\d{2}$/)?.[0]||null,vista='painel',filtro={busca:'',plano:'',regra:'',alerta:''};
 let aberto=null,abaCard='reajuste',escolha=null,previaCalc=null,contatosEd=null,respProp='aceitar';
 const ETAPAS_QUADRO=['em validação','pronto para disparo','whatsapp enviado','e-mail enviado','proposta do cliente','apto','negociação interna','enviado ao financeiro','efetivado','não aceitou','inadimplente'];
 const NOME_ETAPA={'em validação':'Em validação','pronto para disparo':'Pronto para disparo','whatsapp enviado':'WhatsApp enviado','e-mail enviado':'E-mail enviado','proposta do cliente':'Proposta do cliente','apto':'Aceitou (Apto)','negociação interna':'Negociação interna','enviado ao financeiro':'Enviado ao Financeiro','efetivado':'Efetivado','não aceitou':'Não aceitou','inadimplente':'Inadimplente (fora do fluxo)'};
@@ -558,7 +558,7 @@ function renderPainel(){
       ${motivos.length?`<div class="motivo-barras">${motivos.map(([n,v])=>`<div><span>${esc(n)}</span><i style="width:${Math.round(v.qtd/maxM*100)}%"></i><b>${v.qtd} · ${reais(v.valor)}</b></div>`).join('')}</div>`:'<div class="mini">Nenhuma recusa até agora.</div>'}
       <div class="leve" style="margin-top:10px;font-size:11px">O valor é a mensalidade atual (o que pode ser perdido). Quem recusa pela página vai sozinho para Cancelamentos. As recusas por outro canal você manda pelo botão acima. Todas continuam contando aqui.</div>
     </div>
-    <div class="bloco"><h3>Fechamento · boletos <span class="dica">${conf?'conferido em '+dataHora(conf.em):parcial?'conferência incompleta':'ainda não conferido'}</span><span class="dir">${/fecha/.test(estado)?`<button class="btn sec peq" type="button" onclick="fecharMes(${estado!=='fechado'},this)">${estado==='fechado'?'Reabrir mês':'Marcar como fechado'}</button> `:''}<button class="btn prim peq" type="button" id="btn-conferir" ${conferindo?'disabled':''} onclick="atualizarBoletos()">${conferindo?'Conferindo em lotes…':parcial?'Continuar conferência':fechamentoDoMes()?'Conferir quem falta pagar':'Atualizar pelo LondriConnect'}</button></span></h3>
+    <div class="bloco"><h3>Fechamento · boletos <span class="dica">${conf?'conferido em '+dataHora(conf.em):parcial?'conferência incompleta':'ainda não conferido'}</span><span class="dir">${/fecha/.test(estado)?`<button class="btn sec peq" type="button" onclick="fecharMes(${estado!=='fechado'},this)">${estado==='fechado'?'Reabrir mês':'Marcar como fechado'}</button> `:''}${/fecha/.test(estado)?'<button class="btn sec peq" type="button" onclick="abrirRelatorio()">Relatório para enviar</button> ':''}<button class="btn prim peq" type="button" id="btn-conferir" ${conferindo?'disabled':''} onclick="atualizarBoletos()">${conferindo?'Conferindo em lotes…':parcial?'Continuar conferência':fechamentoDoMes()?'Conferir quem falta pagar':'Atualizar pelo LondriConnect'}</button></span></h3>
       ${parcial?`<div class="aviso">Conferência incompleta: ${parcial.feitos} de ${parcial.total} clientes. Os valores abaixo e o incremento do mês são parciais até ela terminar.</div>`:''}
       ${renderFechamento(casos)}
     </div>
@@ -603,6 +603,55 @@ function renderFechamento(casos){
     <tr><td><b>Não verificado</b> <span class="leve">(falha na consulta, não conta como "não encontrado")</span></td><td class="num"><span class="selo">${nv}</span></td></tr>
   </table>${pendenciasFinanceiro().length?`<div class="linha-acoes"><button class="btn sec peq" type="button" onclick="copiarPendencias()">Copiar ${pendenciasFinanceiro().length} pendência(s) para o Financeiro</button><span class="mini">Boletos menores e não gerados, sem os que já têm ok.</span></div>`:''}${renderAnteriores()}`;
 }
+// ── Relatório de fechamento: resumo em texto para a diretoria ──
+/** Cada cliente enviado ao Financeiro cai em um grupo só, para a soma fechar. */
+function numerosDoFechamento(){
+  const n={pagos:daLista('pagos').filter((c)=>c.status==='efetivado'),depois:daLista('depois'),vencidos:[],aVencer:[],conferidos:[],menores:[],naoGerados:[]};
+  for(const c of dados.casos){
+    const b=c.painel?.boleto,s=b?.situacao;
+    if(['efetivado','não aceitou'].includes(c.status)||!foiAoFinanceiro(c)||foraPorCancelar(c)||!s)continue;
+    if(s==='gerado_reajustado')(vencido(c)?n.vencidos:n.aVencer).push(c);
+    else if(okValido(c)||b.proximoCerto)n.conferidos.push(c);
+    else if(SIT_MENOR.includes(s))n.menores.push(c);
+    else if(s==='nao_gerado')n.naoGerados.push(c);
+  }
+  return n;
+}
+/** Reajuste que ainda pode entrar: no menor já renegociado, só a diferença combinada. */
+function reajusteAReceber(c){
+  const b=c.painel.boleto,o=okValido(c);
+  return o?.tipo==='menor'&&o.motivo!=='Retenção de imposto'&&!b.proximoCerto?Math.max(0,b.valor/(b.fator||1)-c.calc.atual):c.calc.final.reajuste;
+}
+const linkDoMes=()=>`${location.origin}/renovacoes.html?mes=${mesSel}`;
+function textoRelatorio(){
+  const m=dados.meses.find((x)=>x.mes===mesSel)||{},n=numerosDoFechamento(),fim=fechamentoDoMes();
+  const soma=(l)=>l.reduce((t,c)=>t+reajusteAReceber(c),0),cli=(l)=>`${l.length} cliente${l.length===1?'':'s'}`;
+  const pend=[...n.vencidos,...n.aVencer,...n.conferidos],verif=[...n.menores,...n.naoGerados],falta=soma(pend)+soma(verif);
+  const enviados=n.pagos.length+n.depois.length+pend.length+verif.length,hora=Number(new Date().toLocaleString('en-US',{timeZone:'America/Sao_Paulo',hour:'2-digit',hour12:false}))%24;
+  const item=(l,t)=>l.length?[`* ${t}: ${cli(l)} (+${reais(soma(l))})`]:[];
+  const bloco=(t,l)=>l.length?['',`*${t}*`,...l]:[];
+  const proprio=m.incremento-(m.deAnteriores||0);
+  return [
+    `${hora<12?'Bom dia':hora<18?'Boa tarde':'Boa noite'}! Tudo bem?`,
+    `Segue o ${fim||m.estado==='fechado'?'fechamento':'resultado parcial'} da Renovação automática da base de ${dados.rotulo}.`,
+    ...bloco('Valores já pagos',[`* Boletos com reajuste pagos: ${n.pagos.length} de ${enviados} enviados ao Financeiro (+${reais(proprio)})`,...(m.deAnteriores?[`* Pagos de meses anteriores: +${reais(m.deAnteriores)}`]:[])]),
+    ...bloco('Boletos pendentes',[...item(n.vencidos,'Vencidos, sem pagamento'),...item(n.aVencer,'A vencer'),...item(n.conferidos,'Já conferidos, aguardando pagamento')]),
+    ...bloco('Em verificação com o Financeiro',[...item(n.menores,'Boletos gerados com valor menor'),...item(n.naoGerados,'Boletos não gerados')]),
+    ...bloco('Resultado',[`* MRR incrementado na renovação automática: ${reais(m.incremento)}; ARR: ${reais(m.incremento*12)}`,...(falta>0?[`* Ainda pode entrar, se tudo for pago com o reajuste: até +${reais(falta)} de MRR`]:[])]),
+    ...(n.depois.length?['',`${cli(n.depois)} ${n.depois.length===1?'pagou':'pagaram'} depois do fechamento (+${reais(n.depois.reduce((t,c)=>t+contaNoMes(c),0))}), e o valor conta no mês seguinte.`]:falta>0&&fim?['','O que for pago a partir de agora entra no resultado do mês seguinte.']:[]),
+    '',`Detalhes no CS Hub: ${linkDoMes()}`,
+  ].join('\n');
+}
+function abrirRelatorio(){
+  const m=dados.meses.find((x)=>x.mes===mesSel)||{},conf=dados.config.ultimaConferencia;
+  const avisos=[m.conferencia?'A conferência dos boletos não terminou: os valores estão incompletos.':'',m.estado!=='fechado'?'O mês ainda não foi fechado, então o texto sai como "resultado parcial". Depois de fechar, abra de novo para gerar o fechamento.':''].filter(Boolean);
+  document.getElementById('overlay').classList.remove('oculto');
+  document.getElementById('modal').innerHTML=`<div class="cab" style="padding-bottom:14px"><div class="cab-linha"><div><h2 id="titulo-card">Relatório de fechamento · ${esc(dados.rotulo)}</h2><div class="sub">${conf?.em?`Boletos conferidos em ${dataHora(conf.em)}. `:''}Você pode editar o texto antes de copiar. Nada é enviado por aqui.</div></div><div class="cab-dados"><button class="x" type="button" aria-label="Fechar" onclick="fecharCard()">✕</button></div></div></div>
+    <div class="corpo">${avisos.map((a)=>`<div class="aviso">${a}</div>`).join('')}<textarea class="msg" id="rel-texto" aria-label="Texto do relatório" style="min-height:380px"></textarea></div>
+    <div class="rodape"><span class="msg"></span><button class="btn sec" type="button" onclick="fecharCard()">Fechar</button><button class="btn prim" type="button" onclick="copiarRelatorio()">Copiar relatório</button></div>`;
+  document.getElementById('rel-texto').value=textoRelatorio();
+}
+function copiarRelatorio(){navigator.clipboard.writeText(document.getElementById('rel-texto').value).then(()=>toast('Relatório copiado.')).catch(()=>toast('Não foi possível copiar. Tente de novo.',true));}
 // ── Meses já fechados: quem pagou depois conta aqui, em linha separada ──
 const fechamentoDoMes=()=>dados.config.fechado&&dados.config.fechamento||null;
 function renderAnteriores(){

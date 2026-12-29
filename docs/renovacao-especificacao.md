@@ -292,6 +292,9 @@ Saídas: Não aceitou (com card em Cancelamentos), Inadimplente fora do fluxo.
   Até o fechamento, o valor verde é o previsto (reajustes aceitos); depois, só os boletos com reajuste pagos.
 - **Dois boletos no mesmo vencimento:** vale o que tem o valor certo. Se nenhum tem, mas a soma dá o valor certo,
   contam juntos (cobrança dividida). A linha "Boleto com reajuste pago" inclui os menores com ok, igual ao incremento.
+- **Relatório para enviar:** botão no bloco Fechamento (mês em fechamento ou fechado). Monta um texto editável com
+  valores pagos, boletos pendentes, o que está em verificação com o Financeiro, MRR e ARR (MRR x 12) e o link do
+  painel já no mês (`renovacoes.html?mes=AAAA-MM`). Antes de fechar, sai como "resultado parcial".
 - **Fechar com clientes sem pagar:** ao marcar como fechado, o incremento do mês fica congelado
   (`config.fechamento`: valor, quem fechou, quantos faltavam). Quem não pagou segue em acompanhamento e, quando
   pagar, conta no **primeiro mês ainda aberto** (`painel.recebidoNo`), em "Boletos de DEZ/26 pagos só em JAN/27".
