@@ -376,10 +376,11 @@ export async function lerBaseDoMes(mes, { agora = Date.now() } = {}) {
 /**
  * Boletos do mês de renovação para a conferência (fechamento). Uma consulta
  * por lote de clientes. Falha = null (o chamador marca "não verificado").
+ * `ateMes` = último mês de vencimento lido (os pendentes de um mês fechado olham mais longe).
  */
-export async function boletosDaRenovacao(mes, clienteIds) {
+export async function boletosDaRenovacao(mes, clienteIds, ateMes = somarMeses(mes, 1)) {
   const de = `${somarMeses(mes, -1)}-20`;
-  const ate = ultimoDia(somarMeses(mes, 1));
+  const ate = ultimoDia(ateMes);
   const linhas = await emLotes('financeiro_boletos', 'cliente_id', clienteIds,
     `select=cliente_id,datavencimento,valor,valorpago,datapagamento,datacancelamento,descricao&datavencimento=gte.${de}&datavencimento=lte.${ate}&order=datavencimento.asc&limit=20000`, 40);
   const por = new Map();
@@ -402,14 +403,14 @@ export async function boletosDaRenovacao(mes, clienteIds) {
  * @param {{ cnpj: string, clienteId: string }[]} clientes
  * @returns {Promise<Map<string, { clienteId: string, boletos: object[] }[]>>} por CNPJ/CPF
  */
-export async function boletosDeOutrosCadastros(mes, clientes) {
+export async function boletosDeOutrosCadastros(mes, clientes, ateMes) {
   const out = new Map();
   if (!clientes.length) return out;
   const usado = new Map(clientes.map((c) => [c.cnpj, c.clienteId]));
   const fin = await emLotes('financeiro_clientes', 'cnpj_cpf', [...usado.keys()], 'select=cliente_id,cnpj_cpf');
   const outros = fin.map((f) => ({ clienteId: f.cliente_id, cnpj: String(f.cnpj_cpf || '').replace(/\D/g, '') })).filter((f) => usado.has(f.cnpj) && usado.get(f.cnpj) !== f.clienteId);
   if (!outros.length) return out;
-  const por = await boletosDaRenovacao(mes, outros.map((o) => o.clienteId));
+  const por = await boletosDaRenovacao(mes, outros.map((o) => o.clienteId), ateMes);
   for (const o of outros) if (por.has(o.clienteId)) out.set(o.cnpj, [...(out.get(o.cnpj) || []), { clienteId: o.clienteId, boletos: por.get(o.clienteId) }]);
   return out;
 }

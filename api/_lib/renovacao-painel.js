@@ -198,11 +198,57 @@ function gruposDoMes(casos, config) {
  * boletos com reajuste pagos, como na aba de fechamento da planilha; antes
  * disso, conta os aceites (Apto e Enviado ao Financeiro) e os já efetivados.
  */
-export function incrementoDoMes(casos, config) {
-  const efetivado = (c) => c.status === ETAPA.efetivado;
-  const valor = (c) => (Number.isFinite(c.painel?.boleto?.reajustePago) ? c.painel.boleto.reajustePago : c.reajuste || 0);
-  const lista = /fecha/.test(estadoDoMes(casos, config)) ? casos.filter(efetivado) : casos.filter((c) => ETAPAS_ACEITE.has(c.status));
-  return r2(lista.reduce((t, c) => t + valor(c), 0));
+export function incrementoDoMes(casos, config, recebidos = []) {
+  const fim = congelado(config);
+  if (fim) return fim.incremento;
+  const etapas = /fecha/.test(estadoDoMes(casos, config)) ? new Set([ETAPA.efetivado]) : ETAPAS_ACEITE;
+  return somaIncremento([...casos.filter((c) => etapas.has(c.status) && !c.painel?.recebidoNo), ...recebidos]);
+}
+const valorNoIncremento = (c) => (Number.isFinite(c.painel?.boleto?.reajustePago) ? c.painel.boleto.reajustePago : c.reajuste || 0);
+const somaIncremento = (casos) => r2(casos.reduce((t, c) => t + valorNoIncremento(c), 0));
+
+// ── Mês fechado com clientes que ainda não pagaram ───────────────────────
+//
+// Fechar o mês congela o incremento (config.fechamento). Quem não pagou segue
+// em acompanhamento; quando pagar, conta no primeiro mês ainda aberto
+// (painel.recebidoNo), separado, e não muda o mês fechado. OUT/26 e NOV/26
+// fecharam antes disso e não têm config.fechamento: ficam como estão.
+
+const congelado = (config) => (config?.fechado && config.fechamento) || null;
+
+/** Mês que recebe os pagamentos atrasados de `mes`: o primeiro seguinte ainda aberto. */
+export function mesQueRecebe(mes, configs) {
+  let x = somarMeses(mes, 1);
+  while (mesFechado(x, configs[x] || {})) x = somarMeses(x, 1);
+  return x;
+}
+const recebidosNoMes = (todos, mes) => todos.filter((c) => c.mes !== mes && c.status === ETAPA.efetivado && c.painel?.recebidoNo === mes);
+/** Clientes de um mês fechado que ainda podem pagar. */
+const pendentesDoFechado = (casos) => casos.filter((c) => c.status !== ETAPA.efetivado && c.status !== ETAPA.naoAceitou && c.painel?.clienteId);
+
+/** O que fica gravado ao fechar o mês. */
+export function resumoDoFechamento(casos, config, recebidos, por, agora = Date.now()) {
+  const aberto = { ...config, fechado: false };
+  const incremento = incrementoDoMes(casos, aberto, recebidos);
+  const anteriores = somaIncremento(recebidos);
+  const pend = pendentesDoFechado(casos);
+  return { em: agora, por, incremento, proprio: r2(incremento - anteriores), anteriores, pendentes: pend.length, aReceber: r2(pend.filter((c) => foiAoFinanceiro(c) && !c.painel.cancelado).reduce((t, c) => t + (c.reajuste || 0), 0)) };
+}
+
+/** Meses fechados que aparecem no fechamento de `mes`: o que já pagou nele e o que falta pagar. */
+export function anterioresDoMes(todos, configs, mes) {
+  const linha = (c) => ({
+    id: c.id, mes: c.mes, razao: c.razao, cnpj: c.cnpj, gerente: c.gerente, status: c.status, reajuste: c.reajuste || 0, valor: valorNoIncremento(c), certo: r2(calculoDoCaso(c, configs[c.mes] || {}).final.nova * mensalidadesPorBoleto(c.painel?.contrato)),
+    boleto: c.painel?.boleto || null, primeiroVencimento: c.painel?.primeiroVencimento || null, financeiro: foiAoFinanceiro(c), cancelado: !!c.painel?.cancelado, recebidoEm: c.painel?.recebidoEm || null,
+  });
+  const out = [];
+  for (const x of [...new Set(todos.map((c) => c.mes))].filter((k) => k && k < mes).sort()) {
+    const recebidos = todos.filter((c) => c.mes === x && c.status === ETAPA.efetivado && c.painel?.recebidoNo === mes);
+    const acompanha = !!congelado(configs[x]) && mesQueRecebe(x, configs) === mes;
+    const pendentes = acompanha ? pendentesDoFechado(todos.filter((c) => c.mes === x)) : [];
+    if (recebidos.length || pendentes.length) out.push({ mes: x, rotulo: rotuloMes(x), recebidos: recebidos.map(linha), pendentes: pendentes.map(linha), conferidoEm: configs[x]?.reconferencia?.em || null });
+  }
+  return out;
 }
 
 /** Casos que entram na conferência de boletos do mês. */
@@ -265,8 +311,10 @@ async function listar(req, res) {
   const contagem = await contagemProximos(lista.filter((x) => !comCards.includes(x)), docsRenovados(todos)).catch(() => ({}));
   const meses = lista.map((x) => {
     const doMes = todos.filter((c) => c.mes === x);
-    const incremento = incrementoDoMes(doMes, configs[x] || {});
-    return { mes: x, rotulo: rotuloMes(x), base: doMes.length || contagem[x] || 0, cards: doMes.length, incremento, estado: estadoDoMes(doMes, configs[x] || {}), conferencia: conferenciaParcial(doMes, configs[x] || {}) };
+    const recebidos = recebidosNoMes(todos, x);
+    const incremento = incrementoDoMes(doMes, configs[x] || {}, recebidos);
+    const fim = congelado(configs[x]);
+    return { deAnteriores: fim ? fim.anteriores || 0 : somaIncremento(recebidos), ...(fim ? { recebeEm: rotuloMes(mesQueRecebe(x, configs)) } : {}), mes: x, rotulo: rotuloMes(x), base: doMes.length || contagem[x] || 0, cards: doMes.length, incremento, estado: estadoDoMes(doMes, configs[x] || {}), conferencia: conferenciaParcial(doMes, configs[x] || {}) };
   });
 
   // Meses antigos só vão quando pedidos: a resposta tem limite de tamanho.
@@ -286,6 +334,7 @@ async function listar(req, res) {
       rotulo: rotuloMes(x),
       grupos: gruposDoMes(casos, config),
       casos: casos.map(paraLista),
+      anteriores: anterioresDoMes(todos, configs, x),
       config: { ...config, parametros: parametros(config.parametros), padrao: PARAMETROS_PADRAO },
     };
   }
@@ -488,8 +537,11 @@ async function salvarConfig(req, res, sessao) {
   if (typeof corpo.fechado === 'boolean') {
     if (corpo.fechado) {
       const { casos } = await carregarLista();
-      if (estadoDoMes(casos.filter((c) => c.mes === mes), { ...atual, fechado: false }) !== 'em fechamento') return erro(res, 409, 'mes_aberto', 'Este mês ainda tem comunicação ou envio ao Financeiro por fazer.');
-    }
+      const doMes = casos.filter((c) => c.mes === mes);
+      if (estadoDoMes(doMes, { ...atual, fechado: false }) !== 'em fechamento') return erro(res, 409, 'mes_aberto', 'Este mês ainda tem comunicação ou envio ao Financeiro por fazer.');
+      if (conferenciaParcial(doMes, atual)) return erro(res, 409, 'conferencia_parcial', 'A conferência dos boletos deste mês não terminou. Clique em "Continuar conferência" antes de fechar.');
+      if (!congelado(atual)) novo.fechamento = resumoDoFechamento(doMes, atual, recebidosNoMes(casos, mes), assinatura(sessao));
+    } else delete novo.fechamento;
     novo.fechado = corpo.fechado;
     novo.fechadoPor = assinatura(sessao);
     novo.fechadoEm = Date.now();
@@ -752,6 +804,15 @@ async function salvar(req, res, sessao) {
     painel.aceitePor = painel.aceitePor || 'manual';
     painel.retorno = painel.retorno || { tipo: 'aceite', canal: 'manual', em: Date.now() };
     if (!caso.assinatura) extra.assinatura = Date.now();
+  }
+  // Efetivado depois de o mês fechar: conta no mês aberto, não no que já fechou.
+  if (status === ETAPA.efetivado && caso.status !== ETAPA.efetivado && congelado(config)) {
+    painel.recebidoNo = mesQueRecebe(caso.mes, (await carregarLista()).configs);
+    painel.recebidoEm = Date.now();
+    notaOk = [notaOk, `${rotuloMes(caso.mes)} já estava fechado: conta em ${rotuloMes(painel.recebidoNo)}.`].filter(Boolean).join('\n');
+  } else if (caso.status === ETAPA.efetivado && status && status !== ETAPA.efetivado) {
+    delete painel.recebidoNo;
+    delete painel.recebidoEm;
   }
   const registro = texto(corpo.registro, 4000);
   const atualizado = await gravarCaso(caso, m, {
@@ -1072,6 +1133,20 @@ export function situacaoBoleto(boletos, nova, primeiroVenc, atual, fatorContrato
   return out;
 }
 
+/**
+ * Boleto que saiu menor num mês já fechado: o Financeiro não refaz esse boleto,
+ * o valor certo vem no próximo. Próximo certo e pago = reajuste recebido;
+ * certo e ainda em aberto = só avisa (proximoCerto).
+ */
+export function corrigidoDepois(s, boletos, nova, atual, fatorContrato = 1) {
+  if (!/sem_reajuste$/.test(s.situacao)) return s;
+  const certo = (b) => b.vencimento > s.vencimento && b.valor >= (nova - TOLERANCIA) * (Math.abs(b.valor - nova) < TOLERANCIA ? 1 : fatorContrato);
+  const depois = (boletos || []).filter(certo).sort((a, b) => a.vencimento.localeCompare(b.vencimento));
+  const pago = depois.find((b) => b.pagamento || b.valorPago > 0);
+  if (pago) return { ...situacaoBoleto([pago], nova, null, atual, fatorContrato), corrigiu: { vencimento: s.vencimento, valor: s.valor } };
+  return depois.length ? { ...s, proximoCerto: { vencimento: depois[0].vencimento, valor: depois[0].valor } } : s;
+}
+
 // A conferência grava de 1 a 5 vezes por cliente, e o ClickUp aceita 100
 // chamadas por minuto para o time inteiro. Por isso cada chamada faz só um
 // lote que cabe na cota e devolve quanto falta; a tela pede o próximo.
@@ -1089,8 +1164,9 @@ function melhorCadastro(lista, mes, nova, fator) {
  * O que a conferência encontrou e o que falta gravar. Não grava nada.
  * `outros` = boletos em outros cadastros do CNPJ; `cancelados` = CNPJs
  * cancelados no LondriConnect (null = não foi possível consultar).
+ * `recebeNo` = mês que recebe os pagamentos, quando o mês conferido já fechou.
  */
-export function planejarConferencia(casos, porCliente, mes, config, agora = Date.now(), { outros = new Map(), cancelados = null } = {}) {
+export function planejarConferencia(casos, porCliente, mes, config, agora = Date.now(), { outros = new Map(), cancelados = null, recebeNo = null } = {}) {
   const alvo = conferiveis(casos);
   const resumo = { verificados: alvo.length, naoVerificados: 0, pagos: 0, pagosSemAceite: 0, pendencias: 0, semBoleto: 0, vencidos: 0, cancelados: 0 };
   const hoje = new Date(agora - 3 * 3600e3).toISOString().slice(0, 10);
@@ -1109,7 +1185,8 @@ export function planejarConferencia(casos, porCliente, mes, config, agora = Date
     if (outro) boletos = outro.boletos;
     const cancelado = cancelados ? cancelados.has(c.cnpj) : !!c.painel.cancelado;
     const foraPorCancelar = cancelado && c.status !== ETAPA.efetivado;
-    const s = situacaoBoleto(boletos, calc.final.nova, vencimentoNoMes(c.painel.primeiroVencimento, mes), calc.atual, fator);
+    let s = situacaoBoleto(boletos, calc.final.nova, vencimentoNoMes(c.painel.primeiroVencimento, mes), calc.atual, fator);
+    if (recebeNo) s = corrigidoDepois(s, boletos, calc.final.nova, calc.atual, fator);
     if (foraPorCancelar) resumo.cancelados++;
     else if (s.situacao === 'nao_gerado') resumo.semBoleto++;
     else if (s.situacao === 'gerado_reajustado' && s.vencimento < hoje) resumo.vencidos++;
@@ -1145,6 +1222,10 @@ export function planejarConferencia(casos, porCliente, mes, config, agora = Date
       if (painel.aceitePor === 'pagamento') resumo.pagosSemAceite++;
       status = foiAoForms ? ETAPA.efetivado : ETAPA.apto;
       if (status === c.status) status = null;
+    }
+    if (recebeNo && status === ETAPA.efetivado) {
+      painel.recebidoNo = recebeNo;
+      painel.recebidoEm = agora;
     }
     const igual = atual && painel.clienteId === c.painel.clienteId && !!painel.cancelado === !!c.painel.cancelado && JSON.stringify({ ...painel.boleto, verificadoEm: 0 }) === JSON.stringify({ ...atual, verificadoEm: 0 });
     if (igual && !status) continue;
@@ -1232,7 +1313,8 @@ async function registrarRecusa(req, res, sessao) {
   if (caso.status === ETAPA.efetivado) return erro(res, 409, 'efetivado', 'Este cliente já está efetivado.');
   const config = await configDoMes(caso.mes, m);
   const mover = caso.status !== ETAPA.naoAceitou;
-  if (mover && mesFechado(caso.mes, config)) return erro(res, 409, 'mes_fechado', 'Este mês está fechado: reabra o mês antes de mudar a etapa.');
+  // Com o valor congelado no fechamento, mover a etapa não muda o mês fechado.
+  if (mover && mesFechado(caso.mes, config) && !congelado(config)) return erro(res, 409, 'mes_fechado', 'Este mês está fechado: reabra o mês antes de mudar a etapa.');
   const cancelados = await docsCancelados([caso.cnpj]).catch(() => null);
   if (!cancelados) return erro(res, 502, 'londriconnect', 'Não foi possível consultar o LondriConnect agora. Tente de novo.');
   if (cancelados.has(caso.cnpj)) return erro(res, 409, 'ja_cancelado', 'Este cliente já está cancelado no LondriConnect: não há o que reter.');
@@ -1386,32 +1468,45 @@ async function atualizarBoletos(req, res, sessao) {
   if (!mesValido(mes)) return erro(res, 400, 'mes', 'Mês inválido.');
   const { casos, configs, m } = await carregarLista();
   const config = configs[mes] || {};
-  const doMes = casos.filter((c) => c.mes === mes);
+  // Mês fechado: confere só quem ficou sem pagar, e o que pagou conta no mês aberto.
+  const recebeNo = congelado(config) ? mesQueRecebe(mes, configs) : null;
+  const ateMes = recebeNo ? somarMeses(recebeNo, 1) : undefined;
+  const todosDoMes = casos.filter((c) => c.mes === mes);
+  const doMes = recebeNo ? pendentesDoFechado(todosDoMes) : todosDoMes;
+  const jaFeitos = recebeNo ? todosDoMes.filter((c) => c.painel?.recebidoNo === recebeNo).length : 0;
   let porCliente;
   let outros;
   let cancelados;
   try {
     const alvo = conferiveis(doMes);
-    [porCliente, cancelados] = await Promise.all([boletosDaRenovacao(mes, alvo.map((c) => c.painel.clienteId)), docsCancelados(alvo.map((c) => c.cnpj)).catch(() => null)]);
+    [porCliente, cancelados] = await Promise.all([boletosDaRenovacao(mes, alvo.map((c) => c.painel.clienteId), ateMes), docsCancelados(alvo.map((c) => c.cnpj)).catch(() => null)]);
     const semBoleto = alvo.filter((c) => c.cnpj && !(porCliente.get(c.painel.clienteId) || []).some((b) => b.vencimento >= `${mes}-01`));
-    outros = await boletosDeOutrosCadastros(mes, semBoleto.map((c) => ({ cnpj: c.cnpj, clienteId: c.painel.clienteId })));
+    outros = await boletosDeOutrosCadastros(mes, semBoleto.map((c) => ({ cnpj: c.cnpj, clienteId: c.painel.clienteId })), ateMes);
   } catch (e) {
     console.error(`[renovacao] boletos ${mes}: ${e?.message}`);
     return res.status(200).json({ ok: true, falhou: true });
   }
   const agora = Date.now();
-  const { total, resumo, mudancas } = planejarConferencia(doMes, porCliente, mes, config, agora, { outros, cancelados });
+  const { total: conferidos, resumo, mudancas } = planejarConferencia(doMes, porCliente, mes, config, agora, { outros, cancelados, recebeNo });
+  const total = conferidos + jaFeitos;
+  let recebidos = 0;
   const autor = `${assinatura(sessao)} (conferência de boletos)`;
-  const lote = await gravarLoteBoletos(mudancas, (x) => gravarCaso(x.caso, m, { painel: x.painel, status: x.status, config, extra: x.extra, autor }));
+  const lote = await gravarLoteBoletos(mudancas, async (x) => {
+    const recebido = !!recebeNo && x.status === ETAPA.efetivado;
+    await gravarCaso(x.caso, m, { painel: x.painel, status: x.status, config, extra: x.extra, autor, comentario: recebido ? `Pago depois do fechamento de ${rotuloMes(mes)}: conta em ${rotuloMes(recebeNo)}.` : '' });
+    if (recebido) recebidos++;
+  });
   const restantes = mudancas.length - lote.gravados;
   if (config.id) {
     const { id, conferencia, ...resto } = config;
-    const novo = restantes
+    const novo = recebeNo
+      ? { ...resto, ...(restantes ? {} : { reconferencia: { em: agora } }) }
+      : restantes
       ? { ...resto, conferencia: { em: agora, feitos: total - restantes, total } }
       : { ...resto, ultimaConferencia: { em: agora, resumo } };
-    await gravarCampo(id, m.ids.painel, JSON.stringify(novo)).catch((e) => console.error(`[renovacao] andamento ${mes}: ${e?.message}`));
+    if (!recebeNo || !restantes) await gravarCampo(id, m.ids.painel, JSON.stringify(novo)).catch((e) => console.error(`[renovacao] andamento ${mes}: ${e?.message}`));
   }
-  return res.status(200).json({ ok: true, falhou: false, total, feitos: total - restantes, restantes, falhas: lote.falhas, esperarSegundos: restantes ? lote.esperar : 0, resumo });
+  return res.status(200).json({ ok: true, falhou: false, total, feitos: total - restantes, restantes, falhas: lote.falhas, esperarSegundos: restantes ? lote.esperar : 0, resumo, ...(recebeNo ? { recebidos, recebeNo: rotuloMes(recebeNo) } : {}) });
 }
 
 // ── Lista para o e-mail (quem não respondeu) ─────────────────────────────
