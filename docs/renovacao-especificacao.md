@@ -252,7 +252,7 @@ para escritório contábil quando o cliente usa o Unique. Dá para ir direto à 
     - Se já foi ao Forms, vai direto para **Efetivado**.
   - **Boleto gerado sem reajuste ou com reajuste menor:** vira pendência para o Financeiro, com o
     valor correto.
-  - **A vencer ou em atraso:** só atualiza a situação.
+  - **A vencer ou em atraso:** só atualiza a situação. A tela separa em duas listas pela data de hoje: "Boleto com reajuste a vencer" e "vencido, sem pagamento" (com dias de atraso e aviso quando há outro boleto pago no período).
   - **Falha na consulta:** fica como "não verificado" e nunca conta como "não encontrado".
 - **Como cada número é contado:**
   - **Aceitos** = aceitou pelo link + proposta aceita (automática ou pela Maria) + aceite pelo

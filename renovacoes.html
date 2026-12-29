@@ -587,14 +587,15 @@ function renderFechamento(casos){
   const conf=dados.config.ultimaConferencia;if(conf?.resumo)nv=conf.resumo.naoVerificados||0;
   const porPag=casos.filter((c)=>c.painel?.aceitePor==='pagamento').length;
   const soma=(l)=>l.reduce((t,c)=>t+c.calc.final.reajuste,0);
-  const pend=daLista('menor'),semBol=daLista('nao_gerado'),canc=daLista('cancelados');
+  const pend=daLista('menor'),semBol=daLista('nao_gerado'),canc=daLista('cancelados'),venc=daLista('vencido'),aVencer=daLista('a_vencer');
   const pagoOk=pend.filter((c)=>c.status==='efetivado'&&Number.isFinite(c.painel.boleto.reajustePago));
   const mesAtual=dados.meses.find((x)=>x.mes===mesSel);
   return `<div class="kvs" style="margin-bottom:10px"><div class="kv"><small>Incremento do mês ${/fecha/.test(mesAtual?.estado)?'(boletos com reajuste pagos)':'(previsto: reajustes já aceitos)'}</small><b style="color:var(--green)">+${reais(mesAtual?.incremento)}</b></div></div><table>
     <tr ${abre('pagos',cont.pago_reajustado)}><td><b>Boleto com reajuste pago</b><br><span class="leve">vai para Efetivado e entra no MRR do fechamento</span></td><td class="num"><span class="selo verde">${cont.pago_reajustado.length} · +${reais(soma(cont.pago_reajustado))}</span></td></tr>
     <tr ${abre('pagamento',{length:porPag})}><td><b>Pagou o valor reajustado sem ter aceitado</b><br><span class="leve">conta como aceite; sem Forms vai para Apto, com Forms vai para Efetivado</span></td><td class="num"><span class="selo azul">${porPag}</span></td></tr>
     <tr ${abre('menor',pend)}><td><b>Boleto gerado sem reajuste ou com reajuste menor</b><br><span class="leve">pendência para o Financeiro, com o valor certo${pagoOk.length?`. ${pagoOk.length} com ok e já pago${pagoOk.length===1?'':'s'}: +${reais(pagoOk.reduce((t,c)=>t+c.painel.boleto.reajustePago,0))} no incremento`:''}</span></td><td class="num">${seloConferir(pend,'vermelho')}</td></tr>
-    <tr ${abre('a_vencer',cont.gerado_reajustado)}><td><b>Boleto com reajuste a vencer</b></td><td class="num"><span class="selo">${cont.gerado_reajustado.length}</span></td></tr>
+    <tr ${abre('vencido',venc)}><td><b>Boleto com reajuste vencido, sem pagamento</b><br><span class="leve">gerado com o valor certo; passa para "pago" quando a baixa aparecer no LondriConnect</span></td><td class="num"><span class="selo ${venc.length?'vermelho':''}">${venc.length}${venc.length?' · '+reais(venc.reduce((t,c)=>t+c.painel.boleto.valor,0)):''}</span></td></tr>
+    <tr ${abre('a_vencer',aVencer)}><td><b>Boleto com reajuste a vencer</b></td><td class="num"><span class="selo">${aVencer.length}</span></td></tr>
     <tr ${abre('nao_gerado',semBol)}><td><b>Boleto ainda não gerado</b><br><span class="leve">${semBol.filter((c)=>foiAoFinanceiro(c)).length} de ${semBol.length} já tinham ido ao Financeiro</span></td><td class="num">${seloConferir(semBol,'amarelo')}</td></tr>
     ${canc.length?`<tr ${abre('cancelados',canc)}><td><b>Cancelados no LondriConnect</b><br><span class="leve">não contam como pendência; falta mover para "Não aceitou"</span></td><td class="num"><span class="selo vermelho">${canc.length}</span></td></tr>`:''}
     <tr><td><b>Não verificado</b> <span class="leve">(falha na consulta, não conta como "não encontrado")</span></td><td class="num"><span class="selo">${nv}</span></td></tr>
@@ -608,12 +609,15 @@ const LISTAS_BOLETO={
   pagos:{t:'Boleto com reajuste pago',f:(s)=>s==='pago_reajustado'},
   pagamento:{t:'Pagou o valor reajustado sem ter aceitado',f:(s,c)=>c.painel?.aceitePor==='pagamento'},
   menor:{t:'Boleto sem reajuste ou com reajuste menor',f:(s,c)=>SIT_MENOR.includes(s)&&!foraPorCancelar(c),motivos:['Renegociação com o gerente de contas','Retenção de imposto','Outro motivo'],dica:'Se o valor menor estiver certo, marque "Está certo" e diga o motivo. Com ok e já pago, o cliente vai para Efetivado e soma no incremento. O que ficar sem ok é pendência para o Financeiro.'},
-  a_vencer:{t:'Boleto com reajuste a vencer',f:(s)=>s==='gerado_reajustado'},
+  vencido:{t:'Boleto com reajuste vencido, sem pagamento',f:(s,c)=>s==='gerado_reajustado'&&!foraPorCancelar(c)&&vencido(c),dica:'Boletos com o valor certo que já venceram e não têm pagamento no LondriConnect. Quando a baixa aparecer lá, a próxima atualização passa o cliente para "pago".'},
+  a_vencer:{t:'Boleto com reajuste a vencer',f:(s,c)=>s==='gerado_reajustado'&&!foraPorCancelar(c)&&!vencido(c)},
   cancelados:{t:'Cancelados no LondriConnect',f:(s,c)=>foraPorCancelar(c)&&c.status!=='não aceitou',dica:'O cadastro destes clientes está como "Cancelado" no LondriConnect. Eles não contam como pendência. Ao mover para "Não aceitou", o cliente sai do fluxo e continua contando nos que não renovaram.'},
   nao_gerado:{t:'Boleto ainda não gerado',f:(s,c)=>s==='nao_gerado'&&!foraPorCancelar(c),motivos:['Vencimento combinado para outra data','Outro motivo'],dica:'Se o vencimento foi combinado para depois, marque "Está certo" com a data. Se a data passar e o boleto não existir, o cliente volta para a lista.'},
 };
 const foiAoFinanceiro=(c)=>/^enviado/i.test(c.forms||'')||['enviado ao financeiro','efetivado'].includes(c.status);
 const hojeIso=()=>new Date(Date.now()-3*3600e3).toISOString().slice(0,10);
+const vencido=(c)=>!!c.painel?.boleto?.vencimento&&c.painel.boleto.vencimento<hojeIso();
+const diasVencido=(c)=>Math.round((Date.parse(hojeIso())-Date.parse(c.painel.boleto.vencimento))/864e5);
 /** O ok só vale para o boleto que foi conferido. */
 function okValido(c){
   const o=c.painel?.boletoOk,b=c.painel?.boleto;if(!o||!b)return null;
@@ -621,7 +625,7 @@ function okValido(c){
   if(b.situacao==='nao_gerado')return o.tipo==='nao_gerado'&&(!o.previsto||o.previsto>=hojeIso())?o:null;
   return null;
 }
-const daLista=(k)=>dados.casos.filter((c)=>LISTAS_BOLETO[k].f(c.painel?.boleto?.situacao,c));
+const daLista=(k)=>{const l=dados.casos.filter((c)=>LISTAS_BOLETO[k].f(c.painel?.boleto?.situacao,c));return k==='vencido'||k==='a_vencer'?l.sort((a,b)=>a.painel.boleto.vencimento.localeCompare(b.painel.boleto.vencimento)):l;};
 const abre=(k,l)=>l.length?`class="abre-lista" role="button" tabindex="0" title="Ver os clientes" onclick="abrirBoletos('${k}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();abrirBoletos('${k}')}"`:'';
 function seloConferir(l,cor){const ok=l.filter(okValido).length,n=l.length-ok;return `<span class="selo ${n?cor:'verde'}">${n}${ok?' a conferir':''}</span>${ok?` <span class="selo verde">${ok} ok</span>`:''}`;}
 const pendenciasFinanceiro=()=>[...daLista('menor'),...daLista('nao_gerado').filter(foiAoFinanceiro)].filter((c)=>!okValido(c));
@@ -633,7 +637,7 @@ function retencaoDe(c){
   const pct=(1-b.valor/esperadoDe(c))*100;
   return (dados.config.parametros?.retencoesUnique||[1.5,6.15]).find((p)=>Math.abs(p-pct)<0.03)||null;
 }
-const linhasBoleto=(l)=>['Razão social\tCNPJ\tSituação\tVencimento\tValor gerado\tValor correto',...l.map((c)=>{const b=c.painel.boleto,sem=b?.situacao==='nao_gerado';return [c.razao,c.cnpj,{gerado_sem_reajuste:'Gerado com valor menor',pago_sem_reajuste:'Pago com valor menor',nao_gerado:'Boleto não gerado',gerado_reajustado:'A vencer',pago_reajustado:'Pago'}[b?.situacao]||'',isoBr(sem?c.painel.primeiroVencimento:b?.vencimento),sem?'':fmtNum(b?.valor),fmtNum(esperadoDe(c))].join('\t');})].join('\n');
+const linhasBoleto=(l)=>['Razão social\tCNPJ\tSituação\tVencimento\tValor gerado\tValor correto',...l.map((c)=>{const b=c.painel.boleto,sem=b?.situacao==='nao_gerado';return [c.razao,c.cnpj,{gerado_sem_reajuste:'Gerado com valor menor',pago_sem_reajuste:'Pago com valor menor',nao_gerado:'Boleto não gerado',gerado_reajustado:vencido(c)?'Vencido, sem pagamento':'A vencer',pago_reajustado:'Pago'}[b?.situacao]||'',isoBr(sem?c.painel.primeiroVencimento:b?.vencimento),sem?'':fmtNum(b?.valor),fmtNum(esperadoDe(c))].join('\t');})].join('\n');
 const copiarLinhas=(l,msg)=>navigator.clipboard.writeText(linhasBoleto(l)).then(()=>toast(msg)).catch(()=>toast('Não foi possível copiar. Tente de novo.',true));
 function copiarPendencias(){copiarLinhas(pendenciasFinanceiro(),'Pendências copiadas. Cole no e-mail ou na planilha do Financeiro.');}
 let listaBol=null; // {k, editando}
@@ -644,8 +648,9 @@ function desenharBoletos(){
   const linha=(c)=>{
     const b=c.painel.boleto||{},sem=b.situacao==='nao_gerado',o=okValido(c),ret=k==='menor'?retencaoDe(c):null,velho=!o&&L.motivos&&c.painel.boletoOk;
     const certo=esperadoDe(c),dif=sem?null:Math.round((b.valor-certo)*100)/100,forma=certo!==c.calc.final.nova?`${c.painel.contrato?.forma||''}: ${reais(c.calc.final.nova)}/mês`:'';
-    const obs=[k==='nao_gerado'&&!foiAoFinanceiro(c)?'<span class="selo">Não foi ao Financeiro</span>':'',ret&&!o?`<span class="selo azul">Bate com retenção de ${fmtNum(ret)}%</span>`:'',velho?'<span class="selo amarelo">Tinha ok, mas o boleto mudou ou a data passou</span>':'',o?`<span class="leve">${esc(o.motivo)}${o.previsto?' ('+isoBr(o.previsto)+')':''}${o.nota?': '+esc(o.nota):''}<br>${esc(o.por)}, ${dataBr(o.em)}</span>`:''].filter(Boolean).join(' ');
-    return `<tr><td><button class="link-cliente" type="button" onclick="abrirCard('${c.id}','financeiro')">${esc(c.razao)}</button><br><span class="leve">${esc(c.status)}${c.gerente?' · '+esc(c.gerente):''}</span>${obs?'<br>'+obs:''}</td><td>${isoBr(sem?c.painel.primeiroVencimento:b.vencimento)||'—'}${sem?'<br><span class="leve">previsto</span>':b.pago?'<br><span class="leve">pago</span>':''}</td><td class="num">${sem?'—':reais(b.valor)}</td><td class="num">${reais(certo)}${forma?`<br><span class="leve">${esc(forma)}</span>`:''}${dif&&dif<0?`<br><span class="leve">-${reais(-dif)}</span>`:''}</td>${L.motivos?`<td class="num">${o?`<button class="btn sec peq" type="button" onclick="gravarOk('${c.id}',null,this)">Desfazer</button>`:editando===c.id?'':`<button class="btn sec peq" type="button" onclick="listaBol.editando='${c.id}';desenharBoletos()">Está certo</button>`}</td>`:''}</tr>${editando===c.id?`<tr class="linha-ok"><td colspan="5"><div class="form-ok"><label>Motivo<select id="ok-motivo" onchange="camposOk()">${L.motivos.map((m)=>`<option ${ret&&m==='Retenção de imposto'?'selected':''}>${m}</option>`).join('')}</select></label>${k==='nao_gerado'?'<label id="ok-data">Vencimento combinado<input type="date" id="ok-previsto"></label>':''}<label class="cresce">Observação<input id="ok-nota" maxlength="300" placeholder="Opcional"></label><button class="btn prim peq" type="button" onclick="confirmarOk('${c.id}',this)">Salvar ok</button><button class="btn sec peq" type="button" onclick="listaBol.editando=null;desenharBoletos()">Cancelar</button></div></td></tr>`:''}`;
+    const op=k==='vencido'&&b.outroPago;
+    const obs=[op?`<span class="selo amarelo">Outro boleto pago: ${reais(op.valor)}, venc. ${isoBr(op.vencimento)}. Confira se não é cobrança em dobro</span>`:'',k==='nao_gerado'&&!foiAoFinanceiro(c)?'<span class="selo">Não foi ao Financeiro</span>':'',ret&&!o?`<span class="selo azul">Bate com retenção de ${fmtNum(ret)}%</span>`:'',velho?'<span class="selo amarelo">Tinha ok, mas o boleto mudou ou a data passou</span>':'',o?`<span class="leve">${esc(o.motivo)}${o.previsto?' ('+isoBr(o.previsto)+')':''}${o.nota?': '+esc(o.nota):''}<br>${esc(o.por)}, ${dataBr(o.em)}</span>`:''].filter(Boolean).join(' ');
+    return `<tr><td><button class="link-cliente" type="button" onclick="abrirCard('${c.id}','financeiro')">${esc(c.razao)}</button><br><span class="leve">${esc(c.status)}${c.gerente?' · '+esc(c.gerente):''}</span>${obs?'<br>'+obs:''}</td><td>${isoBr(sem?c.painel.primeiroVencimento:b.vencimento)||'—'}${sem?'<br><span class="leve">previsto</span>':b.pago?'<br><span class="leve">pago</span>':k==='vencido'?`<br><span class="leve">há ${diasVencido(c)} dia${diasVencido(c)===1?'':'s'}</span>`:''}</td><td class="num">${sem?'—':reais(b.valor)}</td><td class="num">${reais(certo)}${forma?`<br><span class="leve">${esc(forma)}</span>`:''}${dif&&dif<0?`<br><span class="leve">-${reais(-dif)}</span>`:''}</td>${L.motivos?`<td class="num">${o?`<button class="btn sec peq" type="button" onclick="gravarOk('${c.id}',null,this)">Desfazer</button>`:editando===c.id?'':`<button class="btn sec peq" type="button" onclick="listaBol.editando='${c.id}';desenharBoletos()">Está certo</button>`}</td>`:''}</tr>${editando===c.id?`<tr class="linha-ok"><td colspan="5"><div class="form-ok"><label>Motivo<select id="ok-motivo" onchange="camposOk()">${L.motivos.map((m)=>`<option ${ret&&m==='Retenção de imposto'?'selected':''}>${m}</option>`).join('')}</select></label>${k==='nao_gerado'?'<label id="ok-data">Vencimento combinado<input type="date" id="ok-previsto"></label>':''}<label class="cresce">Observação<input id="ok-nota" maxlength="300" placeholder="Opcional"></label><button class="btn prim peq" type="button" onclick="confirmarOk('${c.id}',this)">Salvar ok</button><button class="btn sec peq" type="button" onclick="listaBol.editando=null;desenharBoletos()">Cancelar</button></div></td></tr>`:''}`;
   };
   const tab=(l)=>`<div class="rola"><table class="tabela-email"><thead><tr><th>Cliente</th><th>Vencimento</th><th class="num">Valor gerado</th><th class="num">Valor correto</th>${L.motivos?'<th></th>':''}</tr></thead><tbody>${l.map(linha).join('')}</tbody></table></div>`;
   const md=document.getElementById('modal'),pos=md.querySelector('.corpo')?.scrollTop||0;
@@ -913,7 +918,7 @@ async function atualizarBoletos(){
     }
     if(r.falhou){final='O LondriConnect não respondeu. O que já foi conferido está salvo; tente de novo em alguns minutos.';break;}
     conferindo.feitos=r.feitos;conferindo.total=r.total;
-    if(!r.restantes){const x=r.resumo;final=`Conferência concluída: ${x.pagos} com reajuste pago, ${x.pagosSemAceite} aceite(s) pelo pagamento, ${x.pendencias} pendência(s) para o Financeiro e ${x.semBoleto} sem boleto gerado.`;break;}
+    if(!r.restantes){const x=r.resumo;final=`Conferência concluída: ${x.pagos} com reajuste pago, ${x.pagosSemAceite} aceite(s) pelo pagamento, ${x.vencidos||0} vencido(s) sem pagamento, ${x.pendencias} pendência(s) para o Financeiro e ${x.semBoleto} sem boleto gerado.`;break;}
     semAvanco=r.feitos>anterior?0:semAvanco+1;anterior=r.feitos;
     if(semAvanco>=6){final=`A conferência parou: ${r.restantes} cliente(s) não puderam ser gravados. O restante está salvo.`;break;}
     if(r.esperarSegundos)await esperarLote(r.esperarSegundos);

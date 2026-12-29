@@ -1065,6 +1065,9 @@ export function situacaoBoleto(boletos, nova, primeiroVenc, atual, fatorContrato
   const reajustado = alvo.valor >= (nova - TOLERANCIA) * fator;
   const pago = !!alvo.pagamento || alvo.valorPago > 0;
   const out = { situacao: reajustado ? (pago ? 'pago_reajustado' : 'gerado_reajustado') : (pago ? 'pago_sem_reajuste' : 'gerado_sem_reajuste'), vencimento: alvo.vencimento, valor: alvo.valor, pago, pagamento: alvo.pagamento, esperado: r2(nova * fator), ...(fator !== 1 ? { fator } : {}) };
+  // Sem pagamento neste boleto, mas com outro do período pago: pode ser cobrança em dobro.
+  const outroPago = pago ? null : boletos.find((b) => b !== alvo && (b.pagamento || b.valorPago > 0));
+  if (outroPago) out.outroPago = { vencimento: outroPago.vencimento, valor: outroPago.valor, pagamento: outroPago.pagamento };
   if (pago && reajustado && Number.isFinite(atual)) out.reajustePago = r2(Math.max(0, nova - atual));
   return out;
 }
@@ -1089,7 +1092,8 @@ function melhorCadastro(lista, mes, nova, fator) {
  */
 export function planejarConferencia(casos, porCliente, mes, config, agora = Date.now(), { outros = new Map(), cancelados = null } = {}) {
   const alvo = conferiveis(casos);
-  const resumo = { verificados: alvo.length, naoVerificados: 0, pagos: 0, pagosSemAceite: 0, pendencias: 0, semBoleto: 0, cancelados: 0 };
+  const resumo = { verificados: alvo.length, naoVerificados: 0, pagos: 0, pagosSemAceite: 0, pendencias: 0, semBoleto: 0, vencidos: 0, cancelados: 0 };
+  const hoje = new Date(agora - 3 * 3600e3).toISOString().slice(0, 10);
   const mudancas = [];
   for (const c of alvo) {
     const atual = c.painel.boleto || null;
@@ -1108,6 +1112,7 @@ export function planejarConferencia(casos, porCliente, mes, config, agora = Date
     const s = situacaoBoleto(boletos, calc.final.nova, vencimentoNoMes(c.painel.primeiroVencimento, mes), calc.atual, fator);
     if (foraPorCancelar) resumo.cancelados++;
     else if (s.situacao === 'nao_gerado') resumo.semBoleto++;
+    else if (s.situacao === 'gerado_reajustado' && s.vencimento < hoje) resumo.vencidos++;
     const ok = c.painel.boletoOk;
     const pagoComOk = foiAoFinanceiro(c) ? reajusteComOk(ok, s, calc) : null;
     const okVale = ok?.tipo === 'menor' && Math.abs((ok.valor || 0) - (s.valor || 0)) < 0.01;
