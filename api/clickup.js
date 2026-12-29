@@ -141,6 +141,7 @@ import { itemCobertoPeloGrupo, sanearGrupo } from './_lib/implantacoes-grupo.js'
 import { acaoCronogramaHub, sanearCronograma } from './_lib/cronograma.js';
 import { ACOES_IMPL_ANALISES, tratarImplAnalises } from './_lib/implantacoes-analises.js';
 import { ACOES_IMPL_SITUACAO, tratarImplSituacao } from './_lib/implantacoes-situacao.js';
+import { comAreaClickUp } from './_lib/clickup.js';
 import {
   alertasDaTask,
   alvoDaDescricaoAtividade,
@@ -379,7 +380,33 @@ export function depsCronograma() {
   };
 }
 
-export default async function handler(req, res) {
+// Painel de Implantacoes (novo e antigo) e tudo que gira em torno dele: token proprio (CLICKUP_API_KEY_ISM).
+const ACOES_AREA_ISM = new Set([
+  'listar-implantacoes', 'listar-indicadores-snapshot', 'obter-implantacao', 'criar-implantacao', 'obter-negocio-moskit',
+  'definir-gerente-contas', 'atualizar-implantacao', 'renomear-implantacao', 'adicionar-item-implantacao', 'atualizar-agente',
+  'comentar-implantacao', 'atualizar-fluxo-implantacao', 'listar-comentarios', 'excluir-comentario-implantacao',
+  'marcar-comentario-implantacao', 'excluir-implantacao', 'anexar-arquivo-implantacao', 'salvar-proposta-implantacao',
+  'confirmar-fechamento-implantacao', 'listar-reservas', 'compromissos-hoje', 'criar-reserva', 'atualizar-reserva',
+  'cancelar-reserva', 'marcar-comparecimento-reserva', 'reagendar-reserva', 'disponibilidade-ism', 'conectar-agenda-google',
+  'status-google-agenda', 'iniciar-conversa-umbler', 'sincronizar-agendamentos-google', 'vincular-agendamento-google',
+  'marcar-conversa-vista', 'historico-conversa-umbler', 'listar-modelos-mensagem', 'salvar-modelo-mensagem',
+  'conectar-email-google', 'status-email-google', 'enviar-email-implantacao', 'cronograma-hub',
+]);
+
+/** Area (token do ClickUp) de cada acao. O que nao e de Implantacoes nem de Renovacoes usa o token geral. */
+function areaDaAcao(acao) {
+  if (ACOES_PAINEL_RENOVACAO.has(acao)) return 'renovacoes';
+  if (ACOES_PAINEL_IMPLANTACOES.has(acao) || ACOES_IMPL_ANALISES.has(acao) || ACOES_IMPL_SITUACAO.has(acao) || ACOES_AREA_ISM.has(acao)) return 'ism';
+  return 'geral';
+}
+
+export default function handler(req, res) {
+  let area = 'geral';
+  try { area = areaDaAcao(String(req.query?.action || '')); } catch { /* query ilegivel: segue com o token geral */ }
+  return comAreaClickUp(area, () => tratarRequisicao(req, res));
+}
+
+async function tratarRequisicao(req, res) {
   // req.query, como req.body, e getter lazy no runtime da Vercel: fica dentro
   // do try junto com todo o resto.
   let acao = '';

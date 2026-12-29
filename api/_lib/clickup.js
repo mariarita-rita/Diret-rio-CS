@@ -4,6 +4,7 @@
 // Nada aqui aceita path livre vindo do cliente.
 
 import crypto from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 const BASE = 'https://api.clickup.com/api/v2';
 
@@ -353,25 +354,59 @@ export class ErroConfigClickUp extends Error {
   }
 }
 
+// ── Token por área ────────────────────────────────────────────────────────
+// A cota do ClickUp e por token (100/min no plano atual). Cada area pode ter o seu proprio token,
+// guardado numa variavel de ambiente propria; sem ela, cai no CLICKUP_API_KEY de sempre, entao
+// configurar um token novo nunca quebra nada e pode ser feito area por area.
+//   ism         -> CLICKUP_API_KEY_ISM          (painel de Implantacoes, agenda, cronograma, crons)
+//   renovacoes  -> CLICKUP_API_KEY_RENOVACOES
+//   cs          -> CLICKUP_API_KEY_CS           (acompanhamento de clientes e cancelamentos)
+// A area vem do contexto da requisicao (AsyncLocalStorage), nunca do navegador.
+const VARIAVEL_DA_AREA = {
+  ism: 'CLICKUP_API_KEY_ISM',
+  renovacoes: 'CLICKUP_API_KEY_RENOVACOES',
+  cs: 'CLICKUP_API_KEY_CS',
+};
+const contextoDaArea = new AsyncLocalStorage();
+
+/** Executa `fn` com as chamadas ao ClickUp usando o token da area (ou o geral, se a area nao tiver token). */
+export function comAreaClickUp(area, fn) {
+  return contextoDaArea.run(String(area || ''), fn);
+}
+
+/** Area efetiva: so conta como area propria se o token dela estiver configurado. */
+function areaEfetiva() {
+  const a = contextoDaArea.getStore();
+  const nome = VARIAVEL_DA_AREA[a];
+  return nome && process.env[nome] ? a : 'geral';
+}
+
 function chave() {
-  const k = process.env.CLICKUP_API_KEY;
+  const area = areaEfetiva();
+  const k = area === 'geral' ? process.env.CLICKUP_API_KEY : process.env[VARIAVEL_DA_AREA[area]];
   if (!k) throw new ErroConfigClickUp();
   return k;
 }
 
 // ── Cota do ClickUp ───────────────────────────────────────────────────────
-// O limite e por TOKEN e por MINUTO, e o token e um so, do servidor: a cota e
-// compartilhada por todas as pessoas usando o dashboard. O ClickUp informa o
+// O limite e por TOKEN e por MINUTO. Cada area tem o seu token (ver "Token por area" acima); o que
+// nao tem token proprio divide o geral com todas as pessoas usando o dashboard. O ClickUp informa o
 // estado em toda resposta, e antes esses cabecalhos eram descartados junto com o
 // resto — o que tornava o custo por operacao uma estimativa.
-const cota = { limite: null, restante: null, reset: null, anunciado: false };
-
-/** Estado de cota observado nesta instancia. Somente numeros, nada sensivel. */
-export function cotaClickUp() {
-  return { ...cota };
+// Um registro por token (area): a cota de cada um e independente.
+const cotas = new Map();
+function cotaDaArea(area) {
+  if (!cotas.has(area)) cotas.set(area, { limite: null, restante: null, reset: null, anunciado: false });
+  return cotas.get(area);
 }
 
-function registrarCota(r) {
+/** Estado de cota observado nesta instancia, do token da area atual. Somente numeros, nada sensivel. */
+export function cotaClickUp() {
+  return { ...cotaDaArea(areaEfetiva()) };
+}
+
+function registrarCota(r, area) {
+  const cota = cotaDaArea(area);
   const limite = Number(r.headers.get('x-ratelimit-limit'));
   const restante = Number(r.headers.get('x-ratelimit-remaining'));
   const reset = Number(r.headers.get('x-ratelimit-reset'));
@@ -382,12 +417,12 @@ function registrarCota(r) {
   // Uma linha por processo, so para registrar o limite do plano.
   if (!cota.anunciado && cota.limite !== null) {
     cota.anunciado = true;
-    console.log(`[clickup] cota do plano: ${cota.limite}/min (restante agora: ${cota.restante})`);
+    console.log(`[clickup] cota do plano (${area}): ${cota.limite}/min (restante agora: ${cota.restante})`);
   }
 
   // Uma leitura de carteira inteira consome ~28 chamadas. Avisar antes de estourar.
   if (cota.limite && cota.restante !== null && cota.restante <= Math.max(30, cota.limite * 0.2)) {
-    console.error(`[clickup] COTA BAIXA: restante=${cota.restante}/${cota.limite} reset=${cota.reset}`);
+    console.error(`[clickup] COTA BAIXA (${area}): restante=${cota.restante}/${cota.limite} reset=${cota.reset}`);
   }
 }
 
@@ -415,6 +450,7 @@ function esperaDe(r) {
  * existe para evitar, ao contrario.
  */
 async function cu(path, init = {}, { semCorpo = false } = {}) {
+  const area = areaEfetiva();
   const r = await fetch(BASE + path, {
     ...init,
     headers: {
@@ -424,7 +460,7 @@ async function cu(path, init = {}, { semCorpo = false } = {}) {
     },
   });
 
-  registrarCota(r);
+  registrarCota(r, area);
 
   if (!r.ok) {
     // Corpo lido e descartado para nao vazar detalhe do upstream ao navegador.
@@ -432,8 +468,8 @@ async function cu(path, init = {}, { semCorpo = false } = {}) {
     const espera = r.status === 429 ? esperaDe(r) : null;
     if (r.status === 429) {
       console.error(
-        `[clickup] 429 limite de requisicoes. espera=${espera !== null ? espera + 's' : 'nao informada'} ` +
-          `restante=${cota.restante}/${cota.limite}`
+        `[clickup] 429 limite de requisicoes (${area}). espera=${espera !== null ? espera + 's' : 'nao informada'} ` +
+          `restante=${cotaDaArea(area).restante}/${cotaDaArea(area).limite}`
       );
     }
     throw new ErroUpstream(r.status, espera);

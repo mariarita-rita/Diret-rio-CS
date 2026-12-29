@@ -107,6 +107,7 @@ import {
   salvarConversaFlowIa,
   statusDaDescricaoReserva,
 } from './_lib/clickup.js';
+import { comAreaClickUp } from './_lib/clickup.js';
 import { atividadeCsqParaFora, atividadesVirtuaisNaoComparecimento, atividadesVirtuaisParadas } from './clickup.js';
 import { telefoneParaE164, buscarHistoricoConversa, ErroUmbler, ErroConfigUmbler } from './_lib/umbler.js';
 import { tratarAssistente } from './_lib/assistente.js';
@@ -1230,7 +1231,16 @@ const ACOES_IA = {
   'limpar-flow-waipe': limparFlowWaipeAcao,
 };
 
-export default async function handler(req, res) {
+// Acoes de IA do fluxo de Implantacoes usam o token proprio da area (CLICKUP_API_KEY_ISM); as demais, o geral.
+const ACOES_IA_GERAIS = new Set(['analise-atencao-equipe']);
+
+export default function handler(req, res) {
+  let area = 'ism';
+  try { if (ACOES_IA_GERAIS.has(String(req.query?.action || ''))) area = 'geral'; } catch { /* query ilegivel */ }
+  return comAreaClickUp(area, () => tratarRequisicaoIa(req, res));
+}
+
+async function tratarRequisicaoIa(req, res) {
   let acao = '';
   try {
     acao = String(req.query?.action || '');

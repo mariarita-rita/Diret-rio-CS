@@ -40,6 +40,7 @@ import {
   assinarTokenProjeto,
   LISTA_IMPLANTACOES_WAIPE,
 } from './_lib/clickup.js';
+import { comAreaClickUp } from './_lib/clickup.js';
 import { sanearDadosTributarios, dadosTributariosParaGravar, lerArquivoAnexo, depsCronograma } from './clickup.js';
 import { tratarPaginaCronograma } from './_lib/cronograma.js';
 import { tratarFormularioCancelamento } from './_lib/cancelamento.js';
@@ -50,7 +51,12 @@ import { tratarAberturaEmail, tratarPaginaRenovacao, tratarWaipeRenovacao } from
 // de propósito, é só uma constante pequena, não vale acoplar os arquivos.
 const LIMITE_CORPO_FORMULARIO = 6 * 1024 * 1024;
 
-export default async function handler(req, res) {
+// Formularios publicos do cliente (dados tributarios, cronograma): fluxo de Implantacoes, token proprio da area.
+export default function handler(req, res) {
+  return comAreaClickUp('ism', () => tratarRequisicaoPublica(req, res));
+}
+
+async function tratarRequisicaoPublica(req, res) {
   res.setHeader('Cache-Control', 'no-store');
 
   try {

@@ -20,7 +20,7 @@ import {
   reagendadoPorDaDescricaoReserva, proximaReservaIdDaDescricaoReserva,
 } from './_lib/clickup.js';
 import { linhasDescricaoReserva, construirLinhasImplantacoes } from './clickup.js';
-import { salvarSnapshotIndicadores } from './_lib/clickup.js';
+import { salvarSnapshotIndicadores, comAreaClickUp } from './_lib/clickup.js';
 import { renovarAccessToken, obterEvento, exportarDocGoogle, ErroGoogle } from './_lib/google.js';
 import {
   montarRelatorioFinalizacao, ErroSemRegistros, ErroRelatorioNaoJson, ErroUpstreamIa,
@@ -31,7 +31,12 @@ function dormir(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export default async function handler(req, res) {
+// Os tres jobs (analise de reunioes, relatorio de finalizacao, snapshot de indicadores) sao do fluxo de Implantacoes.
+export default function handler(req, res) {
+  return comAreaClickUp('ism', () => tratarRequisicaoCron(req, res));
+}
+
+async function tratarRequisicaoCron(req, res) {
   res.setHeader('Cache-Control', 'no-store');
 
   try {
