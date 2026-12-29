@@ -554,7 +554,7 @@ function renderPainel(){
     </div>
   </div>
   <div class="grade2" style="grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)">
-    <div class="bloco"><h3>Não aceitaram · motivos <span class="dica">${k.naoAceitou} cliente${k.naoAceitou===1?'':'s'}</span><span class="dir"><button class="btn ${recusasPendentes().length?'prim':'sec'} peq" type="button" ${k.naoAceitou?'':'disabled'} onclick="abrirRecusas()">${recusasPendentes().length?`Mandar aos gerentes (${recusasPendentes().length})`:'Ver lista'}</button></span></h3>
+    <div class="bloco"><h3>Não aceitaram · motivos <span class="dica">${k.naoAceitou} cliente${k.naoAceitou===1?'':'s'}</span><span class="dir"><button class="btn ${recusasPendentes().length?'prim':'sec'} peq" type="button" ${k.naoAceitou||emNegociacao().length?'':'disabled'} onclick="abrirRecusas()">${recusasPendentes().length?`Mandar aos gerentes (${recusasPendentes().length})`:'Ver lista'}</button></span></h3>
       ${motivos.length?`<div class="motivo-barras">${motivos.map(([n,v])=>`<div><span>${esc(n)}</span><i style="width:${Math.round(v.qtd/maxM*100)}%"></i><b>${v.qtd} · ${reais(v.valor)}</b></div>`).join('')}</div>`:'<div class="mini">Nenhuma recusa até agora.</div>'}
       <div class="leve" style="margin-top:10px;font-size:11px">O valor é a mensalidade atual (o que pode ser perdido). Quem recusa pela página vai sozinho para Cancelamentos. As recusas por outro canal você manda pelo botão acima. Todas continuam contando aqui.</div>
     </div>
@@ -678,7 +678,11 @@ async function moverCancelados(btn){
 // ── "Não aceitou" → painel de Cancelamentos ───────────────
 const CANAIS_RECUSA=['E-mail do marketing','WhatsApp','Ligação','Outro'];
 const recusaPendente=(c)=>c.status==='não aceitou'&&!c.cancelamentoUrl&&!c.jaCancelado&&!canceladoNoPortal(c);
-const recusasPendentes=()=>dados.casos.filter(recusaPendente);
+// Quem ficou em negociação interna (ex.: "Não enviar" na planilha) também vai ao gerente, enquanto o mês está aberto.
+const mesAberto=()=>base.meses.find((m)=>m.mes===mesSel)?.estado!=='fechado';
+const emNegociacao=()=>mesAberto()?dados.casos.filter((c)=>c.status==='negociação interna'&&!c.cancelamentoUrl):[];
+const negociacaoPendente=()=>emNegociacao().filter((c)=>!c.jaCancelado&&!canceladoNoPortal(c));
+const recusasPendentes=()=>[...dados.casos.filter(recusaPendente),...negociacaoPendente()];
 let recusaDe=null; // cliente com o formulário aberto na lista
 function formRecusa(c,cancelar,soMover){
   const r=c.painel?.recusa||{};
@@ -701,13 +705,15 @@ async function mandarRecusa(id,btn){
   }catch(e){toast(e.message,true);btn.disabled=false;btn.textContent='Mandar para Cancelamentos';}
 }
 function abrirRecusas(){
-  aberto=null;const l=dados.casos.filter((c)=>c.status==='não aceitou'),falta=l.filter(recusaPendente),foi=l.filter((c)=>c.cancelamentoUrl),canc=l.filter((c)=>!c.cancelamentoUrl&&!recusaPendente(c));
-  const motivo=(c)=>MOTIVO_NOME[c.painel?.recusa?.motivo]||c.motivo||'sem motivo';
+  aberto=null;const l=dados.casos.filter((c)=>c.status==='não aceitou'),falta=l.filter(recusaPendente),foi=l.filter((c)=>c.cancelamentoUrl),neg=negociacaoPendente(),canc=[...l.filter((c)=>!c.cancelamentoUrl&&!recusaPendente(c)),...emNegociacao().filter((c)=>!neg.includes(c))];
+  const mandar=(c)=>recusaDe===c.id?'':`<button class="btn prim peq" type="button" onclick="recusaDe='${c.id}';abrirRecusas()">Mandar</button>`;
+  const motivo=(c)=>MOTIVO_NOME[c.painel?.recusa?.motivo]||c.motivo||(c.status==='negociação interna'?'motivo a informar':'sem motivo');
   const tab=(x,fim)=>`<div class="rola"><table class="tabela-email"><tbody>${x.map((c)=>`<tr><td><button class="link-cliente" type="button" onclick="abrirCard('${c.id}')">${esc(c.razao)}</button><br><span class="leve">${esc(motivo(c))}${c.gerente?' · '+esc(c.gerente):''}</span></td><td class="num">${reais(c.calc.atual)}/mês</td><td class="num">${fim(c)}</td></tr>${recusaDe===c.id?`<tr><td colspan="3">${formRecusa(c,'recusaDe=null;abrirRecusas()')}</td></tr>`:''}`).join('')}</tbody></table></div>`;
   const bloco=(t,x,fim)=>x.length?`<h3 class="sub-lista" style="margin-top:18px">${t} · ${x.length}</h3>${tab(x,fim)}`:'';
   document.getElementById('overlay').classList.remove('oculto');
   document.getElementById('modal').innerHTML=`<div class="cab" style="padding-bottom:14px"><div class="cab-linha"><div><h2 id="titulo-card">Não aceitaram · ${esc(dados.rotulo)}</h2><div class="sub">O cliente vai para o painel de Cancelamentos, com o gerente de contas, e continua contando aqui na renovação.</div></div><div class="cab-dados"><button class="x" type="button" aria-label="Fechar" onclick="recusaDe=null;fecharCard()">✕</button></div></div></div>
-    <div class="corpo"><h3 class="sub-lista">Falta mandar ao gerente · ${falta.length}</h3>${falta.length?tab(falta,(c)=>recusaDe===c.id?'':`<button class="btn prim peq" type="button" onclick="recusaDe='${c.id}';abrirRecusas()">Mandar</button>`):'<div class="mini">Ninguém pendente.</div>'}
+    <div class="corpo"><h3 class="sub-lista">Falta mandar ao gerente · ${falta.length}</h3>${falta.length?tab(falta,mandar):'<div class="mini">Ninguém pendente.</div>'}
+    ${bloco('Em negociação interna, podem ir ao gerente',neg,mandar)}${neg.length?'<div class="leve" style="margin-top:6px;font-size:11px">Não foram ao Financeiro. Ao mandar, o cliente passa para "Não aceitou".</div>':''}
     ${bloco('No painel de Cancelamentos',foi,(c)=>`<a class="btn sec peq" href="${esc(c.cancelamentoUrl)}" target="_blank" rel="noopener">Abrir no ClickUp</a>`)}
     ${bloco('Já cancelados no LondriConnect, não precisam ir',canc,()=>'<span class="selo vermelho">Cancelado</span>')}</div>
     <div class="rodape"><span class="msg"></span><a class="btn sec" href="/cancelamentos.html">Abrir Cancelamentos</a><button class="btn prim" type="button" onclick="recusaDe=null;fecharCard()">Fechar</button></div>`;

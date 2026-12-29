@@ -274,13 +274,14 @@ async function listar(req, res) {
   const enviar = mesValido(pedido) ? [pedido] : lista.filter((x) => x >= corte || x === mes);
   const porMes = {};
   // Quem já está cancelado no cadastro não precisa ir para os gerentes.
-  const recusas = todos.filter((c) => c.status === ETAPA.naoAceitou && enviar.includes(c.mes) && c.cnpj && !c.cancelamentoUrl);
+  const paraGerente = (c) => c.status === ETAPA.naoAceitou || c.status === ETAPA.negociacao;
+  const recusas = todos.filter((c) => paraGerente(c) && enviar.includes(c.mes) && c.cnpj && !c.cancelamentoUrl);
   const jaCancelados = recusas.length ? await docsCancelados(recusas.map((c) => c.cnpj)).catch(() => new Set()) : new Set();
   for (const x of enviar) {
     const config = configs[x] || {};
     const doMes = todos.filter((c) => c.mes === x);
     const compartilhado = marcarCompartilhados(doMes);
-    const casos = doMes.map((c) => ({ ...projetar(c, config, compartilhado), ...(c.status === ETAPA.naoAceitou && jaCancelados.has(c.cnpj) ? { jaCancelado: true } : {}) }));
+    const casos = doMes.map((c) => ({ ...projetar(c, config, compartilhado), ...(paraGerente(c) && jaCancelados.has(c.cnpj) ? { jaCancelado: true } : {}) }));
     porMes[x] = {
       rotulo: rotuloMes(x),
       grupos: gruposDoMes(casos, config),

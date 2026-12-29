@@ -153,6 +153,8 @@ O cliente recebe um link individual e assinado, no mesmo modelo de `confirmar-ca
      Informa canal, motivo e comentário. Se já houver caso aberto para o documento, a recusa vira
      comentário nele. Quem está cancelado no LondriConnect não vai. A mesma lista mostra a recusa
      pela página cujo card de cancelamento não pôde ser aberto na hora.
+   - A lista traz também quem está em **Negociação interna** nos meses abertos (é onde entraram os
+     "Não enviar"/"Aguardar" da planilha de DEZ/26). Ao mandar, passam para Não aceitou.
    - Mês fechado: o card que já está em Não aceitou pode ser mandado, sem regravar etapa nem valores.
 
 ### 6.0 Apresentação antes da mensalidade
