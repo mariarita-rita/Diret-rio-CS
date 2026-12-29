@@ -1118,16 +1118,34 @@ export function mensalidadesPorBoleto(contrato) {
   return n >= meses ? 1 : meses / n;
 }
 
+/**
+ * O boleto da renovação: o de vencimento mais perto do previsto. Com mais de um
+ * no mesmo vencimento, vale o que tem o valor certo; se nenhum tem mas a soma
+ * deles dá o valor certo, a cobrança veio dividida e eles contam juntos.
+ */
+function boletoDaRenovacao(boletos, primeiroVenc, nova, fator) {
+  const longe = (b) => (primeiroVenc ? Math.abs(Date.parse(b.vencimento) - Date.parse(primeiroVenc)) : 0);
+  const { vencimento } = boletos.slice().sort((a, b) => longe(a) - longe(b) || a.vencimento.localeCompare(b.vencimento))[0];
+  const juntos = boletos.filter((b) => b.vencimento === vencimento);
+  const dif = (valor) => Math.min(Math.abs(valor - nova), Math.abs(valor - nova * fator));
+  const melhor = juntos.slice().sort((a, b) => dif(a.valor) - dif(b.valor) || b.valor - a.valor)[0];
+  const total = r2(juntos.reduce((t, b) => t + b.valor, 0));
+  if (juntos.length < 2 || dif(melhor.valor) < TOLERANCIA || dif(total) >= TOLERANCIA) return { alvo: melhor, usados: [melhor] };
+  const pagos = juntos.every((b) => b.pagamento || b.valorPago > 0);
+  return { alvo: { vencimento, valor: total, valorPago: pagos ? total : 0, pagamento: pagos ? juntos.map((b) => b.pagamento || '').sort().pop() || null : null }, usados: juntos };
+}
+
 export function situacaoBoleto(boletos, nova, primeiroVenc, atual, fatorContrato = 1) {
   if (!boletos?.length) return { situacao: 'nao_gerado' };
-  const alvo = primeiroVenc ? boletos.slice().sort((a, b) => Math.abs(Date.parse(a.vencimento) - Date.parse(primeiroVenc)) - Math.abs(Date.parse(b.vencimento) - Date.parse(primeiroVenc)))[0] : boletos[0];
+  const { alvo, usados } = boletoDaRenovacao(boletos, primeiroVenc, nova, fatorContrato);
   // Contrato gravado como à vista ou parcelado, mas cobrado todo mês com o valor certo.
   const fator = Math.abs(alvo.valor - nova) < TOLERANCIA ? 1 : fatorContrato;
   const reajustado = alvo.valor >= (nova - TOLERANCIA) * fator;
   const pago = !!alvo.pagamento || alvo.valorPago > 0;
   const out = { situacao: reajustado ? (pago ? 'pago_reajustado' : 'gerado_reajustado') : (pago ? 'pago_sem_reajuste' : 'gerado_sem_reajuste'), vencimento: alvo.vencimento, valor: alvo.valor, pago, pagamento: alvo.pagamento, esperado: r2(nova * fator), ...(fator !== 1 ? { fator } : {}) };
   // Sem pagamento neste boleto, mas com outro do período pago: pode ser cobrança em dobro.
-  const outroPago = pago ? null : boletos.find((b) => b !== alvo && (b.pagamento || b.valorPago > 0));
+  const outroPago = pago ? null : boletos.find((b) => !usados.includes(b) && (b.pagamento || b.valorPago > 0));
+  if (usados.length > 1) out.dividido = usados.map((b) => b.valor);
   if (outroPago) out.outroPago = { vencimento: outroPago.vencimento, valor: outroPago.valor, pagamento: outroPago.pagamento };
   if (pago && reajustado && Number.isFinite(atual)) out.reajustePago = r2(Math.max(0, nova - atual));
   return out;

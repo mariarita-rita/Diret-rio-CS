@@ -290,6 +290,8 @@ Saídas: Não aceitou (com card em Cancelamentos), Inadimplente fora do fluxo.
   situação. O mês entra em fechamento quando ele chega e não há mais cliente para comunicar, responder ou enviar
   ao Financeiro. "Fechado" é marcado pela gestão no bloco Fechamento (OUT/26 e NOV/26 já nasceram fechados).
   Até o fechamento, o valor verde é o previsto (reajustes aceitos); depois, só os boletos com reajuste pagos.
+- **Dois boletos no mesmo vencimento:** vale o que tem o valor certo. Se nenhum tem, mas a soma dá o valor certo,
+  contam juntos (cobrança dividida). A linha "Boleto com reajuste pago" inclui os menores com ok, igual ao incremento.
 - **Fechar com clientes sem pagar:** ao marcar como fechado, o incremento do mês fica congelado
   (`config.fechamento`: valor, quem fechou, quantos faltavam). Quem não pagou segue em acompanhamento e, quando
   pagar, conta no **primeiro mês ainda aberto** (`painel.recebidoNo`), em "Boletos de DEZ/26 pagos só em JAN/27".
