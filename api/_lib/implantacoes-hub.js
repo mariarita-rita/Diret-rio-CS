@@ -1264,9 +1264,7 @@ async function unificarProjetosHub(req, res, sessao) {
   if (!projetoValido(o) || !projetoValido(d)) return erro(res, 404, 'nao_encontrado', 'Projeto não encontrado.');
   const eO = parseWaipeState(o.pai.description), eD = parseWaipeState(d.pai.description);
 
-  // Repetição de uma unificação que já terminou.
   const itensOrigem = o.subtasks.filter((t) => ['agente', 'solucao'].includes(parseWaipeState(t.description).tipo));
-  if (eO.unificadoCom === destinoId && !itensOrigem.length) return res.status(200).json({ ok: true, jaUnificado: true, movidos: [] });
 
   if (eO.unificadoCom && eO.unificadoCom !== destinoId) return erro(res, 409, 'ja_unificado', 'A origem já foi unificada a outro projeto.');
   if ((o.pai.status?.status || '') === 'concluído' && !eO.unificadoCom) return erro(res, 400, 'projeto_encerrado', 'O projeto de origem já está encerrado.');
@@ -1296,6 +1294,14 @@ async function unificarProjetosHub(req, res, sessao) {
   const agora = Date.now();
   const por = String(sessao.nome || '').slice(0, 60);
   const idsMovidos = new Set(movidos.map((m) => m.id));
+
+  // O plano fica gravado na origem ANTES de mover: se o ClickUp limitar no meio, a repetição sabe a lista completa.
+  const itensUnif = Array.isArray(eO.unificadoItens) ? eO.unificadoItens : movidos.map((m) => ({ id: m.id, nome: m.nome, concluido: m.concluido }));
+  let eOrigem = eO;
+  if (movidos.length && !eO.unificadoItens) {
+    eOrigem = { ...eO, unificadoCom: d.pai.id, unificadoEm: eO.unificadoEm || agora, unificadoPor: eO.unificadoPor || por, unificadoItens: itensUnif };
+    await atualizarTask(o.pai.id, { markdown_description: stringifyWaipeState(o.pai.description, eOrigem) });
+  }
   for (const m of movidos) await atualizarTask(m.id, { parent: d.pai.id });
 
   // Itens do destino já entregues na origem.
@@ -1307,43 +1313,50 @@ async function unificarProjetosHub(req, res, sessao) {
     concluidosDestino.add(id);
   }
 
-  // O que já estava no destino (resumo de uma repetição) ou acabou de chegar vale como "item do destino".
-  const doDestino = (id) => idsMovidos.has(id) || itensDestino.has(id);
-  for (const id of Array.isArray(eO.concluidos) ? eO.concluidos : []) if (doDestino(id)) concluidosDestino.add(id);
-  const prioridade = [...(Array.isArray(eD.prioridade) ? eD.prioridade : [])];
-  for (const id of Array.isArray(eO.prioridade) ? eO.prioridade : []) if (idsMovidos.has(id) && !prioridade.includes(id)) prioridade.push(id);
+  // "Já é do destino": o que acabou de chegar, o que chegou numa rodada anterior e o que já era do destino.
+  const doDestino = (id) => idsMovidos.has(id) || itensDestino.has(id) || itensUnif.some((i) => i.id === id);
+  const lista = (v) => (Array.isArray(v) ? v : []);
+  for (const id of lista(eOrigem.concluidos)) if (doDestino(id)) concluidosDestino.add(id);
+  const prioridade = [...lista(eD.prioridade)];
+  for (const id of lista(eOrigem.prioridade)) if (doDestino(id) && !prioridade.includes(id)) prioridade.push(id);
 
-  const novoDestino = { ...eD, concluidos: [...concluidosDestino], prioridade, unificadoDe: [...new Set([...(Array.isArray(eD.unificadoDe) ? eD.unificadoDe : []), o.pai.id])] };
+  const novoDestino = { ...eD, concluidos: [...concluidosDestino], prioridade, unificadoDe: [...new Set([...lista(eD.unificadoDe), o.pai.id])] };
   // Dados do cliente que só a origem tem (o destino mantém o que já tem).
   for (const campo of ['email', 'telefone', 'nomeContato', 'contatosAdicionais', 'dadosTributarios', 'endereco', 'faseWaipe']) {
-    if (vazio(eD[campo]) && !vazio(eO[campo])) novoDestino[campo] = eO[campo];
+    if (vazio(eD[campo]) && !vazio(eOrigem[campo])) novoDestino[campo] = eOrigem[campo];
   }
-  if (vazio(eD.agenteAtualId) && idsMovidos.has(eO.agenteAtualId)) novoDestino.agenteAtualId = eO.agenteAtualId;
-  await atualizarTask(d.pai.id, { markdown_description: stringifyWaipeState(d.pai.description, novoDestino) });
+  if (vazio(eD.agenteAtualId) && doDestino(eOrigem.agenteAtualId)) novoDestino.agenteAtualId = eOrigem.agenteAtualId;
+  const destinoMudou = JSON.stringify(novoDestino) !== JSON.stringify(eD);
+  if (destinoMudou) await atualizarTask(d.pai.id, { markdown_description: stringifyWaipeState(d.pai.description, novoDestino) });
 
-  const primeira = !eO.unificadoCom;
-  const novaOrigem = {
-    ...eO,
-    concluidos: (Array.isArray(eO.concluidos) ? eO.concluidos : []).filter((id) => !doDestino(id)),
-    prioridade: (Array.isArray(eO.prioridade) ? eO.prioridade : []).filter((id) => !idsMovidos.has(id)),
-    ...(idsMovidos.has(eO.agenteAtualId) ? { agenteAtualId: null } : {}),
-    unificadoCom: d.pai.id,
-    unificadoEm: eO.unificadoEm || agora,
-    unificadoPor: eO.unificadoPor || por,
-    painelHub: true,
-    painelHubSoNovo: true,
-    painelHubEm: eO.painelHubEm || agora,
-  };
-  await atualizarTask(o.pai.id, { markdown_description: stringifyWaipeState(o.pai.description, novaOrigem), status: 'concluído' });
-
-  if (primeira) {
-    const lista = movidos.map((m) => `• ${m.nome}${m.concluido ? ' (concluído)' : ''}`).join('\n');
+  // Comentários nas duas pontas, uma única vez, com a lista completa (inclusive o que veio em rodadas anteriores).
+  const comentar = !eOrigem.unificadoComentado && itensUnif.length > 0;
+  if (comentar) {
+    const itens = itensUnif.map((m) => `• ${m.nome}${m.concluido ? ' (concluído)' : ''}`).join('\n');
     const entregues = plano.entregues.length ? `\nMarcado como entregue: ${plano.entregues.map((e) => e.nome).join(', ')}.` : '';
     const link = (id) => `https://diretoriocs.vercel.app/implantacoes.html#projeto=${id}`;
-    await criarComentario(o.pai.id, `Projeto unificado ao projeto «${plano.destino.cliente}» em ${new Date(agora).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}, por ${por || 'Gestão'}. Os ${movidos.length} itens (agentes e soluções) foram para lá e continuam com o histórico.\n${link(d.pai.id)}\n\n${lista}`).catch(() => {});
-    await criarComentario(d.pai.id, `Recebeu ${movidos.length} itens do projeto «${plano.origem.cliente}», que foi encerrado e unificado a este, por ${por || 'Gestão'}.${entregues}\nOs anexos do projeto anterior continuam nele: ${o.pai.url || `https://app.clickup.com/t/${o.pai.id}`}\n\n${lista}`).catch(() => {});
+    await criarComentario(o.pai.id, `Projeto unificado ao projeto «${plano.destino.cliente}» em ${new Date(agora).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}, por ${por || 'Gestão'}. Os ${itensUnif.length} itens (agentes e soluções) foram para lá e continuam com o histórico.\n${link(d.pai.id)}\n\n${itens}`).catch(() => {});
+    await criarComentario(d.pai.id, `Recebeu ${itensUnif.length} itens do projeto «${plano.origem.cliente}», que foi encerrado e unificado a este, por ${por || 'Gestão'}.${entregues}\nOs anexos do projeto anterior continuam nele: ${o.pai.url || `https://app.clickup.com/t/${o.pai.id}`}\n\n${itens}`).catch(() => {});
   }
-  return res.status(200).json({ ok: true, ...plano, origemEncerrada: true });
+
+  const novaOrigem = {
+    ...eOrigem,
+    concluidos: lista(eOrigem.concluidos).filter((id) => !doDestino(id)),
+    prioridade: lista(eOrigem.prioridade).filter((id) => !doDestino(id)),
+    ...(doDestino(eOrigem.agenteAtualId) ? { agenteAtualId: null } : {}),
+    unificadoCom: d.pai.id,
+    unificadoEm: eOrigem.unificadoEm || agora,
+    unificadoPor: eOrigem.unificadoPor || por,
+    ...(comentar ? { unificadoComentado: agora } : {}),
+    painelHub: true,
+    painelHubSoNovo: true,
+    painelHubEm: eOrigem.painelHubEm || agora,
+  };
+  const origemMudou = JSON.stringify(novaOrigem) !== JSON.stringify(eO) || (o.pai.status?.status || '') !== 'concluído';
+  if (origemMudou) await atualizarTask(o.pai.id, { markdown_description: stringifyWaipeState(o.pai.description, novaOrigem), status: 'concluído' });
+
+  const nada = !movidos.length && !destinoMudou && !origemMudou && !comentar;
+  return res.status(200).json({ ok: true, ...plano, origemEncerrada: true, ...(nada ? { jaUnificado: true } : {}) });
 }
 
 /** Despacha as ações deste painel. `deps` traz o que vive em api/clickup.js (evita import circular). */
