@@ -105,6 +105,24 @@ export function itensDoPlano({ cards, eventos = [], ismId, data, agora = Date.no
       });
     }
 
+    // 2b) análises do time técnico: entregar o resultado ao cliente e responder interação pendente
+    for (const a of c.analises || []) {
+      const parado = a.atualizadaEm ? diasCorridos(a.atualizadaEm, agora) : 0;
+      const nomeCurto = primeiraLinha(String(a.nome || 'análise').replace(/^.* - /, ''), 70);
+      const ref = a.jira ? ` (${a.jira})` : '';
+      if (a.status === 'entregar') {
+        novo(`analise:${a.id}`, {
+          tipo: 'contato', acao: `Entregar ao cliente o resultado da análise: ${nomeCurto}`, minutos: 15,
+          pontos: 60 + Math.min(20, 4 * parado), motivos: [`Análise aprovada${ref}: falta repassar ao cliente${parado ? ` (há ${parado} dia(s))` : ''}`],
+        });
+      } else if (a.status === 'interacao pendente') {
+        novo(`analise:${a.id}`, {
+          tipo: 'tarefa', acao: `Responder o time técnico na análise: ${nomeCurto}`, minutos: 15,
+          pontos: 65 + Math.min(20, 4 * parado), motivos: [`O time técnico aguarda retorno${ref}${parado ? ` há ${parado} dia(s)` : ''}`],
+        });
+      }
+    }
+
     // 3) cronograma
     const cr = c.cronograma;
     if (cr) {

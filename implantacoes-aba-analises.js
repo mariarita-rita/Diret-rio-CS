@@ -57,8 +57,15 @@
   const linkSeguro = (url) => (/^https?:\/\//i.test(String(url || '')) ? String(url) : '');
   const diasTxt = (a) => (a.dias == null ? '' : a.aberta ? (a.dias === 0 ? 'aberta hoje' : u.plural(a.dias, 'dia', 'dias') + ' em aberto') : 'levou ' + u.plural(a.dias, 'dia', 'dias'));
 
+  // Espelha o status do ClickUp (nome e cor da lista): as automações do Jira movem esses status. O agrupamento
+  // (Abertas/Aprovadas) continua só nos filtros e no selo da aba.
   function selo(a) {
-    return '<span class="selo ' + esc(a.situacaoCor) + '" title="Status no ClickUp: ' + esc(a.statusRotulo) + '">' + esc(a.situacaoRotulo) + (a.situacao === 'aprovada' ? ' ✓' : '') + '</span>';
+    const dica = 'Status no ClickUp. Situação resumida: ' + a.situacaoRotulo;
+    const cor = /^#[0-9a-f]{6}$/i.test(String(a.statusCor || '')) ? a.statusCor : '';
+    if (!cor) return '<span class="selo ' + esc(a.situacaoCor) + '" title="' + esc(dica) + '">' + esc(a.statusRotulo || a.situacaoRotulo) + '</span>';
+    const n = parseInt(cor.slice(1), 16);
+    const claro = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) > 170;
+    return '<span class="selo" style="background:' + cor + ';border-color:' + cor + ';color:' + (claro ? '#1D2939' : '#fff') + ';text-transform:uppercase;font-size:10.5px;letter-spacing:.02em" title="' + esc(dica) + '">' + esc(a.statusRotulo) + '</span>';
   }
 
   function linha(a) {

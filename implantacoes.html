@@ -461,7 +461,7 @@ async function migrar(id){
 }
 
 // ── Sino ──────────────────────────────────────────────────
-const ICONE={sla:'🔴',kickoff:'🤝',cronograma:'🗓️',whatsapp:'💬',parado:'⏳',nao_compareceu:'📅'};
+const ICONE={sla:'🔴',kickoff:'🤝',cronograma:'🗓️',whatsapp:'💬',parado:'⏳',nao_compareceu:'📅',analise:'🔎'};
 const chaveVistos='impl-notif-vistos';
 const vistos=()=>{try{return new Set(JSON.parse(localStorage.getItem(chaveVistos)||'[]'));}catch(_){return new Set();}};
 function carregarNotifs(){

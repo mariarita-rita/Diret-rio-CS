@@ -38,6 +38,7 @@ import { partesBrasilia } from './cancelamento.js';
 import { urlAutorizacaoGoogle, ErroConfigGoogle } from './google.js';
 import { montarPlano, eventosDaAgenda, hm, fmt, isoValido, meiaNoite, primeiraLinha, lerHorario, MIN } from './planejar-dia.js';
 import { itensDoPlano } from './planejar-implantacao.js';
+import { analisesDoSinoPorProjeto } from './implantacoes-analises.js';
 import { itemCobertoPeloGrupo, sanearGrupo, novoGrupoId, sugerirGrupos, motivoDeParecer } from './implantacoes-grupo.js';
 import {
   LISTA_IMPLANTACOES_WAIPE,
@@ -494,6 +495,41 @@ export function construirCardsHub({ tasks, trilha, sessao, agora = Date.now(), d
   return { cards, naoMigrados, tasks: tasksDoSino, reservas: reservasDoSino };
 }
 
+/**
+ * Análises que pedem atenção entram em `card.analises` (o sino e o planejador só leem daí). O grupo de CNPJs tem um card só:
+ * a análise de qualquer unidade vai para o card do representante. Falha na leitura não derruba o quadro.
+ */
+async function anexarAnalisesAosCards(cards, tasks, agora) {
+  try {
+    const projetos = tasks.filter((t) => !t.parent).map((t) => {
+      const e = parseWaipeState(t.description);
+      return { id: t.id, idNucleo: e.idNucleo, cnpj: e.cnpj };
+    });
+    const mapa = await analisesDoSinoPorProjeto(projetos, { agora });
+    if (!mapa.size) return;
+    const cardDe = new Map();
+    for (const c of cards) {
+      cardDe.set(c.id, c);
+      for (const u of c.grupo?.unidades || []) if (!cardDe.has(u.id)) cardDe.set(u.id, c);
+    }
+    for (const [projetoId, lista] of mapa) {
+      const c = cardDe.get(projetoId);
+      if (c) c.analises = [...(c.analises || []), ...lista];
+    }
+  } catch (e) {
+    console.error(`[implantacoes-hub] análises do sino falharam: ${e?.status || e?.name}`);
+  }
+}
+
+const AVISO_ANALISE = {
+  'entregar': { titulo: 'Análise pronta para entregar ao cliente', texto: 'Aprovada: falta repassar o resultado ao cliente' },
+  'interacao pendente': { titulo: 'Análise: o time técnico espera seu retorno', texto: 'Interação pendente' },
+  'falta de dados': { titulo: 'Análise: faltam dados do cliente', texto: 'O time técnico pediu mais informações' },
+  'publicado': { titulo: 'Análise publicada', texto: 'Já está em produção' },
+  'finalizado': { titulo: 'Análise finalizada', texto: 'Encerrada pelo time técnico' },
+  'cancelado': { titulo: 'Análise cancelada', texto: 'Cancelada' },
+};
+
 /** Eventos do sino: SLA estourado, mensagem nova do cliente, projeto parado e não comparecimento. */
 export function eventosDoSino({ cards, tasks, reservas, agora = Date.now(), deps }) {
   const eventos = [];
@@ -543,6 +579,15 @@ export function eventosDoSino({ cards, tasks, reservas, agora = Date.now(), deps
         id: `sla:${c.id}:${new Date(c.sla.limiteMs).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })}`,
         tipo: 'sla', titulo: 'SLA estourado', projetoId: c.id, cliente: c.cliente,
         texto: `Atrasado há ${Math.abs(c.sla.diasUteisRestantes)} dia(s) útil(eis)`, data: c.sla.limiteMs,
+      });
+    }
+    for (const a of c.analises || []) {
+      const av = AVISO_ANALISE[a.status];
+      if (!av) continue;
+      eventos.push({
+        id: `analise:${a.id}:${a.status}`, // muda com o status: cada mudança volta como aviso novo
+        tipo: 'analise', titulo: av.titulo, projetoId: c.id, cliente: c.cliente,
+        texto: `${String(a.nome || '').slice(0, 90)}${a.jira ? ` · ${a.jira}` : ''} — ${av.texto}`, data: Number(a.atualizadaEm) || agora,
       });
     }
     if (c.temMensagemNova && c.ultimaMensagemEm && agora - c.ultimaMensagemEm <= JANELA_EVENTOS_MS) {
@@ -595,6 +640,7 @@ async function listarHub(req, res, sessao, deps) {
   const [tasks, reservas] = await Promise.all([listarImplantacoes(), listarReservas()]);
   const agora = Date.now();
   const { cards, naoMigrados, tasks: tasksDoSino, reservas: reservasDoSino } = construirCardsHub({ tasks, trilha, sessao, agora, deps, reservas });
+  await anexarAnalisesAosCards(cards, tasks, agora);
   const eventos = eventosDoSino({ cards, tasks: tasksDoSino, reservas: reservasDoSino, agora, deps });
   return res.status(200).json({
     trilha,
@@ -683,6 +729,7 @@ async function planejarImplantacao(req, res, sessao, deps) {
   const [tasks, reservas] = await Promise.all([listarImplantacoes(), listarReservas()]);
   const agora = Date.now();
   const { cards, tasks: tasksDoSino, reservas: reservasDoSino } = construirCardsHub({ tasks, trilha: 'padrao', sessao, agora, deps, reservas });
+  await anexarAnalisesAosCards(cards, tasks, agora);
   const eventos = eventosDoSino({ cards, tasks: tasksDoSino, reservas: reservasDoSino, agora, deps });
   const itens = itensDoPlano({ cards, eventos, ismId, data, agora, pendentes, concluidos, ismPadraoId: ISM_PADRAO_ID });
   for (const it of itens) if (!it.minutos) it.minutos = MIN[it.tipo] || 10;

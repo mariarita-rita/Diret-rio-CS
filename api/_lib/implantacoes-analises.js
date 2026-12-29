@@ -166,6 +166,8 @@ function resumir(t, projetoId, agora) {
     prioridade: t.priority?.priority || null,
     status,
     statusRotulo: t.status?.status || '',
+    // Cor do status na lista do ClickUp (a tela espelha nome e cor, porque a automação do Jira mexe nesses status).
+    statusCor: /^#[0-9a-f]{6}$/i.test(String(t.status?.color || '')) ? String(t.status.color).toLowerCase() : null,
     situacao,
     situacaoRotulo: SITUACOES[situacao].rotulo,
     situacaoCor: SITUACOES[situacao].cor,
@@ -244,6 +246,58 @@ export async function analisesAprovadasPorProjeto(projetos, { desde = 0, agora =
     for (const id of alvo || []) out.set(id, [...(out.get(id) || []), { id: a.id, url: a.url, nome: a.nome, jira: a.jira, aprovadaEm: quando }]);
   }
   return out;
+}
+
+/**
+ * Status que viram aviso no sino e/ou atividade do planejador. Pendências (o ISM precisa agir) valem enquanto o card
+ * estiver no status; os encerramentos só por 7 dias.
+ */
+export const STATUS_PENDENTES_ISM = new Set(['entregar', 'interacao pendente', 'falta de dados']);
+const STATUS_ENCERRAMENTO = new Set(['publicado', 'finalizado', 'cancelado']);
+const JANELA_AVISO_MS = 7 * DIA;
+const cacheSino = { em: 0, mapa: null };
+
+/**
+ * Análises de origem Implantação que pedem atenção, agrupadas por projeto, com 1 leitura da lista (paginada).
+ *   projetos: [{ id, idNucleo, cnpj }]
+ *   -> Map<projetoId, [{ id, url, nome, jira, status, statusRotulo, situacao, atualizadaEm }]>
+ * Liga ao projeto pela linha "Projeto de implantação" da descrição; sem ela, pelo ID Núcleo/CNPJ, só se for de um único
+ * projeto (como analisesAprovadasPorProjeto). Guarda 45 s: o quadro e o planejador chamam muitas vezes.
+ */
+export async function analisesDoSinoPorProjeto(projetos, { agora = Date.now() } = {}) {
+  if (cacheSino.mapa && agora - cacheSino.em < 45 * 1000) return cacheSino.mapa;
+  const tarefas = [];
+  for (let pagina = 0; pagina < 5; pagina++) {
+    const lote = await tasksPorCampo(LISTA_ANALISES_ISSUE, CAMPO.ORIGEM, ORIGEM_IMPLANTACAO, pagina);
+    tarefas.push(...lote);
+    if (lote.length < 100) break;
+  }
+  const ids = new Set(projetos.map((p) => p.id));
+  const porNucleo = new Map();
+  const porDoc = new Map();
+  for (const p of projetos) {
+    const n = String(Number(String(p.idNucleo ?? '').replace(/\D/g, '')) || '');
+    if (n) porNucleo.set(n, [...(porNucleo.get(n) || []), p.id]);
+    const doc = String(p.cnpj || '').replace(/\D/g, '');
+    if (doc) porDoc.set(doc, [...(porDoc.get(doc) || []), p.id]);
+  }
+  const mapa = new Map();
+  for (const t of tarefas.filter(ehOrigemImplantacao)) {
+    const a = resumir(t, '', agora);
+    const interessa = STATUS_PENDENTES_ISM.has(a.status) || (STATUS_ENCERRAMENTO.has(a.status) && agora - (a.atualizadaEm || 0) <= JANELA_AVISO_MS);
+    if (!interessa) continue;
+    let alvo = a._apontaPara && ids.has(a._apontaPara) ? a._apontaPara : null;
+    if (!alvo && !a._apontaPara) {
+      const n = String(Number(cfVal(t, CAMPO.ID_NUCLEO)) || '');
+      const doc = String(cfVal(t, CAMPO.CNPJ) || '').replace(/\D/g, '');
+      const cand = (n && porNucleo.get(n)) || (doc && porDoc.get(doc)) || [];
+      if (cand.length === 1) alvo = cand[0];
+    }
+    if (!alvo) continue;
+    mapa.set(alvo, [...(mapa.get(alvo) || []), { id: a.id, url: a.url, nome: a.nome, jira: a.jira, status: a.status, statusRotulo: a.statusRotulo, situacao: a.situacao, atualizadaEm: a.atualizadaEm }]);
+  }
+  cacheSino.em = agora; cacheSino.mapa = mapa;
+  return mapa;
 }
 
 // ── Projeto e permissões ────────────────────────────────────────────────────
@@ -635,6 +689,7 @@ async function mudarStatus(req, res, sessao) {
   if (!real) return erro(res, 409, 'status_inexistente', 'O status «' + alvo.rotulo + '» não existe na lista de análises. Avise a gestão.');
   await atualizarTask(analise.id, { status: real });
   cache.delete(proj.pai.id);
+  cacheSino.mapa = null; // o sino e o planejador leem o novo status já na próxima abertura
   const autor = texto(sessao.nome, 80) || 'Painel';
   await criarComentario(analise.id, autorMarcado(sessao) + '🔁 Status alterado de «' + analise.statusRotulo + '» para «' + real + '» pelo painel de Implantações (' + autor + ').').catch(() => null);
   res.setHeader('Cache-Control', 'no-store');
