@@ -18,9 +18,20 @@
 //
 // Permissões (decididas aqui, não na tela): lê quem vê implantação (gestão, gerentes, ISM, auxiliar, consulta);
 // pede análise gestão, ISM, auxiliar e o gerente DONO do projeto (mesma regra da página antiga).
-// O token do Jira não é usado: os comentários do Jira já chegam ao card do ClickUp.
+//
+// Gestão da análise dentro do projeto (o ISM faz o que o analista fazia no ClickUp; não há mais a figura do analista):
+//   GET  ?action=analise-detalhe-implantacao&id=<projeto>&analiseId=<card>   -> status permitidos + comentários do card
+//   POST ?action=analise-status-implantacao   {id, analiseId, status}        -> muda o status do card no ClickUp
+//   POST ?action=analise-comentar-implantacao {id, analiseId, texto, jira?, arquivo?, arquivosDrive?}
+//                                                                            -> comenta no card e, se pedido, no Jira
+//   POST ?action=analise-drive-implantacao    {id, nome, mime, tamanho}      -> abre o envio de arquivo grande ao Drive
+// Os comentários do Jira continuam chegando ao card pela integração (prefixo [Jira]). O envio para o Jira usa a API
+// do Jira direto (variáveis JIRA_EMAIL, JIRA_API_TOKEN e, opcional, JIRA_BASE_URL; sem a base, usa o endereço da
+// issue gravado no card). A integração antiga do Make não é mais usada.
 
 import { erro, lerCorpo, texto, taskIdValido, ErroCorpo } from './http.js';
+import { abrirEnvioDrive, arquivosDoFormulario, ErroConfigDrive } from './drive.js';
+import { ErroGoogle } from './google.js';
 import { pertenceAoCsm } from './auth.js';
 import {
   LISTA_IMPLANTACOES_WAIPE,
@@ -36,6 +47,9 @@ import {
   gravarCampo,
   atribuirSePossivel,
   criarComentario,
+  listarComentarios,
+  anexarArquivoTask,
+  metaDaLista,
   membroPorEmail,
 } from './clickup.js';
 import { OPCOES_ANALISE } from './solicitacoes.js';
@@ -44,6 +58,7 @@ import { servicosDoCliente, planoGestorRotulo, categoriaServico, formatarDoc } f
 
 export const ACOES_IMPL_ANALISES = new Set([
   'analises-implantacao', 'previa-analise-implantacao', 'solicitar-analise-implantacao',
+  'analise-detalhe-implantacao', 'analise-status-implantacao', 'analise-comentar-implantacao', 'analise-drive-implantacao',
 ]);
 
 // ── Constantes ──────────────────────────────────────────────────────────────
@@ -336,13 +351,13 @@ async function previa(req, res, sessao) {
 
 // Limite por pessoa: evita pedido duplicado por clique repetido, sem atrapalhar quem abre vários seguidos.
 const envios = new Map();
-function muitosEnvios(chave) {
+function muitosEnvios(chave, maximo = 15) {
   const agora = Date.now();
   if (envios.size > 500) envios.clear();
   const r = envios.get(chave);
   if (!r || agora - r.inicio > 10 * 60 * 1000) { envios.set(chave, { inicio: agora, total: 1 }); return false; }
   r.total += 1;
-  return r.total > 15;
+  return r.total > maximo;
 }
 
 async function solicitar(req, res, sessao) {
@@ -463,6 +478,250 @@ async function solicitar(req, res, sessao) {
   });
 }
 
+
+// ── Gestão da análise: status, comentários e Jira ───────────────────────────
+
+/**
+ * Status que o ISM pode definir (acompanhamento e fechamento). Os do time técnico (analise tribe tech, sprint backlog,
+ * analisando n2, block) seguem só pela automação do ClickUp e por quem é do time. Valores sem acento: o nome real vem
+ * da lista (statusReal).
+ */
+export const STATUS_ISM = [
+  { valor: 'aguardando jira', rotulo: 'Enviar ao Jira (aguardando jira)' },
+  { valor: 'interacao pendente', rotulo: 'Interação pendente' },
+  { valor: 'aguardando cliente', rotulo: 'Aguardando cliente' },
+  { valor: 'falta de dados', rotulo: 'Falta de dados' },
+  { valor: 'entregar', rotulo: 'Entregar' },
+  { valor: 'finalizado', rotulo: 'Finalizado' },
+  { valor: 'cancelado', rotulo: 'Cancelado' },
+];
+/** Anexo direto (vai no corpo em base64): a Vercel aceita ~4,5 MB por requisição, então 3 MB do arquivo. Acima disso, Drive. */
+export const MAX_ANEXO_DIRETO = 3 * 1024 * 1024;
+const MAX_ARQUIVO_DRIVE = 500 * 1024 * 1024;
+const LIMITE_CORPO_COMENTARIO = 4.4 * 1024 * 1024;
+const MARCA_PAINEL = 'Painel de Implantações';
+const RE_JIRA_KEY = /^[A-Z][A-Z0-9]+-\d+$/;
+const RE_BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+const EXT_BLOQUEADAS = /\.(exe|bat|cmd|com|scr|msi|js|vbs|ps1|jar|apk|dll|sh)$/i;
+
+let statusCache = { em: 0, mapa: null };
+/** Nome real do status na lista (com acento e caixa), a partir do valor normalizado. '' = lista sem status lidos. */
+async function statusReal(valor) {
+  const agora = Date.now();
+  if (!statusCache.mapa || agora - statusCache.em > 15 * 60 * 1000) {
+    const m = await metaDaLista(LISTA_ANALISES_ISSUE);
+    statusCache = { em: agora, mapa: new Map((m.statuses || []).map((x) => [norm(x.status), x.status])) };
+  }
+  if (!statusCache.mapa.size) return valor;
+  return statusCache.mapa.get(valor) || null;
+}
+
+/** Credenciais e endereço do Jira; ok=false diz o que falta (sem expor nada secreto). */
+function jiraConfig(analise) {
+  const email = String(process.env.JIRA_EMAIL || '').trim();
+  const token = String(process.env.JIRA_API_TOKEN || '').trim();
+  let base = String(process.env.JIRA_BASE_URL || '').trim().replace(/\/+$/, '');
+  if (!base && analise?.jiraUrl) base = (/^(https:\/\/[a-z0-9-]+\.atlassian\.net)\//i.exec(String(analise.jiraUrl)) || [])[1] || '';
+  if (!/^https:\/\/[a-z0-9-]+\.atlassian\.net$/i.test(base)) base = '';
+  const key = analise?.jira && RE_JIRA_KEY.test(String(analise.jira).trim()) ? String(analise.jira).trim() : '';
+  const falta = !key ? 'O card ainda não tem a chave do Jira.' : !email || !token ? 'O acesso ao Jira não está configurado no painel.' : !base ? 'Não foi possível descobrir o endereço do Jira.' : '';
+  return { ok: !falta, falta, email, token, base, key };
+}
+
+async function jiraFetch(cfg, caminho, init = {}) {
+  const r = await fetch(cfg.base + caminho, {
+    ...init,
+    headers: { Authorization: 'Basic ' + Buffer.from(cfg.email + ':' + cfg.token).toString('base64'), Accept: 'application/json', ...(init.headers || {}) },
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!r.ok) {
+    await r.text().catch(() => '');
+    const motivo = r.status === 401 || r.status === 403 ? 'o Jira recusou o acesso do painel' : r.status === 404 ? 'a issue não foi encontrada no Jira' : r.status === 429 ? 'o Jira pediu para esperar um pouco' : 'o Jira respondeu com erro ' + r.status;
+    throw Object.assign(new Error(motivo), { status: r.status });
+  }
+  return r;
+}
+
+/** Corpo de comentário no formato do Jira (ADF): um parágrafo por linha, links clicáveis. */
+function adfDoc(linhas) {
+  return {
+    type: 'doc', version: 1,
+    content: linhas.filter((l) => String(typeof l === 'object' ? l.texto : l).trim()).map((l) => ({
+      type: 'paragraph',
+      content: [typeof l === 'object' && l.link ? { type: 'text', text: l.texto, marks: [{ type: 'link', attrs: { href: l.link } }] } : { type: 'text', text: String(typeof l === 'object' ? l.texto : l) }],
+    })),
+  };
+}
+
+/** Comenta na issue e, se houver, anexa o arquivo. Devolve { ok, motivo }. Nunca lança. */
+async function enviarAoJira(cfg, { autor, texto: msg, links, arquivo }) {
+  try {
+    if (arquivo) {
+      const form = new FormData();
+      form.append('file', new Blob([Buffer.from(arquivo.base64, 'base64')], { type: arquivo.mimeType }), arquivo.nomeArquivo);
+      await jiraFetch(cfg, '/rest/api/3/issue/' + encodeURIComponent(cfg.key) + '/attachments', { method: 'POST', headers: { 'X-Atlassian-Token': 'no-check' }, body: form });
+    }
+    const linhas = ['[' + MARCA_PAINEL + ' · ' + autor + ']', ...String(msg || '').split(/\r?\n/), ...(arquivo ? ['Anexo: ' + arquivo.nomeArquivo] : []), ...links.map((l) => ({ texto: l.nome, link: l.link }))];
+    await jiraFetch(cfg, '/rest/api/3/issue/' + encodeURIComponent(cfg.key) + '/comment', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body: adfDoc(linhas) }),
+    });
+    return { ok: true, motivo: '' };
+  } catch (e) {
+    console.error('[impl-analises] jira falhou em ' + cfg.key + ': ' + (e?.status || e?.name));
+    return { ok: false, motivo: e?.status ? e.message : 'não foi possível falar com o Jira' };
+  }
+}
+
+const AUTOR_RE = /^\[\[AUTOR:([^\]]*)\]\]/;
+function mapearComentario(c) {
+  const bruto = String(c.comment_text || '');
+  const m = AUTOR_RE.exec(bruto);
+  const corpo = (m ? bruto.slice(m[0].length) : bruto).trim();
+  const doJira = /^\[Jira\]/i.test(corpo);
+  return {
+    id: c.id,
+    autor: m ? m[1] : (c.user?.username || ''),
+    texto: corpo.slice(0, 6000),
+    data: Number(c.date) || null,
+    origem: doJira ? 'jira' : m ? 'painel' : 'clickup',
+    // O que o painel mandou ao Jira volta pela integração como "[Jira] ..."; o original já aparece como comentário do painel.
+    eco: doJira && corpo.includes(MARCA_PAINEL),
+  };
+}
+
+/** Projeto + permissão de escrita + a análise (tem de pertencer ao projeto). Responde e devolve null se não puder seguir. */
+async function carregarAnalise(res, sessao, projetoId, analiseId, { escrever, forcar }) {
+  const proj = await carregarProjeto(res, sessao, String(projetoId || ''));
+  if (!proj) return null;
+  if (escrever && !proj.podeEscrever) { negarEscrita(res, sessao); return null; }
+  if (!taskIdValido(String(analiseId || ''))) { erro(res, 400, 'analise_invalida', 'Análise inválida.'); return null; }
+  if (!proj.idNucleo && !proj.cnpj) { erro(res, 409, 'sem_identificacao', SEM_IDENTIFICACAO); return null; }
+  const analise = (await analisesDoProjeto(proj, { forcar })).find((a) => a.id === String(analiseId));
+  if (!analise) { erro(res, 404, 'analise_nao_encontrada', 'Esta análise não pertence a este projeto.'); return null; }
+  return { proj, analise };
+}
+
+const autorMarcado = (sessao) => (sessao.nome ? '[[AUTOR:' + texto(sessao.nome, 60).replace(/\]/g, '') + ']]' : '');
+
+async function detalhe(req, res, sessao) {
+  const r = await carregarAnalise(res, sessao, req.query?.id, req.query?.analiseId, { escrever: false, forcar: false });
+  if (!r) return undefined;
+  const { proj, analise } = r;
+  const comentarios = (await listarComentarios(analise.id)).map(mapearComentario).filter((c) => !c.eco);
+  const jira = jiraConfig(analise);
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({
+    analise,
+    podeGerenciar: proj.podeEscrever,
+    statusOpcoes: STATUS_ISM.filter((s) => norm(analise.status) !== s.valor && !(s.valor === 'aguardando jira' && analise.jira)).map((s) => ({ valor: s.valor, rotulo: s.rotulo })),
+    jira: { chave: jira.key || null, pode: jira.ok, aviso: jira.key && !jira.ok ? jira.falta : null },
+    maxAnexoDireto: MAX_ANEXO_DIRETO,
+    comentarios,
+  });
+}
+
+async function mudarStatus(req, res, sessao) {
+  const corpo = await corpoJson(req, res);
+  if (!corpo) return undefined;
+  const r = await carregarAnalise(res, sessao, corpo.id, corpo.analiseId, { escrever: true, forcar: true });
+  if (!r) return undefined;
+  const { proj, analise } = r;
+  const alvo = STATUS_ISM.find((s) => s.valor === norm(corpo.status));
+  if (!alvo) return erro(res, 400, 'status_invalido', 'Este status não pode ser definido por aqui.');
+  if (norm(analise.status) === alvo.valor) return erro(res, 409, 'mesmo_status', 'A análise já está neste status.');
+  if (alvo.valor === 'aguardando jira' && analise.jira) return erro(res, 409, 'ja_no_jira', 'Esta análise já tem issue no Jira (' + analise.jira + '). Enviar de novo criaria uma issue duplicada.');
+  if (muitosEnvios('st:' + (sessao.nome || sessao.nivel), 60)) return erro(res, 429, 'muitos_envios', 'Muitas alterações em pouco tempo. Aguarde alguns minutos.');
+  const real = await statusReal(alvo.valor);
+  if (!real) return erro(res, 409, 'status_inexistente', 'O status «' + alvo.rotulo + '» não existe na lista de análises. Avise a gestão.');
+  await atualizarTask(analise.id, { status: real });
+  cache.delete(proj.pai.id);
+  const autor = texto(sessao.nome, 80) || 'Painel';
+  await criarComentario(analise.id, autorMarcado(sessao) + '🔁 Status alterado de «' + analise.statusRotulo + '» para «' + real + '» pelo painel de Implantações (' + autor + ').').catch(() => null);
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({ ok: true, status: real, situacao: situacaoDaAnalise(real, ''), situacaoRotulo: SITUACOES[situacaoDaAnalise(real, '')].rotulo });
+}
+
+async function comentar(req, res, sessao) {
+  let corpo;
+  try { corpo = await lerCorpo(req, { limiteBytes: LIMITE_CORPO_COMENTARIO }); } catch (e) {
+    if (e instanceof ErroCorpo) return erro(res, 400, 'corpo_invalido', e.message);
+    throw e;
+  }
+  const r = await carregarAnalise(res, sessao, corpo?.id, corpo?.analiseId, { escrever: true, forcar: false });
+  if (!r) return undefined;
+  const { proj, analise } = r;
+  if (muitosEnvios('com:' + (sessao.nome || sessao.nivel), 60)) return erro(res, 429, 'muitos_envios', 'Muitos comentários em pouco tempo. Aguarde alguns minutos.');
+
+  const msg = texto(corpo.texto, 4000);
+  const links = arquivosDoFormulario(corpo.arquivosDrive);
+  let arquivo = null;
+  if (corpo.arquivo) {
+    const nomeArquivo = texto(corpo.arquivo.nomeArquivo, 150);
+    const mimeType = typeof corpo.arquivo.mimeType === 'string' && /^[\w.+-]+\/[\w.+-]+$/.test(corpo.arquivo.mimeType.trim()) ? corpo.arquivo.mimeType.trim().toLowerCase() : 'application/octet-stream';
+    const base64 = typeof corpo.arquivo.base64 === 'string' ? corpo.arquivo.base64.trim() : '';
+    if (!nomeArquivo || !base64 || !RE_BASE64.test(base64)) return erro(res, 400, 'arquivo_invalido', 'Arquivo inválido ou corrompido.');
+    if (EXT_BLOQUEADAS.test(nomeArquivo)) return erro(res, 400, 'arquivo_invalido', 'Este tipo de arquivo não pode ser enviado.');
+    if (Math.floor((base64.length * 3) / 4) > MAX_ANEXO_DIRETO) return erro(res, 400, 'arquivo_grande', 'Arquivo acima de 3 MB: ele deve subir pelo Google Drive.');
+    arquivo = { nomeArquivo, mimeType, base64 };
+  }
+  if (!msg && !arquivo && !links.length) return erro(res, 400, 'texto', 'Escreva o comentário ou anexe um arquivo.');
+
+  const autor = texto(sessao.nome, 80) || 'Painel';
+  if (arquivo) {
+    try { await anexarArquivoTask(analise.id, arquivo); } catch (e) {
+      console.error('[impl-analises] anexo falhou em ' + analise.id + ': ' + (e?.status || e?.name));
+      return erro(res, 502, 'anexo_falhou', 'Não foi possível anexar o arquivo ao card. Nada foi enviado.');
+    }
+  }
+  const pedirJira = corpo.jira === true;
+  let jira = { pedido: pedirJira, enviado: false, motivo: '' };
+  if (pedirJira) {
+    const cfg = jiraConfig(analise);
+    if (!cfg.ok) jira.motivo = cfg.falta;
+    else {
+      const j = await enviarAoJira(cfg, { autor, texto: msg, links, arquivo });
+      jira = { pedido: true, enviado: j.ok, motivo: j.motivo };
+    }
+  }
+  const linhas = [
+    msg,
+    ...(arquivo ? ['📎 ' + arquivo.nomeArquivo + ' (anexado ao card)'] : []),
+    ...links.map((l) => '📎 ' + l.nome + ': ' + l.link),
+    ...(pedirJira ? [jira.enviado ? '↗ Enviado também ao Jira (' + analise.jira + ').' : '⚠️ Não foi enviado ao Jira: ' + jira.motivo + '.'] : []),
+  ].filter(Boolean);
+  const criado = await criarComentario(analise.id, autorMarcado(sessao) + linhas.join('\n'));
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({ ok: true, comentarioId: criado?.id || null, jira });
+}
+
+async function abrirDrive(req, res, sessao) {
+  let corpo;
+  try { corpo = await lerCorpo(req, { limiteBytes: 8 * 1024 }); } catch (e) {
+    if (e instanceof ErroCorpo) return erro(res, 400, 'corpo_invalido', e.message);
+    throw e;
+  }
+  const proj = await carregarProjeto(res, sessao, String(corpo?.id || ''));
+  if (!proj) return undefined;
+  if (!proj.podeEscrever) return negarEscrita(res, sessao);
+  if (!proj.cnpj) return erro(res, 409, 'sem_cnpj', 'O projeto precisa ter CNPJ para guardar arquivos grandes no Drive. Preencha em "Dados do cliente" (aba Andamento).');
+  const nome = texto(corpo?.nome, 400);
+  const tamanho = Number(corpo?.tamanho);
+  if (!nome) return erro(res, 400, 'nome', 'Arquivo sem nome.');
+  if (EXT_BLOQUEADAS.test(nome)) return erro(res, 400, 'nome', 'Este tipo de arquivo não pode ser enviado.');
+  if (!Number.isSafeInteger(tamanho) || tamanho < 1) return erro(res, 400, 'tamanho', 'O arquivo está vazio.');
+  if (tamanho > MAX_ARQUIVO_DRIVE) return erro(res, 400, 'tamanho', 'O arquivo passa de 500 MB.');
+  if (muitosEnvios('drive:' + (sessao.nome || sessao.nivel), 40)) return erro(res, 429, 'muitos_envios', 'Muitos envios em pouco tempo. Aguarde alguns minutos.');
+  try {
+    const url = await abrirEnvioDrive({ doc: proj.cnpj, razao: proj.cliente, nome, mime: texto(corpo?.mime, 120), tamanho, autor: { nome: texto(sessao.nome, 80) || 'Painel', email: sessao.email || '' } });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).json({ url });
+  } catch (e) {
+    if (e instanceof ErroConfigDrive) { console.error('[impl-analises] drive: ' + e.message); return erro(res, 503, 'drive_nao_conectado', 'O Google Drive não está conectado. Avise a gestão do CS.'); }
+    if (e instanceof ErroGoogle) { console.error('[impl-analises] drive=' + e.status); return erro(res, 502, 'erro_drive', 'Falha ao falar com o Google Drive. Tente de novo.'); }
+    throw e;
+  }
+}
+
 /** `sessao` já foi validada por api/clickup.js (vendedor nunca chega aqui). */
 export async function tratarImplAnalises(req, res, sessao, acao) {
   if (!NIVEIS_LEITURA.has(sessao.nivel)) return erro(res, 403, 'nivel_nao_permitido', 'Este perfil não tem acesso a esta ação.');
@@ -471,8 +730,12 @@ export async function tratarImplAnalises(req, res, sessao, acao) {
   if (get && acao === 'analises-implantacao') return listar(req, res, sessao);
   if (get && acao === 'previa-analise-implantacao') return previa(req, res, sessao);
   if (post && acao === 'solicitar-analise-implantacao') return solicitar(req, res, sessao);
+  if (get && acao === 'analise-detalhe-implantacao') return detalhe(req, res, sessao);
+  if (post && acao === 'analise-status-implantacao') return mudarStatus(req, res, sessao);
+  if (post && acao === 'analise-comentar-implantacao') return comentar(req, res, sessao);
+  if (post && acao === 'analise-drive-implantacao') return abrirDrive(req, res, sessao);
   return erro(res, 405, 'metodo_nao_permitido', 'Método não permitido para esta ação.');
 }
 
 // Para os testes.
-export const _interno = { resumir, situacaoDaAnalise, RE_PROJETO, ABERTAS };
+export const _interno = { resumir, situacaoDaAnalise, RE_PROJETO, ABERTAS, mapearComentario, jiraConfig, adfDoc };

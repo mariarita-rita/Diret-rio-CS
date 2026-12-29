@@ -1,6 +1,7 @@
 // Aba "Análises" do projeto aberto (CS Hub): análises que a implantação abriu para o time técnico (ClickUp · Análises - ISSUE,
 // origem Implantação), situação resumida de cada uma e o pedido de uma nova (padrão do backup de Cancelamentos).
-// O detalhe fica no monitoramento: aqui só o resumo e o atalho. Servidor: api/_lib/implantacoes-analises.js.
+// O ISM gerencia a análise aqui mesmo (status, comentários, envio ao Jira); o detalhe completo continua no monitoramento.
+// Servidor: api/_lib/implantacoes-analises.js.
 // Oferece às outras abas:
 //   HubProjeto.componentes.analisesResumo(el, ctx)   → cartão "Análises abertas" (usado na aba Andamento)
 (function () {
@@ -23,6 +24,17 @@
 .ana-msg.erro{color:var(--red);font-weight:600}
 .ana-ok{text-align:center;padding:12px 4px}
 .ana-ok .grande{font-size:34px}
+.ana-ger-cab{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.ana-ger .hp-card{margin-bottom:10px}
+.ana-coms{max-height:300px;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.ana-com{border:1px solid var(--border);border-radius:8px;padding:8px 10px;background:#fff}
+.ana-com.jira{background:#F5F8FF;border-color:#C7D7FE}
+.ana-com.painel{background:#F6FEF9;border-color:#B7E4C7}
+.ana-com-cab{display:flex;gap:8px;align-items:center;font-size:11.5px;color:var(--muted);margin-bottom:4px}
+.ana-com-cab b{color:var(--text)}
+.ana-com-txt{font-size:12.5px;line-height:1.45;word-break:break-word}
+.ana-ger-acoes{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.ana-ger-acoes label{font-size:12px;display:flex;gap:6px;align-items:center}
 `);
 
   // ── Dados (um por projeto aberto; o servidor também guarda 40 s para poupar a cota do ClickUp) ──
@@ -59,7 +71,8 @@
       + (a.vinculo === 'cliente' ? ' <span class="selo" title="Card sem marca de projeto (aberto fora do painel): ligado pelo ID Núcleo ou CNPJ do cliente.">do cliente</span>' : '')
       + '<div class="ana-sub">' + sub + '</div></td>'
       + '<td><span class="selo">' + esc(a.tipo || '—') + '</span></td><td>' + esc(a.produto || '—') + '</td><td>' + selo(a) + '</td><td>' + jira + '</td>'
-      + '<td>' + (linkSeguro(a.url) ? '<a href="' + esc(a.url) + '" target="_blank" rel="noopener">Abrir no monitoramento ↗</a>' : '') + '</td></tr>';
+      + '<td style="white-space:nowrap"><button class="btn peq prim" type="button" data-gerir="' + esc(a.id) + '">Gerenciar</button>'
+      + (linkSeguro(a.url) ? '<div class="ana-sub"><a href="' + esc(a.url) + '" target="_blank" rel="noopener">Abrir no ClickUp ↗</a></div>' : '') + '</td></tr>';
   }
 
   // ── Cartão de resumo (Andamento) ────────────────────────────────────────────
@@ -113,18 +126,140 @@
       + (visiveis.length
         ? '<table class="hp-tab ana-tab"><thead><tr><th>Assunto</th><th>Tipo</th><th>Produto</th><th>Situação</th><th>Jira</th><th></th></tr></thead><tbody>' + visiveis.map(linha).join('') + '</tbody></table>'
         : '<div class="hp-vazio">' + (todas.length ? 'Nenhuma análise neste filtro.' : 'Nenhuma análise aberta pela implantação para este cliente.') + '</div>')
-      + '<div class="hp-dica" style="margin-top:10px">O detalhe fica no monitoramento: aqui só o resumo e o atalho. Os comentários do Jira chegam ao card do ClickUp (prefixo [Jira]).</div></div>';
+      + '<div class="hp-dica" style="margin-top:10px">Use <b>Gerenciar</b> para mudar o status, comentar e enviar o comentário ao Jira. Os comentários do Jira aparecem ali também (marcados como Jira).</div></div>';
 
     el.querySelectorAll('[data-f]').forEach((b) => { b.onclick = () => desenhar(el, ctx, b.dataset.f); });
     el.querySelector('[data-atualizar]').onclick = async () => {
       try { await obter(ctx, true); } catch (e) { if (e && e.message !== 'sessao') u.toast(u.erro(e), true); return; }
       desenhar(el, ctx, filtro);
     };
+    el.querySelectorAll('[data-gerir]').forEach((b) => {
+      b.onclick = () => abrirGestao(ctx, b.dataset.gerir, async () => {
+        try { await obter(ctx, true); } catch (_) { /* a lista volta a tentar ao reabrir */ }
+        if (HP.ctx === ctx && el.isConnected) desenhar(el, ctx, filtro);
+        HP.atualizarAbas();
+      });
+    });
     el.querySelector('[data-solicitar]').onclick = () => abrirSolicitacao(ctx, async () => {
       try { await obter(ctx, true); } catch (_) { /* a lista volta a tentar ao reabrir */ }
       if (HP.ctx === ctx && el.isConnected) desenhar(el, ctx, filtro);
       HP.atualizarAbas();
     });
+  }
+
+
+  // ── Gerenciar a análise (status, comentários e envio ao Jira): o ISM faz o que o analista fazia no ClickUp ──
+  const ORIGEM_ROTULO = { jira: 'Jira', painel: 'Painel', clickup: 'ClickUp' };
+  async function abrirGestao(ctx, analiseId, aoMudar) {
+    const m = HP.modal({
+      titulo: 'Gerenciar análise', largura: 820,
+      corpo: '<div class="hp-carregando">Carregando…</div>',
+      botoes: [{ texto: 'Fechar', aoClicar: ({ fechar }) => fechar() }],
+    });
+    const corpoEl = m.el.querySelector('.corpo');
+
+    async function carregar() {
+      let d;
+      try { d = await u.apiGet('analise-detalhe-implantacao', { id: ctx.id, analiseId }); } catch (e) {
+        if (e && e.message === 'sessao') { m.fechar(); return; }
+        corpoEl.innerHTML = '<div class="hp-erro">' + esc(u.erro(e)) + '</div>';
+        return;
+      }
+      if (!m.el.isConnected) return;
+      desenharGestao(d);
+    }
+
+    function desenharGestao(d) {
+      const a = d.analise;
+      const podeAgir = ctx.podeEditar && d.podeGerenciar;
+      const jiraLink = a.jira ? (linkSeguro(a.jiraUrl) ? '<a href="' + esc(a.jiraUrl) + '" target="_blank" rel="noopener">' + esc(a.jira) + ' ↗</a>' : esc(a.jira)) : '<span class="hp-dica">sem issue no Jira ainda</span>';
+      const coms = d.comentarios.length
+        ? d.comentarios.map((c) => '<div class="ana-com ' + esc(c.origem) + '"><div class="ana-com-cab"><b>' + esc(c.autor || '—') + '</b><span class="selo">' + esc(ORIGEM_ROTULO[c.origem] || 'ClickUp') + '</span><span>' + esc(u.dataHoraCompleta(c.data)) + '</span></div><div class="ana-com-txt">' + u.md(c.texto) + '</div></div>').join('')
+        : '<div class="hp-vazio">Nenhum comentário ainda.</div>';
+      const jiraCaixa = d.jira.chave
+        ? '<label title="' + esc(d.jira.aviso || '') + '"><input type="checkbox" id="ag-jira" ' + (d.jira.pode ? 'checked' : 'disabled') + '> Enviar também ao Jira (' + esc(d.jira.chave) + ')</label>'
+        : '';
+      corpoEl.innerHTML = '<div class="ana-ger">'
+        + '<div class="ana-ger-cab"><b>' + esc(a.nome) + '</b>' + selo(a) + '<span>' + jiraLink + '</span>'
+        + (linkSeguro(a.url) ? '<a href="' + esc(a.url) + '" target="_blank" rel="noopener" style="margin-left:auto">Abrir no ClickUp ↗</a>' : '') + '</div>'
+        + '<div class="hp-dica" style="margin:-6px 0 10px">Status no ClickUp: <b>' + esc(a.statusRotulo) + '</b>' + (a.jiraStatus ? ' · Jira: ' + esc(a.jiraStatus) : '') + '</div>'
+        + (!podeAgir ? '<div class="hp-aviso">👁️ Você vê esta análise. Só o ISM, a gestão e o gerente de contas do projeto mudam o status e comentam.</div>' : '')
+        + (podeAgir && d.statusOpcoes.length
+          ? '<div class="hp-card"><h3>Status</h3><div class="ana-ger-acoes" style="margin-top:0"><select class="hp-sel" id="ag-status"><option value="">Mudar para…</option>'
+            + d.statusOpcoes.map((o) => '<option value="' + esc(o.valor) + '">' + esc(o.rotulo) + '</option>').join('') + '</select>'
+            + '<button class="btn peq prim" type="button" data-mudar>Alterar status</button></div>'
+            + '<div class="hp-dica" style="margin-top:6px">Altera o status do card no ClickUp. Os status do time técnico seguem pela automação.</div></div>'
+          : '')
+        + '<div class="hp-card"><h3>Comentários (' + d.comentarios.length + ') <button class="btn peq" type="button" style="margin-left:auto" data-recarregar title="Reler">↻</button></h3><div class="ana-coms">' + coms + '</div></div>'
+        + (podeAgir
+          ? '<div class="hp-card"><h3>Novo comentário</h3>'
+            + '<textarea class="hp-ta" id="ag-texto" rows="4" maxlength="4000" placeholder="Escreva o comentário…"></textarea>'
+            + '<div class="ana-ger-acoes"><input type="file" id="ag-arq">' + jiraCaixa + '<button class="btn peq prim" type="button" data-comentar style="margin-left:auto">Comentar</button></div>'
+            + '<div class="hp-dica" style="margin-top:6px">Arquivos até ' + Math.round(d.maxAnexoDireto / 1048576) + ' MB seguem anexados ao card (e à issue, se marcada). Maiores vão para o Google Drive e o comentário leva o link.'
+            + (d.jira.aviso ? ' <b>' + esc(d.jira.aviso) + '</b>' : '') + '</div>'
+            + '<div class="ana-msg" id="ag-msg"></div></div>'
+          : '')
+        + '</div>';
+
+      const q = (id) => corpoEl.querySelector('#ag-' + id);
+      const msg = (t, erroMsg) => { const el = q('msg'); if (!el) return; el.className = 'ana-msg' + (erroMsg ? ' erro' : ''); el.textContent = t || ''; };
+      corpoEl.querySelector('[data-recarregar]').onclick = carregar;
+
+      const btnMudar = corpoEl.querySelector('[data-mudar]');
+      if (btnMudar) btnMudar.onclick = async () => {
+        const sel = q('status');
+        if (!sel.value) { u.toast('Escolha o novo status.', true); return; }
+        const rotulo = sel.options[sel.selectedIndex].text;
+        if (['cancelado', 'finalizado', 'entregar'].includes(sel.value) && !u.confirmar('Mudar a análise para «' + rotulo + '»?')) return;
+        btnMudar.disabled = true;
+        try {
+          await u.apiPost('analise-status-implantacao', { id: ctx.id, analiseId, status: sel.value });
+          u.toast('Status alterado.');
+          aoMudar();
+          await carregar();
+        } catch (e) {
+          if (e && e.message === 'sessao') { m.fechar(); return; }
+          btnMudar.disabled = false;
+          u.toast(u.erro(e), true);
+        }
+      };
+
+      async function subirNoDrive(arq) {
+        const ab = await u.apiPost('analise-drive-implantacao', { id: ctx.id, nome: arq.name, mime: arq.type, tamanho: arq.size });
+        const resp = await new Promise((ok, falha) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open('PUT', ab.url);
+          xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) msg('Enviando o arquivo ao Drive… ' + Math.round((ev.loaded * 100) / ev.total) + '%'); };
+          xhr.onload = () => { let corpo = null; try { corpo = JSON.parse(xhr.responseText); } catch (_) { /* sem corpo */ } ok({ status: xhr.status, corpo }); };
+          xhr.onerror = xhr.onabort = xhr.ontimeout = () => falha(new Error('Sem conexão ao enviar o arquivo. Tente de novo.'));
+          xhr.send(arq);
+        });
+        if (resp.status < 200 || resp.status >= 300 || !resp.corpo || !resp.corpo.id) throw new Error('O Google não confirmou o arquivo. Tente de novo.');
+        return { id: resp.corpo.id, nome: arq.name };
+      }
+
+      const btnCom = corpoEl.querySelector('[data-comentar]');
+      if (btnCom) btnCom.onclick = async () => {
+        const texto = q('texto').value.trim();
+        const arq = q('arq').files[0] || null;
+        if (!texto && !arq) { msg('Escreva o comentário ou escolha um arquivo.', true); return; }
+        const corpo = { id: ctx.id, analiseId, texto, jira: !!(q('jira') && q('jira').checked) };
+        btnCom.disabled = true;
+        msg(arq && arq.size > d.maxAnexoDireto ? 'Enviando o arquivo ao Drive…' : 'Enviando…');
+        try {
+          if (arq) { if (arq.size <= d.maxAnexoDireto) corpo.arquivo = await u.lerArquivo(arq); else corpo.arquivosDrive = [await subirNoDrive(arq)]; }
+          const r = await u.apiPost('analise-comentar-implantacao', corpo);
+          if (r.jira && r.jira.pedido && !r.jira.enviado) u.toast('Comentário salvo no ClickUp, mas não foi ao Jira: ' + r.jira.motivo, true);
+          else u.toast(r.jira && r.jira.enviado ? 'Comentário enviado ao ClickUp e ao Jira.' : 'Comentário enviado.');
+          await carregar();
+        } catch (e) {
+          if (e && e.message === 'sessao') { m.fechar(); return; }
+          btnCom.disabled = false;
+          msg(u.erro(e), true);
+        }
+      };
+    }
+    carregar();
   }
 
   // ── Solicitar análise (modal; mesmo desenho do backup de Cancelamentos: dados já preenchidos, editáveis) ──
