@@ -29,6 +29,9 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--brand-bg);color:v
 .login-logo{text-align:center;margin-bottom:1.5rem}
 .login-logo-text{font-size:22px;font-weight:700;color:#fff;letter-spacing:-0.5px}
 .login-logo-text span{color:var(--brand)}
+.login-livre{display:block;margin-top:14px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.12);
+  text-align:center;font-size:12.5px;color:rgba(255,255,255,0.75);text-decoration:none}
+.login-livre:hover,.login-livre:focus-visible{color:#fff;text-decoration:underline}
 .login-title{font-size:18px;font-weight:600;color:#fff;text-align:center;margin-bottom:4px}
 .login-sub{font-size:13px;color:rgba(255,255,255,0.4);text-align:center;margin-bottom:1.5rem}
 .login-input{width:100%;padding:11px 14px;border-radius:10px;
@@ -357,6 +360,8 @@ tr:not(.row-cancelado):hover td{background:var(--brand-bg);cursor:pointer}
     <input class="login-input" type="password" id="login-input" placeholder="Senha de acesso" onkeydown="if(event.key==='Enter')doLogin()">
     <button class="login-btn" onclick="doLogin()">Entrar</button>
     <div class="login-error" id="login-error"></div>
+    <!-- O Monitoramento é aberto, sem senha: quem não tem login entra por aqui. -->
+    <a class="login-livre" href="https://painel-de-analises.vercel.app" target="_blank" rel="noopener">📊 Monitoramento de análises (sem senha) ↗</a>
   </div>
 </div>
 
