@@ -1166,7 +1166,7 @@ const seloValidacao=(s)=>SELO_VALIDACAO[s]?`<span class="selo ${SELO_VALIDACAO[s
 function renderValidacao(){
   const el=document.getElementById('corpo-vista');
   const cfg=dados.config;const p=cfg.parametros;const casos=dados.casos;
-  const iniciado=casos.length>0;
+  const iniciado=casos.some((c)=>!c.painel?.teste); // só o card de teste não conta como base montada
   const grupos=dados.grupos;
   const ok=grupos.filter((g)=>g.ok).length;
   const comCel=casos.filter((c)=>!c.excecoes.includes('sem_celular')).length;

@@ -310,14 +310,16 @@ async function listar(req, res) {
   const proximos = [somarMeses(atual, 1), somarMeses(atual, 2), somarMeses(atual, 3)];
   const comCards = [...new Set(todos.map((c) => c.mes).filter(mesValido))];
   const lista = [...new Set([...comCards, ...proximos])].sort();
+  // O card de teste não é cliente: mês só com ele mostra a contagem do LondriConnect.
+  const reais = (x) => todos.filter((c) => c.mes === x && !c.painel?.teste).length;
   const mes = mesValido(pedido) ? pedido : lista.find((x) => (configs[x] && !configs[x].fluxoIniciado) || false) || proximos[0];
-  const contagem = await contagemProximos(lista.filter((x) => !comCards.includes(x)), docsRenovados(todos)).catch(() => ({}));
+  const contagem = await contagemProximos(lista.filter((x) => !reais(x)), docsRenovados(todos)).catch(() => ({}));
   const meses = lista.map((x) => {
     const doMes = todos.filter((c) => c.mes === x);
     const recebidos = recebidosNoMes(todos, x);
     const incremento = incrementoDoMes(doMes, configs[x] || {}, recebidos);
     const fim = congelado(configs[x]);
-    return { deAnteriores: fim ? fim.anteriores || 0 : somaIncremento(recebidos), ...(fim ? { recebeEm: rotuloMes(mesQueRecebe(x, configs)) } : {}), mes: x, rotulo: rotuloMes(x), base: doMes.length || contagem[x] || 0, cards: doMes.length, incremento, estado: estadoDoMes(doMes, configs[x] || {}), conferencia: conferenciaParcial(doMes, configs[x] || {}) };
+    return { deAnteriores: fim ? fim.anteriores || 0 : somaIncremento(recebidos), ...(fim ? { recebeEm: rotuloMes(mesQueRecebe(x, configs)) } : {}), mes: x, rotulo: rotuloMes(x), base: reais(x) || contagem[x] || 0, cards: reais(x), incremento, estado: estadoDoMes(doMes, configs[x] || {}), conferencia: conferenciaParcial(doMes, configs[x] || {}) };
   });
 
   // Meses antigos só vão quando pedidos: a resposta tem limite de tamanho.
