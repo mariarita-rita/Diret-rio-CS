@@ -60,7 +60,7 @@ svg.i{width:16px;height:16px;flex:0 0 auto;stroke:currentColor;fill:none;stroke-
 .toolbar label{display:inline-flex;align-items:center;gap:6px;color:#344054;font-size:12px;font-weight:600;cursor:pointer}
 .toolbar label input{accent-color:var(--primary)}
 /* PLANEJAR MEU DIA */
-.btn-plano{margin-left:auto;display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 13px;border:1px solid var(--primary);border-radius:7px;background:var(--primary-50);color:var(--primary-dark);font-size:12px;font-weight:700;cursor:pointer}
+.btn-plano{margin-left:0;display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 13px;border:1px solid var(--primary);border-radius:7px;background:var(--primary-50);color:var(--primary-dark);font-size:12px;font-weight:700;cursor:pointer}
 .btn-plano:hover{background:#fff}
 .btn-plano .i{width:16px;height:16px}
 .plan-overlay{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,53,.45)}
@@ -488,6 +488,7 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
       <label><input type="checkbox" id="f-acomp" onchange="render()"> Só sem acompanhamento real</label>
       <label><input type="checkbox" id="f-encerrados" onchange="render()" checked> Mostrar retidos e cancelados (últimos 90 dias)</label>
 <button type="button" class="btn-falta" id="btn-falta" hidden onclick="abrirAvisoFalta()"></button>
+        <button type="button" class="btn sec" id="btn-sinalizar" style="margin-left:auto" onclick="abrirSinalizarRisco()" title="Colocar no painel um cliente que corre risco de cancelar, sem ele ter pedido">⚠️ Sinalizar cliente em risco</button>
         <button type="button" class="btn-plano" onclick="abrirPlanejador()"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>Planejar meu dia</button>
       <div class="sino-wrap">
         <button type="button" class="sino" id="sino" aria-label="Notificações" aria-expanded="false" onclick="alternarNotifs()"><svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="num" id="sino-num" hidden></span></button>
@@ -498,6 +499,18 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
   </div>
   <section class="kanban" id="board" aria-label="Quadro de casos"><div class="estado">Carregando…</div></section>
 </main>
+<div class="modal" id="risco-modal" onclick="if(event.target===this)fecharSinalizarRisco()">
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="risco-titulo">
+    <h3 id="risco-titulo">Sinalizar cliente em risco</h3>
+    <p class="leve" style="margin:0;font-size:12.5px">O card entra em «cliente em risco» e vai para o gerente de contas do cliente. Se o cliente já tiver um caso aberto, o aviso vira comentário nele.</p>
+    <label>CNPJ ou CPF do cliente<input type="text" id="risco-doc" inputmode="numeric" maxlength="20" placeholder="Só números ou com pontuação" style="width:100%;margin-top:4px"></label>
+    <label>Nível de risco<select id="risco-nivel" style="width:100%;margin-top:4px"><option value="alto">Alto</option><option value="medio">Médio</option><option value="baixo">Baixo</option></select></label>
+    <label>O que aconteceu?<textarea id="risco-sinal" rows="3" maxlength="400" placeholder="Ex.: pediu para voltar ao sistema anterior; reclamou do atendimento; falou em cancelar" style="width:100%;margin-top:4px"></textarea></label>
+    <label>Detalhes (opcional)<textarea id="risco-detalhe" rows="3" maxlength="2000" placeholder="Contexto, quem falou com o cliente, o que já foi tentado" style="width:100%;margin-top:4px"></textarea></label>
+    <div class="msg" id="risco-msg" style="min-height:18px"></div>
+    <div class="modal-acoes"><button type="button" class="btn sec" onclick="fecharSinalizarRisco()">Cancelar</button><button type="button" class="btn prim" id="risco-enviar" onclick="enviarSinalizarRisco()">Sinalizar</button></div>
+  </div>
+</div>
 <div class="plan-overlay" id="plan-overlay" hidden onclick="if(event.target===this)fecharPlanejador()">
   <section class="plan-modal" role="dialog" aria-modal="true" aria-labelledby="plan-titulo">
     <header><div><h2 id="plan-titulo">Planejar meu dia</h2><p id="plan-sub">O que fazer primeiro hoje, nos Cancelamentos e nos Acompanhamentos.</p></div><button type="button" class="fechar" aria-label="Fechar" onclick="fecharPlanejador()">×</button></header>
@@ -618,6 +631,29 @@ function proximoDiaUtil(iso){let t=Date.parse(iso+'T12:00:00-03:00');do{t+=86400
 function nomeDia(iso){const d=new Date(Date.parse(iso+'T12:00:00-03:00')-3*3600000);return DIAS_SEMANA[d.getUTCDay()]+', '+iso.split('-').reverse().slice(0,2).join('/');}
 function hmDur(min){const h=Math.floor(min/60),m=min%60;return h?(h+'h'+(m?String(m).padStart(2,'0'):'')):(m+' min');}
 
+function abrirSinalizarRisco(){
+  ['risco-doc','risco-sinal','risco-detalhe'].forEach(i=>{document.getElementById(i).value='';});
+  document.getElementById('risco-nivel').value='alto';
+  document.getElementById('risco-msg').textContent='';
+  document.getElementById('risco-enviar').disabled=false;
+  document.getElementById('risco-modal').classList.add('aberto');
+  document.getElementById('risco-doc').focus();
+}
+function fecharSinalizarRisco(){document.getElementById('risco-modal').classList.remove('aberto');}
+async function enviarSinalizarRisco(){
+  const msg=document.getElementById('risco-msg'),btn=document.getElementById('risco-enviar');
+  const doc=document.getElementById('risco-doc').value.replace(/\D/g,'');
+  const sinal=document.getElementById('risco-sinal').value.trim();
+  if(doc.length!==11&&doc.length!==14){msg.textContent='Informe um CNPJ (14 dígitos) ou CPF (11 dígitos).';return;}
+  if(sinal.length<5){msg.textContent='Conte o que aconteceu com o cliente.';return;}
+  btn.disabled=true;msg.textContent='Enviando…';
+  try{
+    const r=await apiPost('/api/clickup?action=sinalizar-risco-cliente',{doc,nivel:document.getElementById('risco-nivel').value,sinal,detalhe:document.getElementById('risco-detalhe').value.trim()});
+    fecharSinalizarRisco();
+    await carregar();
+    alert(r&&r.existente?'Este cliente já tinha um caso aberto. Seu aviso foi registrado nele.':'Cliente sinalizado'+(r&&r.gerente?' para '+r.gerente:'')+'.');
+  }catch(e){if(e.message!=='sessao'){msg.textContent=e.message;btn.disabled=false;}}
+}
 function abrirPlanejador(){
   document.getElementById('plan-overlay').hidden=false;
   const hoje=isoDeMs(Date.now()),p=lerPlanos()[hoje];

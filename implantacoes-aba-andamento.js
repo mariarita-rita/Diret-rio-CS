@@ -146,7 +146,11 @@
       + (semGerente && edita ? '<div style="margin-top:6px"><button class="btn peq" type="button" id="an-definir-gc" title="Escolhe o próximo gerente de contas ativo no rodízio e deixa o cliente na Carteira CSM">🎯 Definir gerente de contas</button></div>' : '')
       + (!semGerente && edita ? '<div style="margin-top:6px"><button class="btn peq sec" type="button" id="an-pedir-acomp" title="Abre um card no painel de Acompanhamentos para o gerente de contas acompanhar este cliente junto com você">🤝 Solicitar acompanhamento</button></div>'
         + '<div id="an-acomp-caixa" style="display:none;margin-top:8px"><textarea class="hp-inp" id="an-acomp-texto" rows="3" maxlength="3000" placeholder="O que o gerente de contas precisa acompanhar neste cliente? (ex.: projeto complexo, cliente insatisfeito, treinamento presencial)"></textarea>'
-        + '<div class="hp-linha" style="margin-top:6px"><button class="btn peq" type="button" id="an-acomp-enviar">Enviar pedido</button><button class="btn peq sec" type="button" id="an-acomp-cancelar">Cancelar</button></div></div>' : '') + '</div>'
+        + '<div class="hp-linha" style="margin-top:6px"><button class="btn peq" type="button" id="an-acomp-enviar">Enviar pedido</button><button class="btn peq sec" type="button" id="an-acomp-cancelar">Cancelar</button></div></div>' : '')
+      + (edita ? '<div style="margin-top:6px"><button class="btn peq sec" type="button" id="an-risco" title="Avisa o gerente de contas, no painel de Cancelamentos, que este cliente corre risco de cancelar">⚠️ Sinalizar risco de cancelamento</button></div>'
+        + '<div id="an-risco-caixa" style="display:none;margin-top:8px"><select class="hp-sel" id="an-risco-nivel" style="width:auto"><option value="alto">Risco alto</option><option value="medio">Risco médio</option><option value="baixo">Risco baixo</option></select>'
+        + '<textarea class="hp-inp" id="an-risco-sinal" rows="3" maxlength="400" style="margin-top:6px" placeholder="O que aconteceu? (ex.: cliente pediu para voltar ao sistema anterior, reclamou do atendimento, ameaçou cancelar)"></textarea>'
+        + '<div class="hp-linha" style="margin-top:6px"><button class="btn peq" type="button" id="an-risco-enviar">Sinalizar</button><button class="btn peq sec" type="button" id="an-risco-cancelar">Cancelar</button></div></div>' : '') + '</div>'
       + '<div><small>Vendedor</small><b>' + esc(p.vendedor || '—') + '</b></div>'
       + '<div><small>Início real</small><b>' + u.dataBr(p.dataInicioReal) + '</b></div>'
       + '<div><small>Prazo do SLA (' + esc(K.URGENCIAS[p.urgencia] || p.urgencia) + ')</small><b>' + (sla ? u.dataBr(sla.limiteMs) : '—') + '</b></div>'
@@ -236,6 +240,24 @@
           u.toast(ex ? 'Já existe um acompanhamento aberto para este cliente. Veja os comentários do projeto ou o painel de Acompanhamentos.' : u.erro(e), true);
           enviar.disabled = false;
         }
+      };
+    }
+    const risco = esq.querySelector('#an-risco');
+    if (risco) {
+      const caixa = esq.querySelector('#an-risco-caixa'), sinal = esq.querySelector('#an-risco-sinal'), enviarR = esq.querySelector('#an-risco-enviar');
+      risco.onclick = () => { caixa.style.display = caixa.style.display === 'none' ? '' : 'none'; if (caixa.style.display !== 'none') sinal.focus(); };
+      esq.querySelector('#an-risco-cancelar').onclick = () => { caixa.style.display = 'none'; };
+      enviarR.onclick = async () => {
+        const texto = sinal.value.trim();
+        if (texto.length < 5) { u.toast('Conte o que aconteceu para o gerente de contas.', true); sinal.focus(); return; }
+        if (!u.confirmar('Sinalizar este cliente em risco de cancelamento? O gerente de contas recebe o card no painel de Cancelamentos.')) return;
+        enviarR.disabled = true;
+        try {
+          const r = await u.apiPost('sinalizar-risco-cliente', { projetoId: p.id, nivel: esq.querySelector('#an-risco-nivel').value, sinal: texto });
+          u.toast(r && r.existente ? 'Este cliente já tem um caso aberto no painel de Cancelamentos. Seu aviso foi registrado nele.' : 'Risco sinalizado' + (r && r.gerente ? ' para ' + r.gerente : '') + '.');
+          caixa.style.display = 'none'; sinal.value = '';
+        } catch (e) { u.toast(u.erro(e), true); enviarR.disabled = false; return; }
+        enviarR.disabled = false;
       };
     }
     const dgc = esq.querySelector('#an-definir-gc');

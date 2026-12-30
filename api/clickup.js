@@ -133,6 +133,7 @@ import {
 } from './_lib/http.js';
 import { exigirSessao, podeEscrever, pertenceAoCsm, ErroConfig } from './_lib/auth.js';
 import { ACOES_PAINEL_CANCELAMENTO, tratarPainelCancelamento } from './_lib/cancelamento-painel.js';
+import { sinalizarRiscoClienteAcao } from './_lib/cancelamento.js';
 import { ACOES_PAINEL_ACOMPANHAMENTO, tratarPainelAcompanhamento, solicitarAcompanhamentoDaImplantacao } from './_lib/acompanhamento-painel.js';
 import { ACOES_PAINEL_RENOVACAO, tratarPainelRenovacao } from './_lib/renovacao-painel.js';
 import { ACOES_PLANEJAR_DIA, tratarPlanejarDia } from './_lib/planejar-dia.js';
@@ -449,6 +450,8 @@ async function tratarRequisicao(req, res) {
     if (ACOES_PAINEL_CANCELAMENTO.has(acao)) return await tratarPainelCancelamento(req, res, sessao, acao);
     // Acompanhamento de clientes: mesmas permissões, em _lib/acompanhamento-painel.js.
     if (ACOES_PAINEL_ACOMPANHAMENTO.has(acao)) return await tratarPainelAcompanhamento(req, res, sessao, acao);
+    // Time sinaliza cliente em risco de cancelar (cria o card em "cliente em risco" no painel de Cancelamentos).
+    if (acao === 'sinalizar-risco-cliente') return await sinalizarRiscoClienteAcao(req, res, sessao);
     // ISM pede, dentro do projeto de implantação, o acompanhamento do gerente de contas (cria o card no painel dele).
     if (acao === 'solicitar-acompanhamento-gerente') return await solicitarAcompanhamentoDaImplantacao(req, res, sessao);
     // "Planejar meu dia" do gerente (junta Cancelamentos e Acompanhamento), em _lib/planejar-dia.js.

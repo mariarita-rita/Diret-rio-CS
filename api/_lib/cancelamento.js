@@ -20,7 +20,8 @@
 // O que o cliente escreve vai para a tarefa como TEXTO do cliente — quem ler
 // depois (inclusive a rotina de análise por IA) trata como dado, não instrução.
 
-import { erro, ipCliente, lerCorpo, texto, ErroCorpo } from './http.js';
+import { erro, ipCliente, lerCorpo, texto, taskIdValido, ErroCorpo } from './http.js';
+import { podeEscrever } from './auth.js';
 import {
   CF_CANCELAMENTO as CF,
   CSM_OPCOES,
@@ -34,6 +35,9 @@ import {
   camposDaLista,
   LISTA_CANCELAMENTOS,
   CONFIRMACAO_OPCAO,
+  LISTA_IMPLANTACOES_WAIPE,
+  obterTaskComMarkdown,
+  parseWaipeState,
 } from './clickup.js';
 import {
   documentoValido,
@@ -706,6 +710,114 @@ export async function registrarMencaoCancelamento({ doc, servicos = [], motivo =
   const gerenteId = carteira ? usuarioGerente(carteira.gerente) : null;
   if (gerenteId) await atribuirSePossivel(criado.id, [gerenteId]).catch(() => false);
   return { id: criado.id, url: criado.url || `https://app.clickup.com/t/${criado.id}`, existente: false, gerente: carteira?.gerente || null };
+}
+
+const STATUS_EM_RISCO = 'cliente em risco';
+const NIVEL_RISCO_OPCAO = {
+  alto: { id: '8f76a14f-476e-4f27-93f1-fa3c52f632ba', rotulo: 'Alto', prioridade: 2 },
+  medio: { id: '95327900-bd3f-4b29-bb08-68ada253ad0f', rotulo: 'Médio', prioridade: 3 },
+  baixo: { id: 'dcae64ed-6ebc-45ce-8f1f-785fb97784e4', rotulo: 'Baixo', prioridade: 3 },
+};
+
+/**
+ * POST ?action=sinalizar-risco-cliente { doc? , projetoId?, nivel, sinal, detalhe? } — o time sinaliza um cliente em
+ * risco de cancelar. Cria o card em "cliente em risco" no Painel de Cancelamentos, com o gerente de contas do cliente
+ * como responsável, ou, se o cliente já tem caso aberto, só comenta nele. Vale para gestão, gerente de contas e ISM
+ * (o ISM não abre o painel de Cancelamentos, mas é quem percebe o risco no projeto). Origem: "Solicitação interna".
+ * Com `projetoId`, o CNPJ vem do projeto de implantação. O que a pessoa escreve entra como texto, não como instrução.
+ */
+export async function sinalizarRiscoClienteAcao(req, res, sessao) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.method !== 'POST') return erro(res, 405, 'metodo_nao_permitido', 'Método não permitido para esta ação.');
+  if (!podeEscrever(sessao)) return erro(res, 403, 'somente_leitura', 'Seu perfil tem acesso somente de leitura.');
+  let corpo;
+  try {
+    corpo = await lerCorpo(req);
+  } catch (e) {
+    if (e instanceof ErroCorpo) return erro(res, 400, 'corpo_invalido', e.message);
+    throw e;
+  }
+
+  const nivel = NIVEL_RISCO_OPCAO[normalizar(corpo.nivel)];
+  if (!nivel) return erro(res, 400, 'nivel', 'Escolha o nível de risco: alto, médio ou baixo.');
+  const sinal = texto(corpo.sinal, 400);
+  if (sinal.length < 5) return erro(res, 400, 'sinal', 'Descreva o sinal de risco (o que aconteceu).');
+  const detalhe = texto(corpo.detalhe, 2000);
+
+  let doc = String(corpo.doc || '').replace(/\D/g, '');
+  let projeto = null;
+  let nomeProjeto = '';
+  let idNucleoProjeto = '';
+  if (corpo.projetoId) {
+    if (!taskIdValido(corpo.projetoId)) return erro(res, 400, 'task_invalida', 'projetoId inválido.');
+    const t = await obterTaskComMarkdown(corpo.projetoId);
+    if (!t || String(t.list?.id) !== LISTA_IMPLANTACOES_WAIPE || t.parent) {
+      return erro(res, 404, 'nao_encontrado', 'Projeto de implantação não encontrado.');
+    }
+    projeto = t;
+    const estado = parseWaipeState(t.markdown_description || t.description || '');
+    nomeProjeto = texto(estado.cliente, 160) || texto(t.name, 160);
+    idNucleoProjeto = texto(estado.idNucleo, 60);
+    if (!doc) doc = String(estado.cnpj || '').replace(/\D/g, '');
+  }
+  if (!documentoValido(doc)) return erro(res, 400, 'doc', 'Informe o CNPJ ou CPF do cliente (só números).');
+
+  const autor = texto(sessao.nome, 80) || (sessao.nivel === 'gestao' ? 'Gestão' : 'Painel');
+  const quem = sessao.email ? `${autor} (${sessao.email})` : autor;
+  const agora = Date.now();
+  const quando = new Date(agora).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  const linkProjeto = projeto ? `https://diretoriocs.vercel.app/implantacoes.html#projeto=${projeto.id}` : '';
+  const texto1 = [
+    `**Cliente sinalizado em risco** por ${quem} em ${quando}. Nível: ${nivel.rotulo}.`,
+    '',
+    `**Sinal:** ${sinal}`,
+    detalhe ? `\n${detalhe}` : null,
+    linkProjeto ? `\n**Projeto de implantação:** ${linkProjeto}` : null,
+  ].filter((l) => l !== null).join('\n');
+
+  const abertos = await cancelamentosAbertosPorDocumento(doc);
+  if (abertos.length) {
+    const t = abertos[0];
+    await criarComentario(t.id, `[Sinalização do time] Novo sinal de risco.\n\n${texto1}`.slice(0, 4000));
+    return res.status(200).json({ ok: true, existente: true, id: t.id, url: `https://diretoriocs.vercel.app/cancelamentos.html?abrir=${t.id}`, gerente: null });
+  }
+
+  const info = await dadosClientePorDocumento(doc).catch((e) => {
+    if (e instanceof ErroConfigLondriConnect) throw e;
+    return null;
+  });
+  const idNucleo = info?.idNucleo || (idNucleoProjeto && idNucleoProjeto !== '0' ? idNucleoProjeto : null);
+  const carteira = idNucleo ? await carteiraPorIdNucleoFiltrada(idNucleo).catch(() => null) : null;
+  const razao = info?.razao || nomeProjeto || '';
+
+  const campos = [
+    { id: CF.CNPJ, value: doc },
+    { id: CF.ORIGEM, value: await opcaoOrigem('interno') },
+    { id: CF.NIVEL_RISCO, value: nivel.id },
+    { id: CF.SINAL_RISCO, value: sinal },
+    { id: CF.ABERTO_POR, value: `${quem} — pelo CS Hub`.slice(0, 250) },
+  ];
+  const enriquecimento = camposEnriquecimento(info, carteira, { agoraMs: agora });
+  for (const c of enriquecimento) if (!campos.some((x) => x.id === c.id)) campos.push(c);
+  if (!info && idNucleo && !campos.some((x) => x.id === CF.ID_NUCLEO)) campos.push({ id: CF.ID_NUCLEO, value: idNucleo });
+
+  const criado = await criarTaskCancelamento({
+    name: `${razao || 'Empresa não localizada'} — ${formatarDoc(doc)}`,
+    markdown_description: texto1,
+    status: STATUS_EM_RISCO,
+    priority: nivel.prioridade,
+    custom_fields: campos,
+  });
+  const gerenteId = carteira ? usuarioGerente(carteira.gerente) : null;
+  if (gerenteId) await atribuirSePossivel(criado.id, [gerenteId]).catch(() => false);
+  await criarComentario(criado.id, `[Sinalização do time] ${texto1}`.slice(0, 4000)).catch(() => {});
+  return res.status(200).json({
+    ok: true,
+    existente: false,
+    id: criado.id,
+    url: `https://diretoriocs.vercel.app/cancelamentos.html?abrir=${criado.id}`,
+    gerente: carteira?.gerente || null,
+  });
 }
 
 function cfValLocal(t, id) {
