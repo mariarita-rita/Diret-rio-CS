@@ -611,7 +611,7 @@ function numerosDoFechamento(){
     const b=c.painel?.boleto,s=b?.situacao;
     if(['efetivado','não aceitou'].includes(c.status)||!foiAoFinanceiro(c)||foraPorCancelar(c)||!s)continue;
     if(s==='gerado_reajustado')(vencido(c)?n.vencidos:n.aVencer).push(c);
-    else if(okValido(c)||b.proximoCerto)n.conferidos.push(c);
+    else if(okValido(c))n.conferidos.push(c);
     else if(SIT_MENOR.includes(s))n.menores.push(c);
     else if(s==='nao_gerado')n.naoGerados.push(c);
   }
@@ -620,7 +620,7 @@ function numerosDoFechamento(){
 /** Reajuste que ainda pode entrar: no menor já renegociado, só a diferença combinada. */
 function reajusteAReceber(c){
   const b=c.painel.boleto,o=okValido(c);
-  return o?.tipo==='menor'&&o.motivo!=='Retenção de imposto'&&!b.proximoCerto?Math.max(0,b.valor/(b.fator||1)-c.calc.atual):c.calc.final.reajuste;
+  return o?.tipo==='menor'&&o.motivo!=='Retenção de imposto'?Math.max(0,b.valor/(b.fator||1)-c.calc.atual):c.calc.final.reajuste;
 }
 const linkDoMes=()=>`${location.origin}/renovacoes.html?mes=${mesSel}`;
 function textoRelatorio(){
@@ -668,7 +668,6 @@ function situacaoAnterior(c){
   if(c.cancelado)return ['Cancelado no LondriConnect','vermelho'];
   if(c.status==='efetivado')return [b.corrigiu?`Pago no boleto seguinte, venc. ${venc}`:b.situacao==='pago_sem_reajuste'?'Boleto menor, com ok':`Pago${b.pagamento?' em '+isoBr(b.pagamento):''}`,'verde'];
   if(!c.financeiro)return [c.status.charAt(0).toUpperCase()+c.status.slice(1),''];
-  if(b.proximoCerto)return [`Próximo boleto já veio certo, venc. ${isoBr(b.proximoCerto.vencimento)}`,'azul'];
   if(b.situacao==='gerado_reajustado')return [b.vencimento<hojeIso()?`Vencido em ${venc}`:`Vence em ${venc}`,b.vencimento<hojeIso()?'vermelho':''];
   if(SIT_MENOR.includes(b.situacao))return ['Boleto com reajuste menor','amarelo'];
   return ['Boleto não gerado','amarelo'];
@@ -677,7 +676,7 @@ function listaAnterior(mes,tipo){const a=(dados.anteriores||[]).find((x)=>x.mes=
 function abrirAnteriores(mes,tipo){
   const [a,l]=listaAnterior(mes,tipo),rec=tipo==='recebidos';if(!a)return;
   document.getElementById('overlay').classList.remove('oculto');
-  document.getElementById('modal').innerHTML=`<div class="cab" style="padding-bottom:14px"><div class="cab-linha"><div><h2 id="titulo-card">${rec?`Boletos de ${esc(a.rotulo)} pagos só em ${esc(dados.rotulo)}`:`${esc(a.rotulo)} · ainda não pagaram o reajuste`}</h2><div class="sub">${rec?`Contam no incremento de ${esc(dados.rotulo)}, não no de ${esc(a.rotulo)}.`:`Quem pagar entra em ${esc(dados.rotulo)} na próxima conferência. Se o boleto saiu menor, vale também o próximo boleto com o valor certo, depois de pago. Para marcar "Está certo", abra ${esc(a.rotulo)}.`}</div></div><div class="cab-dados"><button class="x" type="button" aria-label="Fechar" onclick="fecharCard()">✕</button></div></div></div>
+  document.getElementById('modal').innerHTML=`<div class="cab" style="padding-bottom:14px"><div class="cab-linha"><div><h2 id="titulo-card">${rec?`Boletos de ${esc(a.rotulo)} pagos só em ${esc(dados.rotulo)}`:`${esc(a.rotulo)} · ainda não pagaram o reajuste`}</h2><div class="sub">${rec?`Contam no incremento de ${esc(dados.rotulo)}, não no de ${esc(a.rotulo)}.`:`Quem pagar entra em ${esc(dados.rotulo)} na próxima conferência. Se o boleto saiu menor e o seguinte veio com o valor certo, vale o seguinte. Para marcar "Está certo", abra ${esc(a.rotulo)}.`}</div></div><div class="cab-dados"><button class="x" type="button" aria-label="Fechar" onclick="fecharCard()">✕</button></div></div></div>
     <div class="corpo"><div class="rola"><table class="tabela-email"><thead><tr><th>Cliente</th><th>Situação</th><th class="num">Valor do boleto</th><th class="num">Valor correto</th><th class="num">Reajuste</th></tr></thead><tbody>${l.map((c)=>{const [t,cor]=situacaoAnterior(c);return `<tr><td><button class="link-cliente" type="button" onclick="irParaCaso('${c.mes}','${c.id}')">${esc(c.razao)}</button><br><span class="leve">${esc(c.status)}${c.gerente?' · '+esc(c.gerente):''}</span></td><td><span class="selo ${cor}">${esc(t)}</span></td><td class="num">${c.boleto?.valor?reais(c.boleto.valor):'—'}</td><td class="num">${reais(c.certo)}</td><td class="num">+${reais(rec?c.valor:c.reajuste)}</td></tr>`;}).join('')}</tbody></table></div></div>
     <div class="rodape"><span class="msg"></span><button class="btn sec" type="button" onclick="copiarAnteriores('${mes}','${tipo}')">Copiar lista</button>${rec?'':`<button class="btn sec" type="button" onclick="fecharCard();trocarMes('${mes}')">Abrir ${esc(a.rotulo)}</button>`}<button class="btn prim" type="button" onclick="fecharCard()">Fechar</button></div>`;
 }
@@ -714,7 +713,7 @@ function okValido(c){
 const daLista=(k)=>{const l=dados.casos.filter((c)=>LISTAS_BOLETO[k].f(c.painel?.boleto?.situacao,c));return k==='vencido'||k==='a_vencer'?l.sort((a,b)=>a.painel.boleto.vencimento.localeCompare(b.painel.boleto.vencimento)):l;};
 const abre=(k,l)=>l.length?`class="abre-lista" role="button" tabindex="0" title="Ver os clientes" onclick="abrirBoletos('${k}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();abrirBoletos('${k}')}"`:'';
 function seloConferir(l,cor){const ok=l.filter(okValido).length,n=l.length-ok;return `<span class="selo ${n?cor:'verde'}">${n}${ok?' a conferir':''}</span>${ok?` <span class="selo verde">${ok} ok</span>`:''}`;}
-const pendenciasFinanceiro=()=>[...daLista('menor'),...daLista('nao_gerado').filter(foiAoFinanceiro)].filter((c)=>!okValido(c)&&!c.painel.boleto.proximoCerto);
+const pendenciasFinanceiro=()=>[...daLista('menor'),...daLista('nao_gerado').filter(foiAoFinanceiro)].filter((c)=>!okValido(c));
 /** Valor certo do boleto: a mensalidade, ou o total da parcela em quem paga à vista ou parcelado. */
 const esperadoDe=(c)=>c.painel?.boleto?.valor&&Math.abs(c.painel.boleto.valor-c.calc.final.nova)<0.05?c.calc.final.nova:c.boletoCerto||c.calc.final.nova;
 /** Valor gerado = valor certo menos a retenção de imposto (ex.: 1,5%)? */
@@ -735,7 +734,7 @@ function desenharBoletos(){
     const b=c.painel.boleto||{},sem=b.situacao==='nao_gerado',o=okValido(c),ret=k==='menor'?retencaoDe(c):null,velho=!o&&L.motivos&&c.painel.boletoOk;
     const certo=esperadoDe(c),dif=sem?null:Math.round((b.valor-certo)*100)/100,forma=certo!==c.calc.final.nova?`${c.painel.contrato?.forma||''}: ${reais(c.calc.final.nova)}/mês`:'';
     const op=k==='vencido'&&b.outroPago;
-    const obs=[b.dividido?`<span class="selo">Cobrança dividida: ${b.dividido.map(reais).join(' + ')}</span>`:'',k==='menor'&&b.proximoCerto?`<span class="selo azul">Próximo boleto já veio certo, venc. ${isoBr(b.proximoCerto.vencimento)}</span>`:'',op?`<span class="selo amarelo">Outro boleto pago: ${reais(op.valor)}, venc. ${isoBr(op.vencimento)}. Confira se não é cobrança em dobro</span>`:'',k==='nao_gerado'&&!foiAoFinanceiro(c)?'<span class="selo">Não foi ao Financeiro</span>':'',ret&&!o?`<span class="selo azul">Bate com retenção de ${fmtNum(ret)}%</span>`:'',velho?'<span class="selo amarelo">Tinha ok, mas o boleto mudou ou a data passou</span>':'',o?`<span class="leve">${esc(o.motivo)}${o.previsto?' ('+isoBr(o.previsto)+')':''}${o.nota?': '+esc(o.nota):''}<br>${esc(o.por)}, ${dataBr(o.em)}</span>`:''].filter(Boolean).join(' ');
+    const obs=[b.dividido?`<span class="selo">Cobrança dividida: ${b.dividido.map(reais).join(' + ')}</span>`:'',b.corrigiu?`<span class="selo">Boleto anterior: ${reais(b.corrigiu.valor)}, venc. ${isoBr(b.corrigiu.vencimento)}</span>`:'',op?`<span class="selo amarelo">Outro boleto pago: ${reais(op.valor)}, venc. ${isoBr(op.vencimento)}. Confira se não é cobrança em dobro</span>`:'',k==='nao_gerado'&&!foiAoFinanceiro(c)?'<span class="selo">Não foi ao Financeiro</span>':'',ret&&!o?`<span class="selo azul">Bate com retenção de ${fmtNum(ret)}%</span>`:'',velho?'<span class="selo amarelo">Tinha ok, mas o boleto mudou ou a data passou</span>':'',o?`<span class="leve">${esc(o.motivo)}${o.previsto?' ('+isoBr(o.previsto)+')':''}${o.nota?': '+esc(o.nota):''}<br>${esc(o.por)}, ${dataBr(o.em)}</span>`:''].filter(Boolean).join(' ');
     return `<tr><td><button class="link-cliente" type="button" onclick="abrirCard('${c.id}','financeiro')">${esc(c.razao)}</button><br><span class="leve">${esc(c.status)}${c.gerente?' · '+esc(c.gerente):''}</span>${obs?'<br>'+obs:''}</td><td>${isoBr(sem?c.painel.primeiroVencimento:b.vencimento)||'—'}${sem?'<br><span class="leve">previsto</span>':b.pago?'<br><span class="leve">pago</span>':k==='vencido'?`<br><span class="leve">há ${diasVencido(c)} dia${diasVencido(c)===1?'':'s'}</span>`:''}</td><td class="num">${sem?'—':reais(b.valor)}</td><td class="num">${reais(certo)}${forma?`<br><span class="leve">${esc(forma)}</span>`:''}${dif&&dif<0?`<br><span class="leve">-${reais(-dif)}</span>`:''}</td>${L.motivos?`<td class="num">${o?`<button class="btn sec peq" type="button" onclick="gravarOk('${c.id}',null,this)">Desfazer</button>`:editando===c.id?'':`<button class="btn sec peq" type="button" onclick="listaBol.editando='${c.id}';desenharBoletos()">Está certo</button>`}</td>`:''}</tr>${editando===c.id?`<tr class="linha-ok"><td colspan="5"><div class="form-ok"><label>Motivo<select id="ok-motivo" onchange="camposOk()">${L.motivos.map((m)=>`<option ${ret&&m==='Retenção de imposto'?'selected':''}>${m}</option>`).join('')}</select></label>${k==='nao_gerado'?'<label id="ok-data">Vencimento combinado<input type="date" id="ok-previsto"></label>':''}<label class="cresce">Observação<input id="ok-nota" maxlength="300" placeholder="Opcional"></label><button class="btn prim peq" type="button" onclick="confirmarOk('${c.id}',this)">Salvar ok</button><button class="btn sec peq" type="button" onclick="listaBol.editando=null;desenharBoletos()">Cancelar</button></div></td></tr>`:''}`;
   };
   const tab=(l)=>`<div class="rola"><table class="tabela-email"><thead><tr><th>Cliente</th><th>Vencimento</th><th class="num">Valor gerado</th><th class="num">Valor correto</th>${L.motivos?'<th></th>':''}</tr></thead><tbody>${l.map(linha).join('')}</tbody></table></div>`;

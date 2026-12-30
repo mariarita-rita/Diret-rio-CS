@@ -290,6 +290,9 @@ Saídas: Não aceitou (com card em Cancelamentos), Inadimplente fora do fluxo.
   situação. O mês entra em fechamento quando ele chega e não há mais cliente para comunicar, responder ou enviar
   ao Financeiro. "Fechado" é marcado pela gestão no bloco Fechamento (OUT/26 e NOV/26 já nasceram fechados).
   Até o fechamento, o valor verde é o previsto (reajustes aceitos); depois, só os boletos com reajuste pagos.
+- **Boleto do mês menor e o seguinte certo:** a renovação é o boleto seguinte (o do mês era só um usuário adicional,
+  ou o Financeiro corrigiu no próximo). O cliente vai para "a vencer" ou "pago" conforme esse boleto, em mês aberto
+  ou fechado. O boleto menor que já tem ok fica como foi conferido.
 - **Dois boletos no mesmo vencimento:** vale o que tem o valor certo. Se nenhum tem, mas a soma dá o valor certo,
   contam juntos (cobrança dividida). A linha "Boleto com reajuste pago" inclui os menores com ok, igual ao incremento.
 - **Relatório para enviar:** botão no bloco Fechamento (mês em fechamento ou fechado). Monta um texto editável com
@@ -300,8 +303,6 @@ Saídas: Não aceitou (com card em Cancelamentos), Inadimplente fora do fluxo.
   pagar, conta no **primeiro mês ainda aberto** (`painel.recebidoNo`), em "Boletos de DEZ/26 pagos só em JAN/27".
   Quem continuar sem pagar quando esse mês fechar passa para o seguinte. A conferência é pelo botão "Conferir
   DEZ/26 pelo LondriConnect", dentro do fechamento do mês aberto, e só lê quem ficou pendente.
-  - Boleto menor: o Financeiro não refaz, o valor certo vem no próximo. Nos meses fechados, a conferência procura
-    um boleto seguinte com o valor certo: pago, conta como recebido; em aberto, só avisa e sai das pendências.
   - Marcar "Está certo" em um mês fechado também conta no mês aberto.
   - A regra vale para os meses fechados pelo botão. OUT/26 e NOV/26 já nasceram fechados e não mudam.
 - **Fechamento:** resultado da última conferência dos boletos (seção 8.1). Cada item abre a lista de

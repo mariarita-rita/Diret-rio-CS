@@ -1104,7 +1104,7 @@ export function vencimentoNoMes(primeiroVenc, mes) {
   return `${mes}-${String(Math.min(Number(primeiroVenc.slice(8, 10)), ultimo)).padStart(2, '0')}`;
 }
 
-const TOLERANCIA = 0.05; // por mês, por causa do arredondamento da mensalidade
+const TOLERANCIA = 0.055; // por mês, por causa do arredondamento da mensalidade
 
 /**
  * Quantas mensalidades cabem em cada boleto: à vista anual = 12, semestral à
@@ -1152,17 +1152,17 @@ export function situacaoBoleto(boletos, nova, primeiroVenc, atual, fatorContrato
 }
 
 /**
- * Boleto que saiu menor num mês já fechado: o Financeiro não refaz esse boleto,
- * o valor certo vem no próximo. Próximo certo e pago = reajuste recebido;
- * certo e ainda em aberto = só avisa (proximoCerto).
+ * Boleto do mês menor que o certo, mas o seguinte já veio com o valor certo:
+ * a renovação é o seguinte (o do mês era só um usuário adicional, ou saiu antes
+ * da correção do Financeiro). Vale o pago; sem pago, o primeiro em aberto.
  */
 export function corrigidoDepois(s, boletos, nova, atual, fatorContrato = 1) {
   if (!/sem_reajuste$/.test(s.situacao)) return s;
   const certo = (b) => b.vencimento > s.vencimento && b.valor >= (nova - TOLERANCIA) * (Math.abs(b.valor - nova) < TOLERANCIA ? 1 : fatorContrato);
   const depois = (boletos || []).filter(certo).sort((a, b) => a.vencimento.localeCompare(b.vencimento));
-  const pago = depois.find((b) => b.pagamento || b.valorPago > 0);
-  if (pago) return { ...situacaoBoleto([pago], nova, null, atual, fatorContrato), corrigiu: { vencimento: s.vencimento, valor: s.valor } };
-  return depois.length ? { ...s, proximoCerto: { vencimento: depois[0].vencimento, valor: depois[0].valor } } : s;
+  const vale = depois.find((b) => b.pagamento || b.valorPago > 0) || depois[0];
+  if (vale) return { ...situacaoBoleto([vale], nova, null, atual, fatorContrato), corrigiu: { vencimento: s.vencimento, valor: s.valor } };
+  return s;
 }
 
 // A conferência grava de 1 a 5 vezes por cliente, e o ClickUp aceita 100
@@ -1204,7 +1204,9 @@ export function planejarConferencia(casos, porCliente, mes, config, agora = Date
     const cancelado = cancelados ? cancelados.has(c.cnpj) : !!c.painel.cancelado;
     const foraPorCancelar = cancelado && c.status !== ETAPA.efetivado;
     let s = situacaoBoleto(boletos, calc.final.nova, vencimentoNoMes(c.painel.primeiroVencimento, mes), calc.atual, fator);
-    if (recebeNo) s = corrigidoDepois(s, boletos, calc.final.nova, calc.atual, fator);
+    // O boleto menor que já tem ok fica como foi conferido.
+    const okMenor = c.painel.boletoOk?.tipo === 'menor' && Math.abs((c.painel.boletoOk.valor || 0) - (s.valor || 0)) < 0.01;
+    if (!okMenor) s = corrigidoDepois(s, boletos, calc.final.nova, calc.atual, fator);
     if (foraPorCancelar) resumo.cancelados++;
     else if (s.situacao === 'nao_gerado') resumo.semBoleto++;
     else if (s.situacao === 'gerado_reajustado' && s.vencimento < hoje) resumo.vencidos++;
