@@ -8,11 +8,16 @@
  * Trava contra repetição: cada cliente enviado fica registrado aqui pelo código
  * do card. Se o CS Hub pedir de novo, o script responde "já enviado" e não envia.
  *
+ * Também lê as respostas recentes dos outros consultores, para o painel achar
+ * as renegociações lançadas direto no Forms. Só leitura: a planilha não muda.
+ *
  * Instalação: docs/instalar-envio-forms.md
  */
 
 const FORM_ID = '1bXcV0L6JNaRLpo7d47WBIFbb2FYXF4-eNru2FtCm3Zc'; // "Comercial - Financeiro - CS"
+const PLANILHA_ID = '1F6j7WeDbqCCxb8AspOcjnpUN4CuJpS3EPmgYcFr-GF4'; // respostas do Forms ("Novo demandas")
 const MAX_POR_CHAMADA = 10;
+const LINHAS_LIDAS = 2500; // as últimas da planilha: vários meses de respostas
 
 /** Coluna enviada pelo CS Hub -> começo do título da pergunta no Forms. */
 const MAPA = [
@@ -53,6 +58,12 @@ function instalar() {
   }
   prepararItens_(FormApp.openById(FORM_ID));
   Logger.log('Forms encontrado e perguntas conferidas.');
+  try {
+    lerRespostas_(Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd'));
+    Logger.log('Planilha de respostas encontrada.');
+  } catch (err) {
+    Logger.log('ATENÇÃO: sem acesso à planilha de respostas. O envio funciona, mas a lista de renegociados não. ' + err.message);
+  }
   Logger.log('RENOVACAO_FORMS_CHAVE = ' + props.getProperty('CHAVE'));
 }
 
@@ -70,6 +81,11 @@ function doPost(e) {
   const props = PropertiesService.getScriptProperties();
   const chave = props.getProperty('CHAVE');
   if (!chave || String(pedido.chave || '') !== chave) return json_({ erro: 'chave' });
+  if (pedido.acao === 'respostas') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(pedido.desde || ''))) return json_({ erro: 'pedido' });
+    try { return json_({ ok: true, respostas: lerRespostas_(pedido.desde) }); }
+    catch (err) { return json_({ erro: 'planilha' }); }
+  }
   const clientes = pedido.clientes;
   if (!Array.isArray(clientes) || !clientes.length || clientes.length > MAX_POR_CHAMADA) return json_({ erro: 'pedido' });
 
@@ -169,6 +185,36 @@ function montarRespostas_(itens, colunas) {
   });
   if (faltando.length) throw new Error('falta: ' + faltando.join(', '));
   return respostas;
+}
+
+/* ===================== RESPOSTAS JÁ ENVIADAS ===================== */
+
+/** Início do título da coluna de cada campo que o painel usa. Contatos ficam de fora. */
+const COLUNAS_RESPOSTA = {
+  consultor: 'Nome do Consultor', doc: 'CPF/CNPJ', tipo: 'Tipo solicitação', mrr: 'MRR (Valor da mensalidade)',
+  prazo: 'Prazo/ periodicidade contratual', forma: 'Forma de pagamento',
+};
+
+/** Respostas desde a data (aaaa-mm-dd), sem as de CS/Marketing. */
+function lerRespostas_(desde) {
+  const aba = SpreadsheetApp.openById(PLANILHA_ID).getSheets()
+    .find(function (s) { return normalizar_(s.getName()).indexOf('respostas ao formulario') === 0; });
+  if (!aba) throw new Error('aba de respostas não encontrada');
+  const titulos = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0].map(normalizar_);
+  const col = {};
+  Object.keys(COLUNAS_RESPOSTA).forEach(function (k) {
+    col[k] = titulos.findIndex(function (t) { return t.indexOf(normalizar_(COLUNAS_RESPOSTA[k])) === 0; });
+    if (col[k] < 0) throw new Error('coluna não encontrada: ' + COLUNAS_RESPOSTA[k]);
+  });
+  const ultima = aba.getLastRow();
+  const primeira = Math.max(2, ultima - LINHAS_LIDAS + 1);
+  if (ultima < 2) return [];
+  return aba.getRange(primeira, 1, ultima - primeira + 1, titulos.length).getValues().map(function (l) {
+    if (Object.prototype.toString.call(l[0]) !== '[object Date]') return null;
+    const r = { em: Utilities.formatDate(l[0], 'America/Sao_Paulo', "yyyy-MM-dd'T'HH:mm:ss") };
+    Object.keys(col).forEach(function (k) { const v = l[col[k]]; r[k] = typeof v === 'number' ? v : String(v).slice(0, 80); });
+    return r;
+  }).filter(function (r) { return r && r.em.slice(0, 10) >= desde && normalizar_(r.consultor).indexOf('cs') !== 0; });
 }
 
 /* ============================== UTILITÁRIOS ============================== */

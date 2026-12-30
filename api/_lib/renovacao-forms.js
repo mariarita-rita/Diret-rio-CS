@@ -119,6 +119,22 @@ export async function enviarLote(clientes, simular) {
   return new Map(r.resultados.map((x) => [x.id, x]));
 }
 
+/** Respostas do Forms lançadas por outros consultores desde a data. Só leitura. */
+export async function lerLancamentos(desde) {
+  let r;
+  try {
+    const resp = await fetch(urlDoScript(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chave: chaveDoScript(), acao: 'respostas', desde }), signal: AbortSignal.timeout(45000) });
+    r = JSON.parse(await resp.text());
+  } catch (e) {
+    console.error(`[renovacao] respostas do forms: ${e?.name}`);
+    throw new ErroLote('O script do Google não respondeu.');
+  }
+  if (r?.erro === 'pedido') throw new ErroLote('O script do Google está em uma versão antiga. Atualize o código e publique uma nova versão.');
+  if (r?.erro === 'planilha') throw new ErroLote('O script não conseguiu ler a planilha de respostas. Confira se a conta que instalou tem acesso a ela.');
+  if (!r?.ok || !Array.isArray(r.respostas)) throw new ErroLote(ERROS_SCRIPT[r?.erro] || 'O script do Google recusou o pedido.');
+  return r.respostas;
+}
+
 /** `nadaEnviado`: o script respondeu antes de tentar qualquer cliente. */
 export class ErroLote extends Error {
   constructor(mensagem, nadaEnviado = false) {

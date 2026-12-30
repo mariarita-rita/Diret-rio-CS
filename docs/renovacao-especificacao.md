@@ -297,6 +297,11 @@ Saídas: Não aceitou (com card em Cancelamentos), Inadimplente fora do fluxo.
   (`origem: 'renegociacao'`; o valor atual não muda). A conferência ignora o boleto antigo em aberto e procura o do
   valor novo: pago, o cliente vai para Efetivado com a diferença combinada. "Upsell ou migração" vai para Efetivado
   sem somar no incremento, porque já conta no resultado do CS. Desfazer volta ao valor e à etapa anteriores.
+- **Renegociados no formulário:** o script do Google lê as respostas do Forms que não são de CS/Marketing (3 meses
+  antes para renovação, 1 mês para os outros tipos) e `renovacao-lancamentos.js` cruza com os cards pelo CNPJ, só pelo
+  lançamento mais recente. Valor igual ao do painel não aparece. Renovação que bate com um boleto pode ser confirmada
+  em lote; o resto é um a um. "Usar o lançado" segue o caminho da renegociação acima, também para quem já pagou o
+  valor cheio: conta só a diferença renegociada. A decisão fica em `painel.lancamento`. Mês fechado: não muda efetivados.
 - **Dois boletos no mesmo vencimento:** vale o que tem o valor certo. Se nenhum tem, mas a soma dá o valor certo,
   contam juntos (cobrança dividida). A linha "Boleto com reajuste pago" inclui os menores com ok, igual ao incremento.
 - **Relatório para enviar:** botão no bloco Fechamento (mês em fechamento ou fechado). Monta um texto editável com

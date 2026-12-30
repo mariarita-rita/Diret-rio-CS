@@ -3,14 +3,17 @@
 Faça uma vez só, com a conta Google que já usava o envio da planilha (ela precisa poder editar o Forms).
 O script da planilha não muda e não deve ser apagado.
 
+O mesmo script também lê a planilha de respostas do Forms ("Novo demandas"), para a lista **Renegociados no
+formulário**. A conta que instala precisa conseguir abrir essa planilha; basta poder ver.
+
 ## 1. Criar o script
 
 1. Abra [script.new](https://script.new) e dê o nome **Envio ao Forms – CS Hub**.
 2. Apague o que estiver no editor e cole todo o conteúdo de `scripts/forms-renovacao.gs`.
 3. Salve, escolha a função **instalar** no topo e clique em **Executar**.
-4. Autorize quando o Google pedir. Se aparecer "O Google não verificou este app", clique em **Avançado** e
+4. Autorize quando o Google pedir (Forms e Planilhas). Se aparecer "O Google não verificou este app", clique em **Avançado** e
    continue: o app é o seu próprio script.
-5. No registro de execução, copie o valor que aparece depois de `RENOVACAO_FORMS_CHAVE =`. Trate como senha: não
+5. Confira no registro se aparece "Planilha de respostas encontrada". Depois, copie o valor que aparece depois de `RENOVACAO_FORMS_CHAVE =`. Trate como senha: não
    mande por chat nem por e-mail.
 
 ## 2. Publicar o script

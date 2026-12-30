@@ -77,7 +77,8 @@ import {
   opcaoPorNome,
   urlDoLink,
 } from './renovacao-nucleo.js';
-import { ErroLote, FORM, camposDoForms, colunasDoLote, divergencia, enviarLote, faltaParaEnviar, lerForms, loteDisponivel } from './renovacao-forms.js';
+import { ErroLote, FORM, camposDoForms, colunasDoLote, divergencia, enviarLote, faltaParaEnviar, lerForms, lerLancamentos, loteDisponivel } from './renovacao-forms.js';
+import { cruzarLancamentos, desdeQuando, lancamentoValido } from './renovacao-lancamentos.js';
 import { celularDoChatUtalk, telefoneParaE164 } from './umbler.js';
 import {
   ErroEmailRenovacao,
@@ -97,7 +98,7 @@ export const ACOES_PAINEL_RENOVACAO = new Set([
   'obter-renovacao', 'salvar-renovacao', 'atualizar-itens-renovacao', 'link-renovacao', 'whatsapp-renovacao',
   'disparar-lote-renovacao', 'responder-proposta-renovacao', 'contatos-os-renovacao', 'atualizar-boletos-renovacao',
   'email-renovacao', 'enviar-email-renovacao', 'notificacoes-renovacao', 'previa-renovacao',
-  'enviar-forms-renovacao', 'lote-forms-renovacao', 'cancelados-renovacao', 'recusa-renovacao',
+  'enviar-forms-renovacao', 'lote-forms-renovacao', 'cancelados-renovacao', 'recusa-renovacao', 'lancamentos-renovacao',
 ]);
 
 const { brl, r2 } = formatar;
@@ -648,6 +649,17 @@ export function okDoBoleto(boleto, pedido, por, agora = Date.now()) {
   return { ok: { ...(mensalidade ? { mensalidade } : {}), tipo, motivo: pedido.motivo, nota, valor: tipo === 'nao_gerado' ? null : boleto.valor, previsto: tipo === 'nao_gerado' && previsto ? previsto : null, por, em: agora } };
 }
 
+/** Renegociação ou upsell que o gerente lançou no Forms: vale para qualquer situação do boleto. */
+export function okDoLancamento(boleto, lanc, anterior, por, agora = Date.now()) {
+  const jaCerto = boleto?.valor && Math.abs(boleto.valor / (boleto.fator || 1) - lanc.mensalidade) < 0.02;
+  return {
+    mensalidade: lanc.mensalidade, tipo: 'renegociado', motivo: /^(upsell|cross)/i.test(lanc.tipo) ? MOTIVO_UPSELL : MOTIVOS_OK.renegociado[0],
+    nota: `Forms: ${lanc.consultor}, ${lanc.em.slice(0, 10).split('-').reverse().join('/')}`,
+    valor: boleto?.valor && !jaCerto ? boleto.valor : null, previsto: null, por, em: agora,
+    ...(anterior?.etapaAntes ? { etapaAntes: anterior.etapaAntes } : {}),
+  };
+}
+
 const FORMA_OK = /^(Mensal|À vista|Parcelado ([2-9]|1[0-2])x)$/;
 
 /**
@@ -693,7 +705,8 @@ export function produtosManuais(painel, pedido, por, agora = Date.now()) {
   };
 }
 
-const foiAoFinanceiro = (c) => c.status === ETAPA.enviado || c.status === ETAPA.efetivado || /^enviado/i.test(String(c.forms || ''));
+// O lançamento do gerente no Forms também é um envio ao Financeiro.
+const foiAoFinanceiro = (c) => c.painel?.lancamento?.decisao === 'aplicar' || c.status === ETAPA.enviado || c.status === ETAPA.efetivado || /^enviado/i.test(String(c.forms || ''));
 
 /**
  * Boleto menor, já pago e com ok que ainda vale: o reajuste que conta no
@@ -709,9 +722,10 @@ export function reajusteComOk(ok, boleto, calc) {
  * Boletos que valem depois de uma renegociação: o antigo, que ficou em aberto
  * com o valor anterior, sai da conta. Sem o boleto novo ainda, fica o antigo.
  */
-export function semBoletoAntigo(boletos, ok) {
+export function semBoletoAntigo(boletos, ok, fator = 1) {
   if (ok?.tipo !== 'renegociado' || !ok.mensalidade) return boletos;
-  const novos = boletos.filter((b) => b.pagamento || b.valorPago > 0 || Math.abs(b.valor - ok.valor) >= 0.01);
+  const certo = (b) => Math.abs(b.valor / fator - ok.mensalidade) < 0.02;
+  const novos = boletos.filter((b) => b.pagamento || b.valorPago > 0 || certo(b) || Math.abs(b.valor - ok.valor) >= 0.01);
   return novos.length ? novos : boletos;
 }
 
@@ -771,7 +785,40 @@ async function salvar(req, res, sessao) {
     if (caso.status === ETAPA.pronto) statusOk = ETAPA.validacao;
     notaOk = [notaOk, corpo.validacao === null ? `${assinatura(sessao)} reabriu a validação.` : tipo === 'validado' ? `${assinatura(sessao)} validou o cliente.` : `${assinatura(sessao)} deixou para conferir depois${nota ? `: ${nota}` : ''}.`].filter(Boolean).join('\n');
   }
-  if (corpo.boletoOk === null) {
+  // Lançamento do Forms: aplicar usa o mesmo caminho do "Está certo" com renegociação.
+  let pedidoOk = corpo.boletoOk;
+  let lanc = null;
+  if (corpo.lancamento !== undefined) {
+    if (caso.status === ETAPA.efetivado && mesFechado(caso.mes, config)) return erro(res, 409, 'mes_fechado', 'Este mês já foi fechado: quem já está efetivado não muda.');
+    if (corpo.lancamento === null) {
+      const okAntes = painel.lancamento?.decisao === 'aplicar' && painel.lancamento.okAntes;
+      if (okAntes) {
+        // Já havia um ok antes do lançamento: volta para ele, não para "sem conferir".
+        const antes = painel.negociado?.origem === 'renegociacao' ? painel.negociado.antes : painel.negociado;
+        painel.boletoOk = okAntes;
+        delete painel.lancamento;
+        if (okAntes.mensalidade) painel.negociado = { valor: okAntes.mensalidade, origem: 'renegociacao', em: Date.now(), ...(antes ? { antes } : {}) };
+        else if (antes) painel.negociado = antes;
+        else delete painel.negociado;
+        const r = await reconferirUm({ ...caso, painel }, config);
+        if (r) painel = r.painel;
+        if (r?.status) statusOk = r.status;
+        notaOk = `${assinatura(sessao)} desfez o uso do lançamento do Forms.`;
+      } else if (painel.lancamento?.decisao === 'aplicar') pedidoOk = null;
+      else notaOk = `${assinatura(sessao)} voltou o lançamento do Forms para decidir.`;
+      delete painel.lancamento;
+    } else {
+      const v = lancamentoValido(corpo.lancamento);
+      if (v.erro) return erro(res, 400, 'lancamento', v.erro);
+      lanc = v.lanc;
+      const okAntes = painel.lancamento?.decisao === 'aplicar' ? painel.lancamento.okAntes : painel.boletoOk;
+      painel.lancamento = { ...lanc, ...(okAntes && lanc.decisao === 'aplicar' ? { okAntes } : {}), por: assinatura(sessao), decididoEm: Date.now() };
+      if (lanc.decisao === 'ignorar') notaOk = `${assinatura(sessao)} manteve o valor do painel e ignorou o lançamento do Forms (${lanc.consultor}, ${lanc.tipo}${lanc.mensalidade ? `, ${brl(lanc.mensalidade)}` : ''}).`;
+    }
+  }
+  const aplicar = lanc?.decisao === 'aplicar';
+  if (pedidoOk === null) {
+    if (painel.lancamento?.decisao === 'aplicar') delete painel.lancamento;
     if (painel.boletoOk?.etapaAntes && caso.status === ETAPA.efetivado) statusOk = painel.boletoOk.etapaAntes;
     if (painel.boletoOk && painel.boleto) {
       const { reajustePago, ...boleto } = painel.boleto;
@@ -785,18 +832,18 @@ async function salvar(req, res, sessao) {
         if (painel.negociado.antes) painel.negociado = painel.negociado.antes;
         else delete painel.negociado;
       }
-      const r = await reconferirUm({ ...caso, painel, status: statusOk || caso.status }, config);
+      const r = painel.boleto ? await reconferirUm({ ...caso, painel, status: statusOk || caso.status }, config) : null;
       if (r) painel = r.painel;
       if (r?.status) statusOk = r.status;
     }
-  } else if (corpo.boletoOk !== undefined) {
-    const o = okDoBoleto(painel.boleto, corpo.boletoOk, assinatura(sessao));
+  } else if (aplicar || pedidoOk !== undefined) {
+    const o = aplicar ? { ok: okDoLancamento(painel.boleto, lanc, painel.boletoOk, assinatura(sessao)) } : okDoBoleto(painel.boleto, pedidoOk, assinatura(sessao));
     if (o.erro) return erro(res, 400, 'boleto_ok', o.erro);
     painel.boletoOk = o.ok;
     if (o.ok.mensalidade) {
       const antes = painel.negociado?.origem === 'renegociacao' ? painel.negociado.antes : painel.negociado;
       painel.negociado = { valor: o.ok.mensalidade, origem: 'renegociacao', em: Date.now(), ...(antes ? { antes } : {}) };
-      const r = await reconferirUm({ ...caso, painel }, config);
+      const r = painel.boleto ? await reconferirUm({ ...caso, painel }, config) : null;
       if (r) painel = r.painel;
       if (r?.status) statusOk = r.status;
     }
@@ -808,7 +855,7 @@ async function salvar(req, res, sessao) {
         statusOk = ETAPA.efetivado;
       }
     }
-    notaOk = `${assinatura(sessao)} conferiu o boleto (${{ menor: `gerado com ${brl(o.ok.valor || 0)}`, nao_gerado: 'ainda não gerado', renegociado: `de ${brl(o.ok.valor || 0)}, em aberto` }[o.ok.tipo]}) e marcou como certo: ${[o.ok.motivo, o.ok.mensalidade ? `nova mensalidade ${brl(o.ok.mensalidade)}` : '', o.ok.previsto ? `para ${o.ok.previsto.split('-').reverse().join('/')}` : '', o.ok.nota].filter(Boolean).join(' · ')}.`;
+    notaOk = aplicar ? `${assinatura(sessao)} usou o valor lançado no Forms por ${lanc.consultor} (${lanc.tipo}, ${lanc.em.slice(0, 10).split('-').reverse().join('/')}): nova mensalidade ${brl(lanc.mensalidade)}.` : `${assinatura(sessao)} conferiu o boleto (${{ menor: `gerado com ${brl(o.ok.valor || 0)}`, nao_gerado: 'ainda não gerado', renegociado: `de ${brl(o.ok.valor || 0)}, em aberto` }[o.ok.tipo]}) e marcou como certo: ${[o.ok.motivo, o.ok.mensalidade ? `nova mensalidade ${brl(o.ok.mensalidade)}` : '', o.ok.previsto ? `para ${o.ok.previsto.split('-').reverse().join('/')}` : '', o.ok.nota].filter(Boolean).join(' · ')}.`;
   }
 
   // Correção do Forms Financeiro. null devolve o campo ao cálculo automático.
@@ -1245,7 +1292,7 @@ export function planejarConferencia(casos, porCliente, mes, config, agora = Date
     let boletos = boletosDoMes(porCliente.get(c.painel.clienteId), mes, calc.final.nova, fator);
     const outro = boletos.length ? null : melhorCadastro(outros.get(c.cnpj), mes, calc.final.nova, fator);
     if (outro) boletos = outro.boletos;
-    boletos = semBoletoAntigo(boletos, c.painel.boletoOk);
+    boletos = semBoletoAntigo(boletos, c.painel.boletoOk, fator);
     const cancelado = cancelados ? cancelados.has(c.cnpj) : !!c.painel.cancelado;
     const foraPorCancelar = cancelado && c.status !== ETAPA.efetivado;
     const okRenegociado = c.painel.boletoOk?.tipo === 'renegociado' ? c.painel.boletoOk : null;
@@ -1579,6 +1626,23 @@ async function atualizarBoletos(req, res, sessao) {
   return res.status(200).json({ ok: true, falhou: false, total, feitos: total - restantes, restantes, falhas: lote.falhas, esperarSegundos: restantes ? lote.esperar : 0, resumo, ...(recebeNo ? { recebidos, recebeNo: rotuloMes(recebeNo) } : {}) });
 }
 
+// ── Renegociações lançadas no Forms por outros consultores ───────────────
+
+async function listarLancamentos(req, res) {
+  const mes = String(req.query?.mes || '');
+  if (!mesValido(mes)) return erro(res, 400, 'mes', 'Mês inválido.');
+  if (!loteDisponivel()) return erro(res, 409, 'nao_instalado', 'O script do Google ainda não foi instalado.');
+  const [{ casos, configs }, respostas] = await Promise.all([carregarLista(), lerLancamentos(desdeQuando(mes)).catch((e) => e)]);
+  if (respostas instanceof ErroLote) return erro(res, 502, 'script', respostas.message);
+  if (respostas instanceof Error) throw respostas;
+  const config = configs[mes] || {};
+  const fechado = mesFechado(mes, config);
+  if (fechado && !congelado(config)) return erro(res, 409, 'mes_fechado', 'Este mês já foi fechado.');
+  const alvo = casos.filter((c) => c.mes === mes && c.status !== ETAPA.naoAceitou && !(fechado && c.status === ETAPA.efetivado)).map((c) => projetar(c, config));
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({ mes, em: Date.now(), ...cruzarLancamentos(alvo, respostas, mes) });
+}
+
 // ── Lista para o e-mail (quem não respondeu) ─────────────────────────────
 
 async function listaEmail(req, res) {
@@ -1704,6 +1768,7 @@ export async function tratarPainelRenovacao(req, res, sessao, acao) {
   if (post && acao === 'lote-forms-renovacao') return loteForms(req, res, sessao);
   if (post && acao === 'cancelados-renovacao') return moverCancelados(req, res, sessao);
   if (post && acao === 'recusa-renovacao') return registrarRecusa(req, res, sessao);
+  if (get && acao === 'lancamentos-renovacao') return listarLancamentos(req, res);
   if (get && acao === 'email-renovacao') return listaEmail(req, res);
   if (get && acao === 'notificacoes-renovacao') return notificacoes(res, sessao);
   if (post && acao === 'previa-renovacao') return previa(req, res);

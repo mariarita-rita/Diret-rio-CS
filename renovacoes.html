@@ -600,6 +600,7 @@ function renderFechamento(casos){
     <tr ${abre('a_vencer',aVencer)}><td><b>Boleto com reajuste a vencer</b></td><td class="num">${aVencer.length?seloConferir(aVencer,''):'<span class="selo">0</span>'}</td></tr>
     <tr ${abre('nao_gerado',semBol)}><td><b>Boleto ainda não gerado</b><br><span class="leve">${semBol.filter((c)=>foiAoFinanceiro(c)).length} de ${semBol.length} já tinham ido ao Financeiro</span></td><td class="num">${seloConferir(semBol,'amarelo')}</td></tr>
     ${canc.length?`<tr ${abre('cancelados',canc)}><td><b>Cancelados no LondriConnect</b><br><span class="leve">não contam como pendência; falta mover para "Não aceitou"</span></td><td class="num"><span class="selo vermelho">${canc.length}</span></td></tr>`:''}
+    ${linhaLancamentos()}
     <tr><td><b>Não verificado</b> <span class="leve">(falha na consulta, não conta como "não encontrado")</span></td><td class="num"><span class="selo">${nv}</span></td></tr>
   </table>${pendenciasFinanceiro().length?`<div class="linha-acoes"><button class="btn sec peq" type="button" onclick="copiarPendencias()">Copiar ${pendenciasFinanceiro().length} pendência(s) para o Financeiro</button><span class="mini">Boletos menores e não gerados, sem os que já têm ok.</span></div>`:''}${renderAnteriores()}`;
 }
@@ -701,7 +702,7 @@ const LISTAS_BOLETO={
   cancelados:{t:'Cancelados no LondriConnect',f:(s,c)=>foraPorCancelar(c)&&c.status!=='não aceitou',dica:'O cadastro destes clientes está como "Cancelado" no LondriConnect. Eles não contam como pendência. Ao mover para "Não aceitou", o cliente sai do fluxo e continua contando nos que não renovaram.'},
   nao_gerado:{t:'Boleto ainda não gerado',f:(s,c)=>s==='nao_gerado'&&!foraPorCancelar(c),motivos:['Vencimento combinado para outra data','Outro motivo'],dica:'Se o vencimento foi combinado para depois, marque "Está certo" com a data. Se a data passar e o boleto não existir, o cliente volta para a lista.'},
 };
-const foiAoFinanceiro=(c)=>/^enviado/i.test(c.forms||'')||['enviado ao financeiro','efetivado'].includes(c.status);
+const foiAoFinanceiro=(c)=>c.painel?.lancamento?.decisao==='aplicar'||/^enviado/i.test(c.forms||'')||['enviado ao financeiro','efetivado'].includes(c.status);
 const hojeIso=()=>new Date(Date.now()-3*3600e3).toISOString().slice(0,10);
 const vencido=(c)=>!!c.painel?.boleto?.vencimento&&c.painel.boleto.vencimento<hojeIso();
 const diasVencido=(c)=>Math.round((Date.parse(hojeIso())-Date.parse(c.painel.boleto.vencimento))/864e5);
@@ -990,7 +991,7 @@ function pausarConferencia(){if(conferindo){conferindo.parar=true;mostrarConfere
 async function esperarLote(seg){
   for(let s=seg;s>0&&!conferindo.parar;s--){mostrarConferencia(`Limite do ClickUp atingido. O próximo lote começa em ${s}s.`);await dormir(1000);}
 }
-window.addEventListener('beforeunload',(e)=>{if(conferindo||enviandoMail){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',(e)=>{if(conferindo||enviandoMail||gravandoLanc){e.preventDefault();e.returnValue='';}});
 async function atualizarBoletos(outroMes){
   if(conferindo)return;
   const mes=outroMes||mesSel,aberto=mesSel;let recebidos=0;
@@ -1017,6 +1018,83 @@ async function atualizarBoletos(outroMes){
   mostrarConferencia(final,true);
   conferindo=null;
   if(session&&(mesSel===mes||mesSel===aberto))await carregar();
+  if(base?.formsLote)buscarLancamentos(mes);
+}
+// ── Renegociados no formulário: lançamentos de outros consultores no Forms ──
+const lancs={}; // por mês: {linhas,iguais,em} | {erro} | {buscando}
+let gravandoLanc=null;
+async function buscarLancamentos(mes=mesSel){
+  if(gravandoLanc||lancs[mes]?.buscando)return;
+  lancs[mes]={...(lancs[mes]||{}),buscando:true,erro:''};redesenharLanc(mes);
+  try{lancs[mes]=await apiGet('lancamentos-renovacao',{mes});}
+  catch(e){if(e.message==='sessao')return;lancs[mes]={erro:e.message};}
+  redesenharLanc(mes);
+}
+function redesenharLanc(mes){
+  if(mes!==mesSel||!dados)return;
+  const tr=document.getElementById('linha-lanc');if(tr)tr.outerHTML=linhaLancamentos();
+  if(document.getElementById('lista-lanc'))desenharLancamentos();
+}
+const lancAbertos=()=>(lancs[mesSel]?.linhas||[]).map((l)=>({l,c:casoPorId(l.id)})).filter((x)=>x.c&&x.c.painel?.lancamento?.chave!==x.l.chave);
+const lancFeitos=()=>dados.casos.filter((c)=>c.painel?.lancamento);
+function linhaLancamentos(){
+  const x=dados.meses.find((m)=>m.mes===mesSel);if(x?.estado==='fechado'&&!fechamentoDoMes())return '';
+  const s=lancs[mesSel],n=lancAbertos().length,abrir=`class="abre-lista" role="button" tabindex="0" title="Ver os clientes" onclick="abrirLancamentos()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();abrirLancamentos()}"`;
+  const selo=!dados.formsLote?'<span class="selo">Falta instalar o script</span>':s?.buscando?'<span class="selo">Lendo o formulário…</span>':s?.erro?'<span class="selo vermelho">Não foi possível ler</span>':s?.linhas?`<span class="selo ${n?'amarelo':'verde'}">${n} a decidir</span>`:'<span class="selo azul">Ler o formulário</span>';
+  return `<tr id="linha-lanc" ${dados.formsLote?abrir:''}><td><b>Renegociados no formulário</b><br><span class="leve">${dados.formsLote?'lançados no Forms por outro consultor, com valor diferente do painel':'depende do script do Google (docs/instalar-envio-forms.md)'}</span></td><td class="num">${selo}</td></tr>`;
+}
+function abrirLancamentos(){
+  document.getElementById('overlay').classList.remove('oculto');
+  document.getElementById('modal').innerHTML='<div class="corpo" id="lista-lanc"></div>';
+  desenharLancamentos();
+  if(!lancs[mesSel]?.linhas)buscarLancamentos();
+}
+function desenharLancamentos(){
+  const s=lancs[mesSel]||{},ab=lancAbertos(),bate=ab.filter((x)=>x.l.grupo==='bate'),dec=ab.filter((x)=>x.l.grupo!=='bate'),feitos=lancFeitos(),trava=gravandoLanc?'disabled':'';
+  const cli=(c)=>`<button class="link-cliente" type="button" onclick="abrirCard('${c.id}','financeiro')">${esc(c.razao)}</button><br><span class="leve">${esc(c.status)}${c.gerente?' · '+esc(c.gerente):''}</span>`;
+  const bol=(c)=>{const b=c.painel.boleto;return b?.valor?`${reais(b.valor)}<br><span class="leve">venc. ${isoBr(b.vencimento)}${b.pago?', pago':''}</span>`:'—';};
+  const nota=({l,c})=>[!l.mensalidade?'<span class="selo amarelo">Sem valor de mensalidade no Forms</span>':'',!/^renova/i.test(l.tipo)?`<span class="selo roxo">${esc(l.tipo)}</span>`:'',l.marcado?`<span class="selo amarelo">Você marcou ${reais(l.marcado)}</span>`:'',l.pagouCheio?'<span class="selo azul">Pagou o valor cheio</span> <span class="leve">Com o lançado, só a diferença renegociada conta no incremento.</span>':'',/^(upsell|cross)/i.test(l.tipo)&&l.mensalidade?'<span class="leve">Usar o valor tira este cliente da soma da renovação. Se a renovação foi à parte, mantenha o do painel.</span>':''].filter(Boolean).join(' ');
+  const linha=(x)=>{const {l,c}=x,n=nota(x);return `<tr><td>${cli(c)}${n?'<br>'+n:''}</td><td>${esc(l.consultor)}<br><span class="leve">${isoBr(l.em)}${l.prazo||l.forma?' · '+esc([l.prazo,l.forma].filter(Boolean).join(', ')):''}</span></td><td class="num">${reais(c.calc.atual)}</td><td class="num">${reais(c.calc.final.nova)}</td><td class="num"><b>${l.mensalidade?reais(l.mensalidade):'—'}</b></td><td class="num">${bol(c)}</td><td class="num" style="white-space:nowrap">${l.mensalidade?`<button class="btn prim peq" type="button" ${trava} onclick="decidirLanc('${c.id}','aplicar',this)">Usar o lançado</button> `:''}<button class="btn sec peq" type="button" ${trava} onclick="decidirLanc('${c.id}','ignorar',this)">Manter o do painel</button></td></tr>`;};
+  const tab=(l)=>`<div class="rola"><table class="tabela-email"><thead><tr><th>Cliente</th><th>Lançado por</th><th class="num">Paga hoje</th><th class="num">No painel</th><th class="num">No Forms</th><th class="num">Boleto</th><th></th></tr></thead><tbody>${l.map(linha).join('')}</tbody></table></div>`;
+  const md=document.getElementById('modal'),pos=md.querySelector('.corpo')?.scrollTop||0;
+  md.innerHTML=`<div class="cab" style="padding-bottom:14px"><div class="cab-linha"><div><h2 id="titulo-card">Renegociados no formulário · ${esc(dados.rotulo)}</h2><div class="sub">Respostas do Forms que não são de CS/Marketing, cruzadas pelo CNPJ. Nada muda sem a sua confirmação.${s.em?` Lido em ${dataHora(s.em)}.`:''}${s.iguais?` ${s.iguais} já estão com o mesmo valor do painel.`:''}</div></div><div class="cab-dados"><button class="x" type="button" aria-label="Fechar" onclick="fecharCard()">✕</button></div></div></div>
+    <div class="corpo" id="lista-lanc">${s.buscando?'<div class="mini">Lendo o formulário…</div>':s.erro?`<div class="aviso">${esc(s.erro)}</div>`:''}${s.linhas?`<h3 class="sub-lista">O boleto bate com o formulário · ${bate.length}</h3>${bate.length?tab(bate):'<div class="mini">Nenhum.</div>'}<h3 class="sub-lista" style="margin-top:18px">Decidir um a um · ${dec.length}</h3>${dec.length?tab(dec):'<div class="mini">Nenhum.</div>'}`:''}${feitos.length?`<h3 class="sub-lista" style="margin-top:18px">Já decididos · ${feitos.length}</h3><div class="rola"><table class="tabela-email"><tbody>${feitos.map((c)=>{const f=c.painel.lancamento;return `<tr><td>${cli(c)}</td><td>${f.decisao==='aplicar'?`Usou ${reais(f.mensalidade)}`:'Manteve o do painel'} <span class="leve">(${esc(f.consultor)}, ${isoBr(f.em)})<br>${esc(f.por)}, ${dataBr(f.decididoEm)}</span></td><td class="num"><button class="btn sec peq" type="button" ${trava} onclick="decidirLanc('${c.id}',null,this)">Desfazer</button></td></tr>`;}).join('')}</tbody></table></div>`:''}</div>
+    <div class="rodape"><span class="msg">${gravandoLanc?esc(gravandoLanc):''}</span><button class="btn sec" type="button" ${trava||(s.buscando?'disabled':'')} onclick="buscarLancamentos()">Ler de novo</button>${bate.length?`<button class="btn prim" type="button" ${trava} onclick="confirmarBate()">${bate.length===1?'Confirmar o que bate':`Confirmar os ${bate.length} que batem`}</button>`:''}<button class="btn sec" type="button" onclick="fecharCard()">Fechar</button></div>`;
+  md.querySelector('.corpo').scrollTop=pos;
+}
+/** Grava uma decisão, esperando o limite do ClickUp quando ele aparecer. */
+async function gravarLanc(id,lancamento){
+  for(let t=0;;t++){
+    try{const r=await apiPost('salvar-renovacao',{id,lancamento});const i=dados.casos.findIndex((x)=>x.id===id);if(i>=0)dados.casos[i]=r.caso;return;}
+    catch(e){
+      if(e.status!==429||t>=5)throw e;
+      for(let s=e.espera||60;s>0;s--){avisoLanc(`Limite do ClickUp: continuo em ${s}s`);await new Promise((ok)=>setTimeout(ok,1000));}
+    }
+  }
+}
+function avisoLanc(t){gravandoLanc=t;const m=document.getElementById('lista-lanc')&&document.querySelector('#modal .rodape .msg');if(m)m.textContent=t;}
+const pedidoLanc=(l,decisao)=>({chave:l.chave,tipo:l.tipo,mensalidade:l.mensalidade,decisao});
+async function decidirLanc(id,decisao){
+  if(gravandoLanc)return;
+  const mes=mesSel,l=lancs[mesSel]?.linhas?.find((x)=>x.id===id);if(decisao&&!l)return;
+  gravandoLanc='Gravando…';desenharLancamentos();
+  try{await gravarLanc(id,decisao?pedidoLanc(l,decisao):null);toast(decisao==='aplicar'?'Valor do formulário aplicado.':decisao?'Valor do painel mantido.':'Decisão desfeita.');}
+  catch(e){toast(e.message,true);}
+  await fimLanc(mes,!decisao);
+}
+async function confirmarBate(){
+  if(gravandoLanc)return;
+  const mes=mesSel,l=lancAbertos().filter((x)=>x.l.grupo==='bate').map((x)=>x.l);
+  if(!l.length||!confirm(`Usar o valor do formulário em ${l.length} cliente(s)? O incremento passa a contar só a diferença renegociada.`))return;
+  let n=0;const falhas=[];gravandoLanc='Gravando…';desenharLancamentos();
+  for(const x of l){avisoLanc(`Gravando ${n+falhas.length+1} de ${l.length}…`);try{await gravarLanc(x.id,pedidoLanc(x,'aplicar'));n++;}catch(e){if(e.message==='sessao')break;falhas.push(x.id);}}
+  toast(`${n} cliente(s) com o valor do formulário.${falhas.length?` ${falhas.length} não foram gravados: tente de novo.`:''}`,!!falhas.length);
+  await fimLanc(mes);
+}
+async function fimLanc(mes,reler){
+  gravandoLanc=null;if(!session)return;
+  guardarCache();await carregar();
+  if(reler)await buscarLancamentos(mes);else redesenharLanc(mes);
 }
 let listaMail=null,enviandoMail=null;
 async function abrirListaEmail(){
