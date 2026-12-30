@@ -511,6 +511,7 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
   </div>
   <section class="kanban" id="board" aria-label="Quadro de acompanhamentos"><div class="estado">Carregando…</div></section>
 </main>
+<script src="calendario-empresa.js"></script>
 <div class="plan-overlay" id="plan-overlay" hidden onclick="if(event.target===this)fecharPlanejador()">
   <section class="plan-modal" role="dialog" aria-modal="true" aria-labelledby="plan-titulo">
     <header><div><h2 id="plan-titulo">Planejar meu dia</h2><p id="plan-sub">O que fazer primeiro hoje, nos Cancelamentos e nos Acompanhamentos.</p></div><button type="button" class="fechar" aria-label="Fechar" onclick="fecharPlanejador()">×</button></header>
@@ -802,7 +803,7 @@ function chavePlanos(){return 'cshub-planos:'+((session&&session.nome)||'')}
 function lerPlanos(){try{return JSON.parse(localStorage.getItem(chavePlanos()))||{}}catch(_){return {}}}
 function salvarPlanos(p){const ks=Object.keys(p).sort().slice(-10),o={};ks.forEach(k=>o[k]=p[k]);try{localStorage.setItem(chavePlanos(),JSON.stringify(o))}catch(_){}}
 function prefsHorario(){let p=null;try{p=JSON.parse(localStorage.getItem('cshub-plano-horario'))}catch(_){}return Object.assign({inicioDia:'08:00',fimDia:'18:00',almIni:'12:00',almFim:'13:30'},p||{});}
-function proximoDiaUtil(iso){let t=Date.parse(iso+'T12:00:00-03:00');do{t+=86400000}while([0,6].includes(new Date(t-3*3600000).getUTCDay()));return isoDeMs(t);}
+function proximoDiaUtil(iso){if(window.CalendarioEmpresa)return CalendarioEmpresa.proximoDiaUtil(iso);let t=Date.parse(iso+'T12:00:00-03:00');do{t+=86400000}while([0,6].includes(new Date(t-3*3600000).getUTCDay()));return isoDeMs(t);}
 function nomeDia(iso){const d=new Date(Date.parse(iso+'T12:00:00-03:00')-3*3600000);return DIAS_SEMANA[d.getUTCDay()]+', '+iso.split('-').reverse().slice(0,2).join('/');}
 function hmDur(min){const h=Math.floor(min/60),m=min%60;return h?(h+'h'+(m?String(m).padStart(2,'0'):'')):(m+' min');}
 

@@ -111,6 +111,7 @@ import { comAreaClickUp } from './_lib/clickup.js';
 import { atividadeCsqParaFora, atividadesVirtuaisNaoComparecimento, atividadesVirtuaisParadas } from './clickup.js';
 import { telefoneParaE164, buscarHistoricoConversa, ErroUmbler, ErroConfigUmbler } from './_lib/umbler.js';
 import { tratarAssistente } from './_lib/assistente.js';
+import { garantirFeriados } from './_lib/feriados.js';
 import { INSTRUCOES_ESTRUTURAR_CRONOGRAMA, INSTRUCOES_SUGERIR_TREINAMENTOS, sanearEstruturaIa, sanearSugestoesIa, unidadesDoGrupo, contextoDeTreinamentos } from './_lib/cronograma.js';
 
 const MODELO = 'claude-sonnet-5';
@@ -941,6 +942,7 @@ async function analiseAtencaoEquipeAcao(req, res, sessao) {
     return erro(res, 403, 'somente_gestao', 'Só o perfil Gestão pode gerar essa análise.');
   }
 
+  await garantirFeriados(); // o SLA em dias úteis pula os feriados cadastrados
   const [tasks, reservas, registradas] = await Promise.all([
     listarImplantacoes(),
     listarReservas(),

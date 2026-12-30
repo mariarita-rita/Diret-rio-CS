@@ -5,6 +5,7 @@
 
 import crypto from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { ehFeriado } from './calendario.js';
 
 const BASE = 'https://api.clickup.com/api/v2';
 
@@ -1241,6 +1242,27 @@ export async function salvarTokenGoogle(ismId, refreshToken) {
 
 export const CONTA_EMAIL_COMPARTILHADA = 'compartilhada';
 
+// Feriados e recessos da empresa (Gestão): mesma lista, `tipo:'feriado'`, uma task por período. Sem `ismId` nem
+// `refreshToken`, então as rotinas que leem os tokens ignoram. Ver _lib/feriados.js.
+function estadoDeFeriado(t) {
+  const e = parseWaipeState(t.description);
+  if (e.tipo !== 'feriado' || !/^\d{4}-\d{2}-\d{2}$/.test(String(e.de))) return null;
+  return { id: t.id, de: e.de, ate: /^\d{4}-\d{2}-\d{2}$/.test(String(e.ate)) && e.ate >= e.de ? e.ate : e.de, descricao: String(e.descricao || t.name || ''), por: e.por || null, em: Number(e.em) || null };
+}
+export async function listarFeriadosRegistrados() {
+  return (await listarTokensGoogle()).map(estadoDeFeriado).filter(Boolean);
+}
+export async function salvarFeriadoRegistrado({ de, ate, descricao, por }) {
+  const estado = { tipo: 'feriado', de, ate, descricao, por, em: Date.now() };
+  return cu(`/list/${LISTA_GOOGLE_TOKENS}/task`, {
+    method: 'POST',
+    body: JSON.stringify({ name: `Feriado — ${descricao}`, markdown_description: JSON.stringify(estado) }),
+  });
+}
+export async function removerFeriadoRegistrado(taskId) {
+  return cu(`/task/${taskId}`, { method: 'DELETE' }, { semCorpo: true });
+}
+
 // Agenda (só leitura) do gerente de contas para o "Planejar meu dia": mesma
 // lista, `tipo:'agenda'`, chave = nome de login.
 function tokenDeAgenda(tasks, chave) {
@@ -1833,7 +1855,8 @@ export function diasUteisEntre(inicioMs, fimMs) {
   while (cursor.toISOString().slice(0, 10) < fimChave) {
     cursor = new Date(cursor.getTime() + 24 * 60 * 60 * 1000);
     const diaSemana = cursor.getUTCDay(); // 0=domingo, 6=sabado
-    if (diaSemana !== 0 && diaSemana !== 6) dias++;
+    // Feriado/recesso cadastrado pela Gestão (calendario.js) também não conta.
+    if (diaSemana !== 0 && diaSemana !== 6 && !ehFeriado(cursor.toISOString().slice(0, 10))) dias++;
   }
   return dias;
 }

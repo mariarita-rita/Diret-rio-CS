@@ -134,6 +134,7 @@ import {
 import { exigirSessao, podeEscrever, pertenceAoCsm, ErroConfig } from './_lib/auth.js';
 import { ACOES_PAINEL_CANCELAMENTO, tratarPainelCancelamento } from './_lib/cancelamento-painel.js';
 import { sinalizarRiscoClienteAcao } from './_lib/cancelamento.js';
+import { ACOES_FERIADOS, garantirFeriados, tratarFeriados } from './_lib/feriados.js';
 import { ACOES_PAINEL_ACOMPANHAMENTO, tratarPainelAcompanhamento, solicitarAcompanhamentoDaImplantacao } from './_lib/acompanhamento-painel.js';
 import { ACOES_PAINEL_RENOVACAO, tratarPainelRenovacao } from './_lib/renovacao-painel.js';
 import { ACOES_PLANEJAR_DIA, tratarPlanejarDia } from './_lib/planejar-dia.js';
@@ -445,6 +446,11 @@ async function tratarRequisicao(req, res) {
     if (acao === 'criar-atividade-csq' && !NIVEIS_CRIAR_ATIVIDADE.has(sessao.nivel)) {
       return erro(res, 403, 'nivel_nao_permitido', 'Este perfil não tem acesso à fila de Atividades.');
     }
+
+    // Feriados e recessos da empresa (dias sem expediente): lista para todos, cadastro só da Gestão, em _lib/feriados.js.
+    if (ACOES_FERIADOS.has(acao)) return await tratarFeriados(req, res, sessao, acao);
+    // Os cálculos de dias úteis (SLA, prazos, cronograma) pulam os feriados: carrega a lista (em memória por 15 min).
+    await garantirFeriados();
 
     // Painel de Cancelamentos: permissões próprias (gestao e csm), em _lib/cancelamento-painel.js.
     if (ACOES_PAINEL_CANCELAMENTO.has(acao)) return await tratarPainelCancelamento(req, res, sessao, acao);

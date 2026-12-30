@@ -499,6 +499,7 @@ details summary{cursor:pointer;color:var(--primary-dark);font-weight:700;font-si
   </div>
   <section class="kanban" id="board" aria-label="Quadro de casos"><div class="estado">Carregando…</div></section>
 </main>
+<script src="calendario-empresa.js"></script>
 <div class="modal" id="risco-modal" onclick="if(event.target===this)fecharSinalizarRisco()">
   <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="risco-titulo">
     <h3 id="risco-titulo">Sinalizar cliente em risco</h3>
@@ -561,7 +562,7 @@ function msDeIso(iso){return iso?Date.parse(iso+'T12:00:00-03:00'):null;}
 function diasUteisDesde(ms){
   if(!ms)return 0;let n=0;const d=new Date(Number(ms));const hoje=new Date();
   d.setHours(0,0,0,0);hoje.setHours(0,0,0,0);
-  while(d<hoje){d.setDate(d.getDate()+1);const w=d.getDay();if(w!==0&&w!==6)n++;}
+  while(d<hoje){d.setDate(d.getDate()+1);const w=d.getDay();if(w!==0&&w!==6&&!(window.CalendarioEmpresa&&CalendarioEmpresa.ehFeriado(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'))))n++;}
   return n;
 }
 function diasDesde(ms){return ms?Math.floor((Date.now()-Number(ms))/86400000):0;}
@@ -627,7 +628,7 @@ function chavePlanos(){return 'cshub-planos:'+((session&&session.nome)||'')}
 function lerPlanos(){try{return JSON.parse(localStorage.getItem(chavePlanos()))||{}}catch(_){return {}}}
 function salvarPlanos(p){const ks=Object.keys(p).sort().slice(-10),o={};ks.forEach(k=>o[k]=p[k]);try{localStorage.setItem(chavePlanos(),JSON.stringify(o))}catch(_){}}
 function prefsHorario(){let p=null;try{p=JSON.parse(localStorage.getItem('cshub-plano-horario'))}catch(_){}return Object.assign({inicioDia:'08:00',fimDia:'18:00',almIni:'12:00',almFim:'13:30'},p||{});}
-function proximoDiaUtil(iso){let t=Date.parse(iso+'T12:00:00-03:00');do{t+=86400000}while([0,6].includes(new Date(t-3*3600000).getUTCDay()));return isoDeMs(t);}
+function proximoDiaUtil(iso){if(window.CalendarioEmpresa)return CalendarioEmpresa.proximoDiaUtil(iso);let t=Date.parse(iso+'T12:00:00-03:00');do{t+=86400000}while([0,6].includes(new Date(t-3*3600000).getUTCDay()));return isoDeMs(t);}
 function nomeDia(iso){const d=new Date(Date.parse(iso+'T12:00:00-03:00')-3*3600000);return DIAS_SEMANA[d.getUTCDay()]+', '+iso.split('-').reverse().slice(0,2).join('/');}
 function hmDur(min){const h=Math.floor(min/60),m=min%60;return h?(h+'h'+(m?String(m).padStart(2,'0'):'')):(m+' min');}
 

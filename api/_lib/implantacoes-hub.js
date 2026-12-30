@@ -33,6 +33,7 @@
 
 import { erro, lerCorpo, taskIdValido, ErroCorpo } from './http.js';
 import { pertenceAoCsm } from './auth.js';
+import { ehFeriado } from './calendario.js';
 import { resumoCronograma } from './cronograma.js';
 import { partesBrasilia } from './cancelamento.js';
 import { urlAutorizacaoGoogle, ErroConfigGoogle } from './google.js';
@@ -190,7 +191,7 @@ export function adicionarDiasUteis(inicioMs, dias) {
   while (restam > 0) {
     d.setUTCDate(d.getUTCDate() + 1);
     const dia = d.getUTCDay();
-    if (dia !== 0 && dia !== 6) restam--;
+    if (dia !== 0 && dia !== 6 && !ehFeriado(d.toISOString().slice(0, 10))) restam--;
   }
   return d.getTime();
 }

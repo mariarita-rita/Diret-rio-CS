@@ -151,6 +151,7 @@ td{padding:7px 8px;border-bottom:1px solid #F2F4F7}
   <div class="brand">CS Hub <span id="brand-sub">· Implantações</span></div>
   <div class="dir">
     <a class="topo" href="implantacao-waipe.html" target="_blank" rel="noopener" title="Página antiga de implantação, ainda no ar durante a transição">Página antiga ↗</a>
+    <button class="topo" type="button" id="btn-feriados" hidden onclick="abrirFeriados()" title="Feriados e recessos: dias sem expediente, que não contam nos prazos">📅 Feriados</button>
     <button class="topo" type="button" id="btn-planejar" hidden onclick="abrirPlanejadorImplantacao()" title="O que fazer primeiro hoje: kickoffs, cronogramas, configurações e respostas">🗓 Planejar meu dia</button>
     <button class="topo" type="button" onclick="carregar(true)">Atualizar</button>
     <span class="selo" id="user-badge" style="background:rgba(255,255,255,.12);color:#fff"></span>
@@ -162,6 +163,7 @@ td{padding:7px 8px;border-bottom:1px solid #F2F4F7}
 <div class="wrap" id="app"><div class="estado">Carregando…</div></div>
 
 
+<script src="calendario-empresa.js"></script>
 <script src="implantacoes-projeto.js"></script>
 <script src="implantacoes-mensagens.js"></script>
 <script src="implantacoes-aba-andamento.js"></script>
@@ -176,6 +178,7 @@ td{padding:7px 8px;border-bottom:1px solid #F2F4F7}
 <script src="implantacoes-aba-tributarios.js"></script>
 <script src="implantacoes-aba-finalizacao.js"></script>
 <script src="implantacoes-planejar.js"></script>
+<script src="implantacoes-feriados.js"></script>
 <script>
 'use strict';
 const TRILHA=new URLSearchParams(location.search).get('trilha')==='waipe'?'waipe':'padrao';
@@ -218,6 +221,8 @@ function aplicarSessao(s){
   document.getElementById('login-overlay').style.display='none';
   document.getElementById('user-badge').textContent=s.nome||'';
   if(window.planejarIniciar)planejarIniciar();
+  if(window.feriadosIniciar)feriadosIniciar();
+  if(window.CalendarioEmpresa)CalendarioEmpresa.carregar(false);
   if(!NIVEIS_OK.has(s.nivel)){document.getElementById('app').innerHTML='<div class="estado">Seu perfil não tem acesso ao painel de Implantações.</div>';return;}
   // ISM abre já no próprio trabalho (como na página antiga); os demais veem tudo.
   if(filtro.meus===null)filtro.meus=s.nivel==='ism';

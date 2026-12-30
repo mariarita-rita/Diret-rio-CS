@@ -457,7 +457,7 @@
   const dataSP = (ms) => u.isoDia(ms);
   function somaDiasUteis(inicioMs, dias) {
     let d = dataSP(inicioMs), resta = dias;
-    while (resta > 0) { d = isoMais(d, 1); if (![0, 6].includes(diaDaSemana(d))) resta--; }
+    while (resta > 0) { d = isoMais(d, 1); if (![0, 6].includes(diaDaSemana(d)) && !(window.CalendarioEmpresa && CalendarioEmpresa.ehFeriado(d))) resta--; }
     return d;
   }
 

@@ -24,6 +24,7 @@
 
 import { erro, ipCliente, lerCorpo, taskIdValido, texto, ErroCorpo } from './http.js';
 import { podeEscrever, pertenceAoCsm } from './auth.js';
+import { ehFeriado } from './calendario.js';
 import { ordemCnpj, rotuloCurto, sanearGrupo } from './implantacoes-grupo.js';
 import {
   ISM_OPCOES,
@@ -92,7 +93,7 @@ const isoValido = (s) => typeof s === 'string' && RE_ISO.test(s) && !Number.isNa
 const horaParaMin = (h) => { const m = RE_HORA.exec(String(h || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
 const somaDias = (iso, n) => isoDiaSP(epocaSP(iso, 12 * 60) + n * 86400000);
 const diaSemana = (iso) => new Date(`${iso}T12:00:00Z`).getUTCDay(); // o dia da semana de uma data civil não depende do fuso
-export const ehUtil = (iso) => { const d = diaSemana(iso); return d >= 1 && d <= 5; };
+export const ehUtil = (iso) => { const d = diaSemana(iso); return d >= 1 && d <= 5 && !ehFeriado(iso); };
 const proximoUtil = (iso) => { let d = somaDias(iso, 1); while (!ehUtil(d)) d = somaDias(d, 1); return d; };
 const anteriorUtil = (iso) => { let d = somaDias(iso, -1); while (!ehUtil(d)) d = somaDias(d, -1); return d; };
 const somaUteis = (iso, n) => { let d = iso; for (let i = 0; i < n; i += 1) d = proximoUtil(d); return d; };

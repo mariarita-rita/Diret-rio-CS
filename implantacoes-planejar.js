@@ -71,7 +71,10 @@
 
   // ── utilidades de data e de armazenamento ──
   const isoDeMs = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
-  const proximoDiaUtil = (iso) => { let t = Date.parse(iso + 'T12:00:00-03:00'); do { t += 86400000; } while ([0, 6].includes(new Date(t - 3 * 3600000).getUTCDay())); return isoDeMs(t); };
+  const proximoDiaUtil = (iso) => {
+    if (window.CalendarioEmpresa) return CalendarioEmpresa.proximoDiaUtil(iso); // pula também os feriados cadastrados pela Gestão
+    let t = Date.parse(iso + 'T12:00:00-03:00'); do { t += 86400000; } while ([0, 6].includes(new Date(t - 3 * 3600000).getUTCDay())); return isoDeMs(t);
+  };
   const nomeDia = (iso) => { const d = new Date(Date.parse(iso + 'T12:00:00-03:00') - 3 * 3600000); return DIAS[d.getUTCDay()] + ', ' + iso.split('-').reverse().slice(0, 2).join('/'); };
   const hmDur = (min) => { const h = Math.floor(min / 60), m = min % 60; return h ? h + 'h' + (m ? String(m).padStart(2, '0') : '') : m + ' min'; };
   const chavePlanos = () => 'cshub-planos-impl:' + ((typeof session !== 'undefined' && session && session.nome) || '') + ':' + (ismSel || '');
