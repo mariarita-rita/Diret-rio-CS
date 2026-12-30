@@ -755,12 +755,18 @@ export async function sinalizarRiscoClienteAcao(req, res, sessao) {
       return erro(res, 404, 'nao_encontrado', 'Projeto de implantação não encontrado.');
     }
     projeto = t;
-    const estado = parseWaipeState(t.markdown_description || t.description || '');
+    // Estado do projeto: lido da descrição em texto simples (é assim que o ClickUp a devolve de forma estável).
+    let estado = parseWaipeState(t.description || '');
+    if (!estado.cnpj && !estado.idNucleo) estado = parseWaipeState(t.markdown_description || '');
     nomeProjeto = texto(estado.cliente, 160) || texto(t.name, 160);
     idNucleoProjeto = texto(estado.idNucleo, 60);
     if (!doc) doc = String(estado.cnpj || '').replace(/\D/g, '');
   }
-  if (!documentoValido(doc)) return erro(res, 400, 'doc', 'Informe o CNPJ ou CPF do cliente (só números).');
+  if (!documentoValido(doc)) {
+    return erro(res, 400, 'doc', projeto
+      ? 'Este projeto não tem CNPJ cadastrado. Preencha o CNPJ no projeto e tente de novo.'
+      : 'Informe o CNPJ ou CPF do cliente (só números).');
+  }
 
   const autor = texto(sessao.nome, 80) || (sessao.nivel === 'gestao' ? 'Gestão' : 'Painel');
   const quem = sessao.email ? `${autor} (${sessao.email})` : autor;
