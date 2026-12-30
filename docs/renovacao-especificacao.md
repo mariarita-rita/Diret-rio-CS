@@ -314,6 +314,9 @@ Saídas: Não aceitou (com card em Cancelamentos), Inadimplente fora do fluxo.
   DEZ/26 pelo LondriConnect", dentro do fechamento do mês aberto, e só lê quem ficou pendente.
   - Marcar "Está certo" em um mês fechado também conta no mês aberto.
   - A regra vale para os meses fechados pelo botão. OUT/26 e NOV/26 já nasceram fechados e não mudam.
+- **Quem falta pagar.** O aviso ao fechar separa os clientes por situação do boleto, cada um em uma linha só.
+  Cancelado no LondriConnect fica fora da conta, mas continua sendo conferido. Quem está em "Não aceitou"
+  não aparece em "Boleto ainda não gerado".
 - **Fechamento:** resultado da última conferência dos boletos (seção 8.1). Cada item abre a lista de
   clientes. Em "reajuste menor" e "não gerado", a gestão marca **Está certo** com o motivo (renegociação,
   retenção de imposto, vencimento combinado). O ok (`painel.boletoOk`) sai da contagem de pendências e deixa

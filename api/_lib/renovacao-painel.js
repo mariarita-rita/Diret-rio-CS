@@ -226,14 +226,16 @@ export function mesQueRecebe(mes, configs) {
 const recebidosNoMes = (todos, mes) => todos.filter((c) => c.mes !== mes && c.status === ETAPA.efetivado && c.painel?.recebidoNo === mes);
 /** Clientes de um mês fechado que ainda podem pagar. */
 const pendentesDoFechado = (casos) => casos.filter((c) => c.status !== ETAPA.efetivado && c.status !== ETAPA.naoAceitou && c.painel?.clienteId);
+/** Os que contam como pendentes: cancelado no Portal continua sendo conferido, mas não entra na conta. */
+const aindaPodemPagar = (casos) => pendentesDoFechado(casos).filter((c) => !c.painel.cancelado);
 
 /** O que fica gravado ao fechar o mês. */
 export function resumoDoFechamento(casos, config, recebidos, por, agora = Date.now()) {
   const aberto = { ...config, fechado: false };
   const incremento = incrementoDoMes(casos, aberto, recebidos);
   const anteriores = somaIncremento(recebidos);
-  const pend = pendentesDoFechado(casos);
-  return { em: agora, por, incremento, proprio: r2(incremento - anteriores), anteriores, pendentes: pend.length, aReceber: r2(pend.filter((c) => foiAoFinanceiro(c) && !c.painel.cancelado).reduce((t, c) => t + (c.reajuste || 0), 0)) };
+  const pend = aindaPodemPagar(casos);
+  return { em: agora, por, incremento, proprio: r2(incremento - anteriores), anteriores, pendentes: pend.length, aReceber: r2(pend.filter((c) => foiAoFinanceiro(c)).reduce((t, c) => t + (c.reajuste || 0), 0)) };
 }
 
 /** Meses fechados que aparecem no fechamento de `mes`: o que já pagou nele e o que falta pagar. */
@@ -246,7 +248,7 @@ export function anterioresDoMes(todos, configs, mes) {
   for (const x of [...new Set(todos.map((c) => c.mes))].filter((k) => k && k < mes).sort()) {
     const recebidos = todos.filter((c) => c.mes === x && c.status === ETAPA.efetivado && c.painel?.recebidoNo === mes);
     const acompanha = !!congelado(configs[x]) && mesQueRecebe(x, configs) === mes;
-    const pendentes = acompanha ? pendentesDoFechado(todos.filter((c) => c.mes === x)) : [];
+    const pendentes = acompanha ? aindaPodemPagar(todos.filter((c) => c.mes === x)) : [];
     if (recebidos.length || pendentes.length) out.push({ mes: x, rotulo: rotuloMes(x), recebidos: recebidos.map(linha), pendentes: pendentes.map(linha), conferidoEm: configs[x]?.reconferencia?.em || null });
   }
   return out;

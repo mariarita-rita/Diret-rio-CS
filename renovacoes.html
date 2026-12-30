@@ -573,9 +573,30 @@ function renderPainel(){
   renderQuadro();
 }
 
+/** Quem falta no fechamento, cada cliente em uma linha só. Cancelado fica à parte: não vai pagar. */
+function faltamNoFechamento(){
+  const g={menor:[],menorOk:[],vencido:[],aVencer:[],naoGerado:[],naoGeradoOk:[],outros:[],cancelados:[]};
+  for(const c of dados.casos){
+    if(['efetivado','não aceitou'].includes(c.status))continue;
+    const s=c.painel?.boleto?.situacao,ok=okValido(c);
+    if(foraPorCancelar(c))g.cancelados.push(c);
+    else if(SIT_MENOR.includes(s))(ok?g.menorOk:g.menor).push(c);
+    else if(s==='gerado_reajustado')(vencido(c)?g.vencido:g.aVencer).push(c);
+    else if(s==='nao_gerado')(ok?g.naoGeradoOk:g.naoGerado).push(c);
+    else g.outros.push(c);
+  }
+  return g;
+}
+function avisoDoFechamento(){
+  const g=faltamNoFechamento(),canc=g.cancelados.length;
+  const itens=[['vencido','com boleto vencido, sem pagamento'],['aVencer','com boleto a vencer'],['menor','com boleto menor, a conferir com o Financeiro'],['menorOk','com boleto menor já com ok, sem pagamento'],['naoGerado','sem boleto gerado, a conferir'],['naoGeradoOk','sem boleto gerado, já com ok'],['outros','sem conferência de boleto']].filter(([k])=>g[k].length);
+  const falta=itens.reduce((t,[k])=>t+g[k].length,0);
+  return (falta?`${falta} cliente${falta===1?' ainda não entrou':'s ainda não entraram'} no incremento:\n${itens.map(([k,t])=>`• ${g[k].length} ${t}`).join('\n')}\n\nEles continuam em acompanhamento: o que for pago depois conta no mês seguinte, em uma linha separada.\n\n`:'')
+    +(canc?`Fora dessa conta: ${canc} cancelado${canc===1?'':'s'} no LondriConnect, que falta${canc===1?'':'m'} mover para "Não aceitou".\n\n`:'');
+}
 async function fecharMes(fechar,btn){
-  const n=fechar?pendenciasFinanceiro().length:0,x=dados.meses.find((m)=>m.mes===mesSel),falta=dados.casos.filter((c)=>c.status!=='efetivado'&&c.status!=='não aceitou').length;
-  if(!confirm(fechar?`Fechar ${dados.rotulo} com +${reais(x?.incremento)} de incremento?\n\n${falta?`${falta} cliente(s) ainda não entraram no incremento${n?` (${n} para conferir com o Financeiro)`:''}. Eles continuam em acompanhamento: o que for pago depois conta no mês seguinte, em uma linha separada.\n\n`:''}Você pode reabrir depois.`:`Reabrir ${dados.rotulo}? Ele volta para "Em fechamento" e o valor deixa de ficar congelado.${fechamentoDoMes()?' O que já foi contado no mês seguinte continua lá.':''}`))return;
+  const x=dados.meses.find((m)=>m.mes===mesSel);
+  if(!confirm(fechar?`Fechar ${dados.rotulo} com +${reais(x?.incremento)} de incremento?\n\n${avisoDoFechamento()}Você pode reabrir depois.`:`Reabrir ${dados.rotulo}? Ele volta para "Em fechamento" e o valor deixa de ficar congelado.${fechamentoDoMes()?' O que já foi contado no mês seguinte continua lá.':''}`))return;
   btn.disabled=true;
   try{await apiPost('config-renovacao',{mes:mesSel,fechado:fechar});toast(fechar?'Mês fechado.':'Mês reaberto.');carregar();}
   catch(e){toast(e.message,true);btn.disabled=false;}
@@ -700,7 +721,7 @@ const LISTAS_BOLETO={
   vencido:{t:'Boleto com reajuste vencido, sem pagamento',f:(s,c)=>s==='gerado_reajustado'&&!foraPorCancelar(c)&&vencido(c),dica:'Boletos com o valor certo que já venceram e não têm pagamento no LondriConnect. Quando a baixa aparecer lá, a próxima atualização passa o cliente para "pago". Se o cliente renegociou e este boleto não vale mais, marque "Está certo" com a nova mensalidade: o painel passa a procurar o boleto do valor novo.',motivos:['Renegociação com o gerente de contas','Upsell ou migração, já conta no resultado do CS','Outro motivo']},
   a_vencer:{t:'Boleto com reajuste a vencer',f:(s,c)=>s==='gerado_reajustado'&&!foraPorCancelar(c)&&!vencido(c),dica:'Boletos com o valor certo que ainda vão vencer. Se o cliente renegociou, marque "Está certo" com a nova mensalidade.',motivos:['Renegociação com o gerente de contas','Upsell ou migração, já conta no resultado do CS','Outro motivo']},
   cancelados:{t:'Cancelados no LondriConnect',f:(s,c)=>foraPorCancelar(c)&&c.status!=='não aceitou',dica:'O cadastro destes clientes está como "Cancelado" no LondriConnect. Eles não contam como pendência. Ao mover para "Não aceitou", o cliente sai do fluxo e continua contando nos que não renovaram.'},
-  nao_gerado:{t:'Boleto ainda não gerado',f:(s,c)=>s==='nao_gerado'&&!foraPorCancelar(c),motivos:['Vencimento combinado para outra data','Outro motivo'],dica:'Se o vencimento foi combinado para depois, marque "Está certo" com a data. Se a data passar e o boleto não existir, o cliente volta para a lista.'},
+  nao_gerado:{t:'Boleto ainda não gerado',f:(s,c)=>s==='nao_gerado'&&c.status!=='não aceitou'&&!foraPorCancelar(c),motivos:['Vencimento combinado para outra data','Outro motivo'],dica:'Se o vencimento foi combinado para depois, marque "Está certo" com a data. Se a data passar e o boleto não existir, o cliente volta para a lista.'},
 };
 const foiAoFinanceiro=(c)=>c.painel?.lancamento?.decisao==='aplicar'||/^enviado/i.test(c.forms||'')||['enviado ao financeiro','efetivado'].includes(c.status);
 const hojeIso=()=>new Date(Date.now()-3*3600e3).toISOString().slice(0,10);
