@@ -21,6 +21,7 @@ import {
 } from './_lib/clickup.js';
 import { linhasDescricaoReserva, construirLinhasImplantacoes } from './clickup.js';
 import { salvarSnapshotIndicadores, comAreaClickUp } from './_lib/clickup.js';
+import { rodarKickoffAuto } from './_lib/kickoff-automacao.js';
 import { renovarAccessToken, obterEvento, exportarDocGoogle, ErroGoogle } from './_lib/google.js';
 import {
   montarRelatorioFinalizacao, ErroSemRegistros, ErroRelatorioNaoJson, ErroUpstreamIa,
@@ -61,11 +62,26 @@ async function tratarRequisicaoCron(req, res) {
     if (job === 'analise-reunioes') return await jobAnaliseReunioes(res);
     if (job === 'relatorio-finalizacao') return await jobRelatorioFinalizacao(res);
     if (job === 'snapshot-indicadores') return await jobSnapshotIndicadores(res);
+    if (job === 'kickoff-mensagens') return await jobKickoffMensagens(res);
     return erro(res, 400, 'job_invalido', 'job inválido.');
   } catch (e) {
     console.error('[cron] erro inesperado:', e);
     return erro(res, 500, 'erro_interno', 'Erro interno.');
   }
+}
+
+// ── Job: kickoff-mensagens ────────────────────────────────────────────────
+//
+// Rotina da manhã das mensagens automáticas de WhatsApp do kickoff (lembretes, "não compareceu" que ficou para o dia
+// seguinte, lembretes para o ISM). Só envia de verdade com KICKOFF_AUTO=on; sem isso apenas conta o que faria.
+async function jobKickoffMensagens(res) {
+  const r = await rodarKickoffAuto({});
+  const resumo = {
+    ligado: r.ligado, planejadas: r.plano.length, enviadas: r.enviadas.length, lembretes: r.lembretes.length,
+    aguardando: r.aguardando.length, pulados: r.pulados.length, erros: r.erros.length, incompleto: r.incompleto,
+  };
+  console.log('[cron] kickoff-mensagens:', JSON.stringify(resumo));
+  return res.status(200).json({ ok: true, ...resumo });
 }
 
 // ── Job: relatorio-finalizacao ─────────────────────────────────────────────

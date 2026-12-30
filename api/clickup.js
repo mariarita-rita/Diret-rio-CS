@@ -138,6 +138,7 @@ import { ACOES_FERIADOS, garantirFeriados, tratarFeriados } from './_lib/feriado
 import { ACOES_PAINEL_ACOMPANHAMENTO, tratarPainelAcompanhamento, solicitarAcompanhamentoDaImplantacao } from './_lib/acompanhamento-painel.js';
 import { ACOES_PAINEL_RENOVACAO, tratarPainelRenovacao } from './_lib/renovacao-painel.js';
 import { ACOES_PLANEJAR_DIA, tratarPlanejarDia } from './_lib/planejar-dia.js';
+import { rodarKickoffAuto, dispararKickoffAuto } from './_lib/kickoff-automacao.js';
 import { ACOES_PAINEL_IMPLANTACOES, sanearKickoff, solucaoEhDaTrilhaWaipe, tratarPainelImplantacoes, trilhaDoItem } from './_lib/implantacoes-hub.js';
 import { itemCobertoPeloGrupo, sanearGrupo } from './_lib/implantacoes-grupo.js';
 import { acaoCronogramaHub, sanearCronograma } from './_lib/cronograma.js';
@@ -392,7 +393,7 @@ const ACOES_AREA_ISM = new Set([
   'cancelar-reserva', 'marcar-comparecimento-reserva', 'reagendar-reserva', 'disponibilidade-ism', 'conectar-agenda-google',
   'status-google-agenda', 'iniciar-conversa-umbler', 'sincronizar-agendamentos-google', 'vincular-agendamento-google',
   'marcar-conversa-vista', 'historico-conversa-umbler', 'listar-modelos-mensagem', 'salvar-modelo-mensagem',
-  'conectar-email-google', 'status-email-google', 'enviar-email-implantacao', 'cronograma-hub',
+  'conectar-email-google', 'status-email-google', 'enviar-email-implantacao', 'cronograma-hub', 'kickoff-auto-simular',
 ]);
 
 /** Area (token do ClickUp) de cada acao. O que nao e de Implantacoes nem de Renovacoes usa o token geral. */
@@ -464,6 +465,8 @@ async function tratarRequisicao(req, res) {
     if (ACOES_PLANEJAR_DIA.has(acao)) return await tratarPlanejarDia(req, res, sessao, acao);
     // Painel de Renovações: só a gestão, em _lib/renovacao-painel.js.
     if (ACOES_PAINEL_RENOVACAO.has(acao)) return await tratarPainelRenovacao(req, res, sessao, acao);
+    // Simula as mensagens automáticas de WhatsApp do kickoff (nada é enviado nem gravado), em _lib/kickoff-automacao.js.
+    if (req.method === 'GET' && acao === 'kickoff-auto-simular') return await kickoffAutoSimularAcao(res, sessao);
     // Painel de Implantações no CS Hub (duas trilhas: padrão e Waipe/Deploy), em _lib/implantacoes-hub.js.
     // Vendedor não entra aqui (a allowlist ACOES_VENDEDOR acima já o barra).
     if (ACOES_PAINEL_IMPLANTACOES.has(acao)) return await tratarPainelImplantacoes(req, res, sessao, acao, depsPainelImplantacoes());
@@ -2206,6 +2209,13 @@ async function notificarClienteNovoWaipeFlow({ cliente, telefone, linkFormulario
   }
 }
 
+/** Só a Gestão vê o que a automação de WhatsApp do kickoff faria agora. Sempre simulação: não envia nem grava. */
+async function kickoffAutoSimularAcao(res, sessao) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (sessao.nivel !== 'gestao') return erro(res, 403, 'somente_gestao', 'Só a Gestão simula as mensagens automáticas.');
+  return res.status(200).json(await rodarKickoffAuto({ dryRun: true }));
+}
+
 export async function criarProjetoImplantacao({
   nomeProjeto, cliente, contexto, dadosCliente, agentes, solucoes, ismProjeto, csmNome, vendedor,
   origemMoskitDealId, origemMoskitProjetoId, faseProjetoManual, dataInicioReal, dataFimReal,
@@ -2373,6 +2383,10 @@ export async function criarProjetoImplantacao({
       });
     }
   }
+
+  // Projeto novo no processo de kickoff: as boas-vindas com o link da agenda saem sozinhas (se KICKOFF_AUTO=on e em
+  // horário comercial; senão a rotina da manhã envia). Nunca derruba a criação.
+  if (entraNoKickoff) await dispararKickoffAuto(projeto.id);
 
   return projeto;
 }
@@ -4340,6 +4354,10 @@ async function marcarComparecimentoReservaAcao(req, res, sessao) {
       itemId: itemDaDescricaoReserva(tarefa.description),
     }),
   });
+  // Kickoff do cliente marcado como "não compareceu": a mensagem com a agenda sai sozinha (ver kickoff-automacao.js).
+  if (status === 'nao_compareceu' && /kick-?off/i.test(String(tarefa.name || '')) && !itemDaDescricaoReserva(tarefa.description)) {
+    await dispararKickoffAuto(projetoDaDescricaoReserva(tarefa.description));
+  }
   return res.status(200).json({ ok: true, status });
 }
 

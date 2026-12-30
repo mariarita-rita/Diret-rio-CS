@@ -92,7 +92,10 @@ export function sanearKickoff(k) {
   }
   const mensagens = (Array.isArray(k.mensagens) ? k.mensagens : []).slice(-40).map((m) => (m && typeof m === 'object' && CHAVE_MSG_RE.test(String(m.chave || '')) && Number(m.em)
     ? { chave: String(m.chave), em: Number(m.em), por: String(m.por || '').slice(0, 60) } : null)).filter(Boolean);
-  return { iniciadoEm: Number(k.iniciadoEm) || null, roteiro, mensagens };
+  // Lembretes que a automação já criou para o ISM (não repete) e a chave que tira o projeto da automação de WhatsApp.
+  const lembretes = (Array.isArray(k.lembretes) ? k.lembretes : []).slice(-10).map((l) => (l && typeof l === 'object' && CHAVE_MSG_RE.test(String(l.chave || '')) && Number(l.em)
+    ? { chave: String(l.chave), em: Number(l.em) } : null)).filter(Boolean);
+  return { iniciadoEm: Number(k.iniciadoEm) || null, roteiro, mensagens, ...(lembretes.length ? { lembretes } : {}), ...(k.auto === false ? { auto: false } : {}) };
 }
 
 /**
@@ -110,7 +113,9 @@ export function etapaDoKickoff(projetoId, reservas) {
   if (feitos.length) return { etapa: 'realizado', quando: null, realizadoEm: Math.max(...feitos.map(inicio)) || null, faltou: false };
   const pendentes = doKickoff.filter((r) => status(r) === 'agendado').sort((a, b) => inicio(a) - inicio(b));
   if (pendentes.length) return { etapa: 'agendado', quando: inicio(pendentes[0]) || null, faltou: false };
-  return { etapa: 'a_agendar', quando: null, faltou: doKickoff.some((r) => status(r) === 'nao_compareceu') };
+  // faltouEm = início do kickoff mais recente em que o cliente não compareceu (a automação de WhatsApp usa para não repetir).
+  const faltas = doKickoff.filter((r) => status(r) === 'nao_compareceu');
+  return { etapa: 'a_agendar', quando: null, faltou: faltas.length > 0, faltouEm: faltas.length ? (Math.max(...faltas.map(inicio)) || null) : null };
 }
 
 /** SLA de AGENDAR o kickoff — mesma forma do slaDaTrilha (a tela já sabe desenhar), sem pausa. */
@@ -921,8 +926,8 @@ async function kickoffHub(req, res, sessao) {
   const corpo = await corpoJson(req, res);
   if (!corpo) return undefined;
   if (!taskIdValido(corpo.id)) return erro(res, 400, 'task_invalida', 'id inválido.');
-  if (!['iniciar', 'roteiro', 'remover', 'mensagem'].includes(corpo.op)) return erro(res, 400, 'op_invalida', 'Operação inválida.');
-  if (!['roteiro', 'mensagem'].includes(corpo.op) && sessao.nivel !== 'gestao') {
+  if (!['iniciar', 'roteiro', 'remover', 'mensagem', 'auto'].includes(corpo.op)) return erro(res, 400, 'op_invalida', 'Operação inválida.');
+  if (!['roteiro', 'mensagem', 'auto'].includes(corpo.op) && sessao.nivel !== 'gestao') {
     return erro(res, 403, 'somente_gestao', 'Só a Gestão inclui ou tira um projeto do processo de kickoff.');
   }
   const { pai } = await obterTaskComSubtasks(corpo.id).catch(() => ({ pai: null }));
@@ -933,7 +938,7 @@ async function kickoffHub(req, res, sessao) {
     return erro(res, 403, 'fora_da_carteira', 'Este projeto não está na sua carteira.');
   }
   const estado = parseWaipeState(pai.description);
-  if (!estado.painelHub) return erro(res, 409, 'nao_migrado', 'Este projeto ainda está no painel antigo.');
+  if (!estado.painelHub && corpo.op !== 'auto') return erro(res, 409, 'nao_migrado', 'Este projeto ainda está no painel antigo.');
 
   let kickoff = sanearKickoff(estado.kickoff);
   if (corpo.op === 'iniciar') {
@@ -946,6 +951,11 @@ async function kickoffHub(req, res, sessao) {
     const chave = String(corpo.chave || '');
     if (!CHAVE_MSG_RE.test(chave)) return erro(res, 400, 'chave_invalida', 'Mensagem inválida.');
     kickoff = { ...kickoff, mensagens: [...kickoff.mensagens, { chave, em: Date.now(), por: String(sessao.nome || '').slice(0, 60) }].slice(-40) };
+  } else if (corpo.op === 'auto') {
+    // Liga/desliga as mensagens automáticas de WhatsApp do kickoff só neste projeto (ver kickoff-automacao.js).
+    if (!kickoff) return erro(res, 409, 'sem_kickoff', 'Este projeto não está no processo de kickoff.');
+    const { auto, ...resto } = kickoff;
+    kickoff = corpo.ligado === false ? { ...resto, auto: false } : resto;
   } else {
     if (!kickoff) return erro(res, 409, 'sem_kickoff', 'Este projeto não está no processo de kickoff.');
     const chave = String(corpo.chave || '');
