@@ -19,9 +19,10 @@
   const SATISFACAO = { positiva: ['verde', 'Positiva'], neutra: ['', 'Neutra'], negativa: ['vermelho', 'Negativa'], indeterminada: ['', 'Indeterminada'] };
   const selo = (mapa, v) => (mapa[v] ? '<span class="selo ' + mapa[v][0] + '">' + mapa[v][1] + '</span>' : '<span class="hp-dica">—</span>');
 
-  const itemConcluido = (i) => (i.tipo === 'solucao'
+  // Agente concluído = entregue (id em projeto.concluidos) ou cancelado; "validado" é só o alinhamento da ideia.
+  const itemConcluido = (i, entregues) => (i.tipo === 'solucao'
     ? K.FASES_FINAIS.includes(i.fase || 'nao_iniciado')
-    : ['validado', 'cancelado'].includes((i.validacao || {}).status || 'pendente'));
+    : (entregues.includes(i.id) || (i.validacao || {}).status === 'cancelado'));
 
   function estatisticas(f) {
     if (!f || f.diasEmAberto === null || f.diasEmAberto === undefined) return '';
@@ -37,7 +38,7 @@
     let fin = p.finalizacao || {};          // o que está salvo (ou o rascunho gerado agora, antes de salvar)
     let churnSugerido = false;              // sugestão da última geração desta sessão
     let rascunho = false;                   // gerado agora e ainda não salvo
-    const todosConcluidos = ctx.itens.length > 0 && ctx.itens.every(itemConcluido);
+    const todosConcluidos = ctx.itens.length > 0 && ctx.itens.every((i) => itemConcluido(i, Array.isArray(ctx.projeto.concluidos) ? ctx.projeto.concluidos : []));
 
     function desenhar() {
       const temRelatorio = !!(fin.resumoGeral || fin.geradoEm); // recalcula a cada desenho: o rascunho gerado agora também conta

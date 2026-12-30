@@ -160,11 +160,26 @@ export function solucaoEhDaTrilhaWaipe(produto, planoSugerido) {
   return waipeOuDeploy(produto) || (/^\s*treinamento/i.test(String(produto || '')) && waipeOuDeploy(planoSugerido));
 }
 
-/** Item concluído = solução entregue/cancelada ou agente validado/cancelado (mesmo critério de todosItensConcluidos). */
-function itemConcluido(estadoItem, faseItem) {
+/**
+ * Item concluído = solução entregue/cancelada, ou agente ENTREGUE (id na lista `concluidos` do projeto) ou cancelado.
+ * "Validado" NÃO é concluído: é só o alinhamento da ideia do agente com o cliente; depois vêm construção, testes e entrega.
+ */
+function itemConcluido(estadoItem, faseItem, entregue) {
   if (estadoItem.tipo === 'solucao') return FASES_FINAIS.has(faseItem);
   const status = (estadoItem.validacao || {}).status || 'pendente';
-  return status === 'validado' || status === 'cancelado';
+  return !!entregue || status === 'cancelado';
+}
+
+/** Mesmo critério de itemConcluido, para a trava de finalização de uma trilha (lista crua de tasks de item). */
+export function itensDaTrilhaConcluidos(brutos, estadoProjeto) {
+  if (!brutos.length) return false;
+  const entregues = new Set(Array.isArray(estadoProjeto && estadoProjeto.concluidos) ? estadoProjeto.concluidos.map(String) : []);
+  return brutos.every((t) => {
+    const e = parseWaipeState(t.description);
+    if (itemCobertoPeloGrupo(estadoProjeto, e)) return true;
+    const fase = e.tipo === 'solucao' ? (e.fase || 'nao_iniciado') : null;
+    return itemConcluido(e, fase, entregues.has(String(t.id)));
+  });
 }
 
 /** Soma N dias úteis a partir de um instante (calendário de São Paulo, igual ao front). */
@@ -207,6 +222,7 @@ export function slaDaTrilha({ inicioMs, urgencia, fase, faseManual, pausaDesde, 
  */
 export function analisarProjeto(task, subtasks, deps) {
   const estado = parseWaipeState(task.description);
+  const entregues = new Set(Array.isArray(estado.concluidos) ? estado.concluidos.map(String) : []);
   const itens = (subtasks || []).map((s) => {
     const e = parseWaipeState(s.description);
     const trilha = trilhaDoItem(e);
@@ -220,7 +236,7 @@ export function analisarProjeto(task, subtasks, deps) {
       tipo: e.tipo === 'solucao' ? 'solucao' : 'agente',
       fase,
       validacao: e.tipo === 'solucao' ? null : ((e.validacao || {}).status || 'pendente'),
-      concluido: coberto || itemConcluido(e, fase),
+      concluido: coberto || itemConcluido(e, fase, entregues.has(String(s.id))),
       coberto,
     };
   });
@@ -230,7 +246,11 @@ export function analisarProjeto(task, subtasks, deps) {
 
   const solucoes = (t) => itens.filter((i) => i.trilha === t && i.tipo === 'solucao' && !i.coberto).map((i) => i.fase);
   const nAgentes = itens.filter((i) => i.tipo === 'agente').length;
-  const faseWaipeSintetica = deps.faseWaipeDerivada(estado, nAgentes);
+  // A fase derivada do Waipe compara agentes entregues com o total de agentes: só ids de agente entram na conta
+  // (a lista `concluidos` do projeto também guarda soluções entregues, que não podem completar os agentes).
+  const idsAgentes = new Set(itens.filter((i) => i.tipo === 'agente').map((i) => i.id));
+  const estadoDosAgentes = { ...estado, concluidos: [...entregues].filter((id) => idsAgentes.has(id)) };
+  const faseWaipeSintetica = deps.faseWaipeDerivada(estadoDosAgentes, nAgentes);
   const valida = (f) => (deps.FASES_ITEM_VALIDAS.has(f) ? f : null);
   const fases = {
     padrao: valida(estado[CAMPOS.padrao.manual]) || deps.derivarFaseProjeto(solucoes('padrao')),
@@ -869,7 +889,7 @@ async function moverFaseHub(req, res, sessao, deps) {
   // concluídos (mesmo critério de todosItensConcluidos, que a página antiga aplica ao projeto todo).
   if (FASES_FINAIS.has(corpo.fase) && corpo.fase !== faseAtualManual) {
     const brutosDaTrilha = subtasks.filter((s) => trilhaDoItem(parseWaipeState(s.description)) === corpo.trilha);
-    if (!deps.todosItensConcluidos(brutosDaTrilha, a.estado)) {
+    if (!itensDaTrilhaConcluidos(brutosDaTrilha, a.estado)) {
       return erro(res, 400, 'itens_pendentes', 'Todos os itens desta trilha precisam estar Entregues ou Cancelados antes de finalizá-la.');
     }
   }

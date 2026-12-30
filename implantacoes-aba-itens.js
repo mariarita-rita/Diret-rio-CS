@@ -80,7 +80,8 @@
     if (c) return c.total ? c.concluidos + '/' + c.total : null;
     const doTrilha = ctx.itens.filter((i) => trilhaDe(i) === ctx.trilha);
     if (!doTrilha.length) return null;
-    const feitos = doTrilha.filter((i) => (i.tipo === 'solucao' ? FINAIS.includes(i.fase) : ['validado', 'cancelado'].includes((i.validacao || {}).status))).length;
+    const entregues = (ctx.projeto && Array.isArray(ctx.projeto.concluidos)) ? ctx.projeto.concluidos : [];
+    const feitos = doTrilha.filter((i) => (i.tipo === 'solucao' ? FINAIS.includes(i.fase) : (entregues.includes(i.id) || (i.validacao || {}).status === 'cancelado'))).length;
     return feitos + '/' + doTrilha.length;
   }
 
