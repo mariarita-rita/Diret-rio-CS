@@ -493,7 +493,11 @@ export async function solicitarAcompanhamentoDaImplantacao(req, res, sessao) {
   if (!projeto || String(projeto.list?.id) !== LISTA_IMPLANTACOES_WAIPE || projeto.parent) {
     return erro(res, 404, 'nao_encontrado', 'Projeto de implantação não encontrado.');
   }
-  const estado = parseWaipeState(projeto.markdown_description || projeto.description || '');
+  // Estado do projeto: lido da descrição em texto simples, que o ClickUp devolve estável. O markdown escapa
+  // colchetes e outros caracteres e quebra o JSON — ler dele primeiro fazia o projeto parecer sem ID Núcleo nem CNPJ
+  // e o cliente "fora da Carteira" mesmo estando lá. O markdown fica só de reserva (mesma regra de cancelamento.js).
+  let estado = parseWaipeState(projeto.description || '');
+  if (!estado.cnpj && !estado.idNucleo) estado = parseWaipeState(projeto.markdown_description || '');
   const idNucleo = texto(estado.idNucleo, 60);
   const cnpj = texto(estado.cnpj, 20);
   const cli = await carteiraPorIdOuDocumento({ idNucleo: idNucleo && idNucleo !== '0' ? idNucleo : null, documento: cnpj });
