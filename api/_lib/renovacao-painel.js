@@ -239,7 +239,7 @@ export function resumoDoFechamento(casos, config, recebidos, por, agora = Date.n
 export function anterioresDoMes(todos, configs, mes) {
   const linha = (c) => ({
     id: c.id, mes: c.mes, razao: c.razao, cnpj: c.cnpj, gerente: c.gerente, status: c.status, reajuste: c.reajuste || 0, valor: valorNoIncremento(c), certo: r2(calculoDoCaso(c, configs[c.mes] || {}).final.nova * mensalidadesPorBoleto(c.painel?.contrato)),
-    boleto: c.painel?.boleto || null, primeiroVencimento: c.painel?.primeiroVencimento || null, financeiro: foiAoFinanceiro(c), cancelado: !!c.painel?.cancelado, recebidoEm: c.painel?.recebidoEm || null,
+    boleto: c.painel?.boleto || null, primeiroVencimento: c.painel?.primeiroVencimento || null, financeiro: foiAoFinanceiro(c), cancelado: !!c.painel?.cancelado, renegociado: c.painel?.boletoOk?.tipo === 'renegociado', recebidoEm: c.painel?.recebidoEm || null,
   });
   const out = [];
   for (const x of [...new Set(todos.map((c) => c.mes))].filter((k) => k && k < mes).sort()) {
@@ -631,17 +631,21 @@ function limparEscolha(e) {
 const MOTIVOS_OK = {
   menor: ['Renegociação com o gerente de contas', 'Retenção de imposto', 'Outro motivo'],
   nao_gerado: ['Vencimento combinado para outra data', 'Outro motivo'],
+  renegociado: ['Renegociação com o gerente de contas', 'Upsell ou migração, já conta no resultado do CS', 'Outro motivo'],
 };
+const MOTIVO_UPSELL = MOTIVOS_OK.renegociado[1];
 
 export function okDoBoleto(boleto, pedido, por, agora = Date.now()) {
-  const tipo = { gerado_sem_reajuste: 'menor', pago_sem_reajuste: 'menor', nao_gerado: 'nao_gerado' }[boleto?.situacao];
+  const tipo = { gerado_sem_reajuste: 'menor', pago_sem_reajuste: 'menor', nao_gerado: 'nao_gerado', gerado_reajustado: 'renegociado' }[boleto?.situacao];
   if (!tipo) return { erro: 'Este boleto não está na lista para conferir.' };
   if (!MOTIVOS_OK[tipo].includes(pedido?.motivo)) return { erro: 'Escolha o motivo.' };
   const nota = texto(pedido.nota, 300);
   if (pedido.motivo === 'Outro motivo' && !nota) return { erro: 'Escreva o motivo na observação.' };
   const previsto = String(pedido.previsto || '');
   if (pedido.motivo === 'Vencimento combinado para outra data' && (!/^\d{4}-\d{2}-\d{2}$/.test(previsto) || Number.isNaN(Date.parse(previsto)))) return { erro: 'Informe a data combinada.' };
-  return { ok: { tipo, motivo: pedido.motivo, nota, valor: tipo === 'menor' ? boleto.valor : null, previsto: tipo === 'nao_gerado' && previsto ? previsto : null, por, em: agora } };
+  const mensalidade = tipo === 'renegociado' && pedido.motivo !== 'Outro motivo' ? r2(Number(pedido.mensalidade) || 0) : 0;
+  if (tipo === 'renegociado' && pedido.motivo !== 'Outro motivo' && !(mensalidade > 0 && mensalidade < 100000)) return { erro: 'Informe a nova mensalidade combinada.' };
+  return { ok: { ...(mensalidade ? { mensalidade } : {}), tipo, motivo: pedido.motivo, nota, valor: tipo === 'nao_gerado' ? null : boleto.valor, previsto: tipo === 'nao_gerado' && previsto ? previsto : null, por, em: agora } };
 }
 
 const FORMA_OK = /^(Mensal|À vista|Parcelado ([2-9]|1[0-2])x)$/;
@@ -701,6 +705,29 @@ export function reajusteComOk(ok, boleto, calc) {
   return ok.motivo === 'Retenção de imposto' ? r2(calc.final.reajuste) : r2(Math.max(0, boleto.valor / (boleto.fator || 1) - calc.atual));
 }
 
+/**
+ * Boletos que valem depois de uma renegociação: o antigo, que ficou em aberto
+ * com o valor anterior, sai da conta. Sem o boleto novo ainda, fica o antigo.
+ */
+export function semBoletoAntigo(boletos, ok) {
+  if (ok?.tipo !== 'renegociado' || !ok.mensalidade) return boletos;
+  const novos = boletos.filter((b) => b.pagamento || b.valorPago > 0 || Math.abs(b.valor - ok.valor) >= 0.01);
+  return novos.length ? novos : boletos;
+}
+
+/** Relê os boletos de um cliente só, logo depois de registrar ou desfazer uma renegociação. */
+async function reconferirUm(caso, config) {
+  try {
+    const ate = [somarMeses(caso.mes, 1), somarMeses(mesAtual(), 1)].sort().pop();
+    const por = await boletosDaRenovacao(caso.mes, [caso.painel.clienteId], ate);
+    if (!por.get(caso.painel.clienteId)?.length) return null;
+    return planejarConferencia([caso], por, caso.mes, config).mudancas[0] || null;
+  } catch (e) {
+    console.error(`[renovacao] reconferir ${caso.id}: ${e?.message}`);
+    return null; // a próxima "Atualizar pelo LondriConnect" resolve
+  }
+}
+
 async function salvar(req, res, sessao) {
   const corpo = await corpoOuErro(req, res);
   if (!corpo) return undefined;
@@ -751,11 +778,28 @@ async function salvar(req, res, sessao) {
       if (boleto.situacao === 'pago_sem_reajuste') painel.boleto = boleto;
     }
     if (painel.boletoOk) notaOk = `${assinatura(sessao)} desfez o ok do boleto.`;
+    const renegociou = painel.boletoOk?.tipo === 'renegociado' && painel.boletoOk.mensalidade;
     delete painel.boletoOk;
+    if (renegociou) {
+      if (painel.negociado?.origem === 'renegociacao') {
+        if (painel.negociado.antes) painel.negociado = painel.negociado.antes;
+        else delete painel.negociado;
+      }
+      const r = await reconferirUm({ ...caso, painel, status: statusOk || caso.status }, config);
+      if (r) painel = r.painel;
+      if (r?.status) statusOk = r.status;
+    }
   } else if (corpo.boletoOk !== undefined) {
     const o = okDoBoleto(painel.boleto, corpo.boletoOk, assinatura(sessao));
     if (o.erro) return erro(res, 400, 'boleto_ok', o.erro);
     painel.boletoOk = o.ok;
+    if (o.ok.mensalidade) {
+      const antes = painel.negociado?.origem === 'renegociacao' ? painel.negociado.antes : painel.negociado;
+      painel.negociado = { valor: o.ok.mensalidade, origem: 'renegociacao', em: Date.now(), ...(antes ? { antes } : {}) };
+      const r = await reconferirUm({ ...caso, painel }, config);
+      if (r) painel = r.painel;
+      if (r?.status) statusOk = r.status;
+    }
     const pago = foiAoFinanceiro(caso) ? reajusteComOk(o.ok, painel.boleto, calculoDoCaso({ ...caso, painel }, config)) : null;
     if (pago !== null) {
       painel.boleto = { ...painel.boleto, reajustePago: pago };
@@ -764,7 +808,7 @@ async function salvar(req, res, sessao) {
         statusOk = ETAPA.efetivado;
       }
     }
-    notaOk = `${assinatura(sessao)} conferiu o boleto (${o.ok.tipo === 'menor' ? `gerado com ${brl(o.ok.valor)}` : 'ainda não gerado'}) e marcou como certo: ${[o.ok.motivo, o.ok.previsto ? `para ${o.ok.previsto.split('-').reverse().join('/')}` : '', o.ok.nota].filter(Boolean).join(' · ')}.`;
+    notaOk = `${assinatura(sessao)} conferiu o boleto (${{ menor: `gerado com ${brl(o.ok.valor || 0)}`, nao_gerado: 'ainda não gerado', renegociado: `de ${brl(o.ok.valor || 0)}, em aberto` }[o.ok.tipo]}) e marcou como certo: ${[o.ok.motivo, o.ok.mensalidade ? `nova mensalidade ${brl(o.ok.mensalidade)}` : '', o.ok.previsto ? `para ${o.ok.previsto.split('-').reverse().join('/')}` : '', o.ok.nota].filter(Boolean).join(' · ')}.`;
   }
 
   // Correção do Forms Financeiro. null devolve o campo ao cálculo automático.
@@ -1201,15 +1245,20 @@ export function planejarConferencia(casos, porCliente, mes, config, agora = Date
     let boletos = boletosDoMes(porCliente.get(c.painel.clienteId), mes, calc.final.nova, fator);
     const outro = boletos.length ? null : melhorCadastro(outros.get(c.cnpj), mes, calc.final.nova, fator);
     if (outro) boletos = outro.boletos;
+    boletos = semBoletoAntigo(boletos, c.painel.boletoOk);
     const cancelado = cancelados ? cancelados.has(c.cnpj) : !!c.painel.cancelado;
     const foraPorCancelar = cancelado && c.status !== ETAPA.efetivado;
-    let s = situacaoBoleto(boletos, calc.final.nova, vencimentoNoMes(c.painel.primeiroVencimento, mes), calc.atual, fator);
+    const okRenegociado = c.painel.boletoOk?.tipo === 'renegociado' ? c.painel.boletoOk : null;
+    // À vista ou parcelado, a mensalidade digitada pode diferir em centavos do total dividido.
+    const nova = (okRenegociado?.mensalidade && boletos.map((b) => b.valor / fator).find((v) => Math.abs(v - calc.final.nova) < 0.02)) || calc.final.nova;
+    let s = situacaoBoleto(boletos, nova, vencimentoNoMes(c.painel.primeiroVencimento, mes), calc.atual, fator);
     // O boleto menor que já tem ok fica como foi conferido.
     const okMenor = c.painel.boletoOk?.tipo === 'menor' && Math.abs((c.painel.boletoOk.valor || 0) - (s.valor || 0)) < 0.01;
-    if (!okMenor) s = corrigidoDepois(s, boletos, calc.final.nova, calc.atual, fator);
+    if (!okMenor) s = corrigidoDepois(s, boletos, nova, calc.atual, fator);
+    if (okRenegociado?.motivo === MOTIVO_UPSELL && s.pago) s = { ...s, reajustePago: 0 };
     if (foraPorCancelar) resumo.cancelados++;
     else if (s.situacao === 'nao_gerado') resumo.semBoleto++;
-    else if (s.situacao === 'gerado_reajustado' && s.vencimento < hoje) resumo.vencidos++;
+    else if (s.situacao === 'gerado_reajustado' && s.vencimento < hoje && !(okRenegociado && Math.abs(okRenegociado.valor - s.valor) < 0.01)) resumo.vencidos++;
     const ok = c.painel.boletoOk;
     const pagoComOk = foiAoFinanceiro(c) ? reajusteComOk(ok, s, calc) : null;
     const okVale = ok?.tipo === 'menor' && Math.abs((ok.valor || 0) - (s.valor || 0)) < 0.01;
@@ -1243,6 +1292,7 @@ export function planejarConferencia(casos, porCliente, mes, config, agora = Date
       status = foiAoForms ? ETAPA.efetivado : ETAPA.apto;
       if (status === c.status) status = null;
     }
+    if (okRenegociado?.mensalidade && status === ETAPA.efetivado) painel.boletoOk = { ...okRenegociado, etapaAntes: c.status };
     if (recebeNo && status === ETAPA.efetivado) {
       painel.recebidoNo = recebeNo;
       painel.recebidoEm = agora;

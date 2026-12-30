@@ -293,6 +293,10 @@ Saídas: Não aceitou (com card em Cancelamentos), Inadimplente fora do fluxo.
 - **Boleto do mês menor e o seguinte certo:** a renovação é o boleto seguinte (o do mês era só um usuário adicional,
   ou o Financeiro corrigiu no próximo). O cliente vai para "a vencer" ou "pago" conforme esse boleto, em mês aberto
   ou fechado. O boleto menor que já tem ok fica como foi conferido.
+- **Renegociação nos vencidos e a vencer:** "Está certo" pede a nova mensalidade, que vira o valor negociado do card
+  (`origem: 'renegociacao'`; o valor atual não muda). A conferência ignora o boleto antigo em aberto e procura o do
+  valor novo: pago, o cliente vai para Efetivado com a diferença combinada. "Upsell ou migração" vai para Efetivado
+  sem somar no incremento, porque já conta no resultado do CS. Desfazer volta ao valor e à etapa anteriores.
 - **Dois boletos no mesmo vencimento:** vale o que tem o valor certo. Se nenhum tem, mas a soma dá o valor certo,
   contam juntos (cobrança dividida). A linha "Boleto com reajuste pago" inclui os menores com ok, igual ao incremento.
 - **Relatório para enviar:** botão no bloco Fechamento (mês em fechamento ou fechado). Monta um texto editável com

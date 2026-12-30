@@ -244,15 +244,17 @@ export function calculoDoCaso(caso, configDoMesAtual = {}) {
   // Card importado da planilha "Renovações automáticas 2026": valem os valores
   // que foram ao Financeiro, não o recálculo com as regras de hoje.
   const pl = p.planilha;
-  if (pl && Number(pl.nova) > 0 && !negociado) {
+  // Renegociação feita pelo gerente depois do envio: muda só o valor novo.
+  const renegociado = p.negociado?.origem === 'renegociacao' ? negociado : null;
+  if (pl && Number(pl.nova) > 0 && (!negociado || renegociado)) {
     const atual = r2(pl.atual);
-    const nova = r2(pl.nova);
+    const nova = renegociado ?? r2(pl.nova);
     const linhas = calc.linhas.map((l) => ({ ...l, marcado: false, novo: l.valor, pct: 0, rotulo: '', aviso: null }));
     return {
       ...calc, linhas, atual, reajuste: r2(nova - atual), nova, noTeto: false, acimaTetoTotal: false,
-      minimo: Math.max(atual, Math.min(calc.minimo, nova)), excecoes: [], negociado: null, importado: true,
+      minimo: Math.max(atual, Math.min(calc.minimo, nova)), excecoes: [], negociado: renegociado, importado: true,
       final: { nova, reajuste: r2(nova - atual) }, param,
-      observacao: pl.observacao || `Mensalidade atual ${brl(atual)} → nova mensalidade ${brl(nova)} (+${brl(nova - atual)}/mês).`,
+      observacao: (!renegociado && pl.observacao) || `Mensalidade atual ${brl(atual)} → nova mensalidade ${brl(nova)} (+${brl(nova - atual)}/mês).`,
     };
   }
   const nova = negociado ?? calc.nova;
