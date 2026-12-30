@@ -500,6 +500,7 @@ async function tratarRequisicao(req, res) {
       return await adicionarAgenteImplantacaoAcao(req, res, sessao);
     }
     if (req.method === 'POST' && acao === 'atualizar-agente') return await atualizarAgenteAcao(req, res, sessao);
+    if (req.method === 'POST' && acao === 'editar-item-implantacao') return await editarItemImplantacaoAcao(req, res, sessao);
     if (req.method === 'POST' && acao === 'comentar-implantacao') return await comentarImplantacaoAcao(req, res, sessao);
     if (req.method === 'POST' && acao === 'atualizar-fluxo-implantacao') return await atualizarFluxoImplantacaoAcao(req, res, sessao);
     if (req.method === 'GET' && acao === 'listar-comentarios') return await listarComentariosAcao(req, res, sessao);
@@ -3494,6 +3495,72 @@ async function atualizarAgenteAcao(req, res, sessao) {
     await atualizarTask(projeto.id, { status: 'in progress' }).catch(() => {});
   }
   return res.status(200).json({ ok: true });
+}
+
+/**
+ * POST ?action=editar-item-implantacao { taskId, produto?, planoSugerido?, observacoes? } — só a Gestão.
+ * Corrige o produto/plano de um item tipo "solução" (subtask) de um projeto que já existe. A trilha do item (padrão ou
+ * Waipe/Deploy) vem do produto; sem esta ação, um item mapeado errado na migração do Moskit (ex.: "Londrisoft Deploy -
+ * Performance" que virou "Londrisoft Camp 2026") ficava preso na trilha errada. Muda o nome e o estado do item; a fase, o
+ * valor, a quantidade e o motivo ficam. Se o produto muda, o checklist passa a ser a jornada do novo produto: os checks
+ * saem (não valem para outra jornada), exceto num item já entregue, que continua com tudo marcado. Campo omitido = não muda.
+ */
+async function editarItemImplantacaoAcao(req, res, sessao) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (sessao.nivel !== 'gestao') {
+    return erro(res, 403, 'somente_gestao', 'Só a Gestão corrige o produto de um item.');
+  }
+
+  let corpo;
+  try {
+    corpo = await lerCorpo(req);
+  } catch (e) {
+    if (e instanceof ErroCorpo) return erro(res, 400, 'corpo_invalido', e.message);
+    throw e;
+  }
+
+  if (!taskIdValido(corpo.taskId)) {
+    return erro(res, 400, 'task_invalida', 'taskId inválido.');
+  }
+
+  const resolvido = await resolverImplantacao(corpo.taskId);
+  if (!resolvido) return erro(res, 404, 'nao_encontrado', 'Item não encontrado.');
+  const { tarefa, projeto } = resolvido;
+  if (tarefa.id === projeto.id) {
+    return erro(res, 400, 'task_invalida', 'Informe o id do item (subtask), não o do projeto.');
+  }
+
+  const estadoAtual = parseWaipeState(tarefa.description);
+  if (estadoAtual.tipo !== 'solucao') {
+    return erro(res, 400, 'item_nao_e_solucao', 'Só itens do tipo solução podem ser editados aqui (agente Waipe não).');
+  }
+
+  const produto = corpo.produto === undefined ? estadoAtual.produto : corpo.produto;
+  if (typeof produto !== 'string' || !PRODUTOS_SOLUCAO_VALIDOS.has(produto)) {
+    return erro(res, 400, 'produto_invalido', 'Produto inválido.');
+  }
+  const planoSugerido = corpo.planoSugerido === undefined ? (estadoAtual.planoSugerido || '') : textoLivre(corpo.planoSugerido, 80);
+  const observacoes = corpo.observacoes === undefined ? (estadoAtual.observacoes || '') : textoLivre(corpo.observacoes, 500);
+
+  const novoEstado = { ...estadoAtual, produto, planoSugerido, observacoes };
+  if (produto !== estadoAtual.produto) {
+    const checklist = jornadaPara(produto, !!estadoAtual.ambienteMuda);
+    novoEstado.checklist = checklist;
+    novoEstado.checklistChecks = estadoAtual.fase === 'entregue'
+      ? Object.fromEntries((checklist || []).map((_, i) => [i, true]))
+      : {};
+  }
+
+  const nome = produto + (planoSugerido ? ` — ${planoSugerido}` : '') + (novoEstado.variante ? ` (${novoEstado.variante})` : '');
+  await atualizarTask(corpo.taskId, {
+    name: nome,
+    markdown_description: stringifyWaipeState(descricaoSolucao(novoEstado), novoEstado),
+  });
+  return res.status(200).json({
+    ok: true,
+    nome,
+    trilha: solucaoEhDaTrilhaWaipe(produto, planoSugerido) ? 'waipe' : 'padrao',
+  });
 }
 
 function dataRotuloHoje() {
