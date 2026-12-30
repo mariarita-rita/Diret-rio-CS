@@ -1,5 +1,5 @@
 // Aba "Itens e agentes" do projeto aberto: soluções (Gestor, Unique, Simplaz, Treinamento, Deploy…) com fase,
-// checklist da jornada, anexos e valores, mais o resumo dos agentes Waipe. Só a trilha aberta é editável; os itens da
+// anexos e valores, mais o resumo dos agentes Waipe. Só a trilha aberta é editável; os itens da
 // outra trilha (projeto espelhado, acompanhado por outro ISM) aparecem em somente leitura.
 // O fluxo profundo de cada agente (escopo, alinhamento, construção, testes, entrega) mora na aba "Agentes" (outro módulo):
 // aqui só há o resumo e o atalho `ctx.irParaAba('agentes', { agenteId })`.
@@ -69,11 +69,6 @@
   const semAspas = (s) => String(s || '').replace(/"/g, "'"); // aspas retas corrompem o estado salvo no ClickUp
 
   const tituloSolucao = (o) => o.produto + (o.planoSugerido ? ' — ' + o.planoSugerido : '') + (o.variante ? ' (' + o.variante + ')' : '');
-  const progressoChecklist = (o) => {
-    const total = Array.isArray(o.checklist) ? o.checklist.length : 0;
-    const feitos = total ? o.checklist.filter((_, k) => o.checklistChecks && o.checklistChecks[k]).length : 0;
-    return { total, feitos };
-  };
 
   function badge(ctx) {
     const c = ctx.card && ctx.card.progresso;
@@ -95,20 +90,12 @@
       + (editavel ? '<div style="margin-top:8px"><input type="file" data-arquivo style="display:none"><button class="btn peq" type="button" data-anexar>+ Anexar arquivo</button> <span class="hp-dica" data-anexo-status></span></div>' : '');
   }
 
-  function checklistHtml(o, editavel) {
-    if (!Array.isArray(o.checklist)) return '<div class="hp-aviso atencao">Procedimento técnico a detalhar com a coordenação (envolve troca de ambiente Local ↔ Nuvem).</div>';
-    if (!o.checklist.length) return '<div class="hp-dica">Sem passos no checklist.</div>';
-    const checks = o.checklistChecks || {};
-    return o.checklist.map((passo, k) => '<label class="it-chk' + (checks[k] ? ' feito' : '') + '"><input type="checkbox" data-chk="' + k + '"' + (checks[k] ? ' checked' : '') + (editavel ? '' : ' disabled') + '><span>' + esc(passo) + '</span></label>').join('');
-  }
-
     const rotuloUnidade = (un) => HP.componentes.grupoUi.rotuloUnidade(un);
 
   function cardSolucao(o, editavel, aberto, projetoId, opts = {}) {
     const coberto = !!o.cobertoPeloGrupo;
     if (coberto) editavel = false; // treinamento de filial: é do grupo, mora no principal
     const fase = FASES_ITEM.includes(o.fase) ? o.fase : 'nao_iniciado';
-    const { total, feitos } = progressoChecklist(o);
     const valor = o.valorTabela != null ? o.valorTabela : o.valorManual;
     const trilha = trilhaDe(o);
     const kv = [
@@ -126,7 +113,6 @@
         : (editavel ? '' : (opts.semPermissao ? '<span class="selo amarelo" title="Este CNPJ está na carteira de outro gerente. Você lê, mas só o gerente responsável edita.">👁️ só leitura</span>'
           : '<span class="selo roxo" title="Este item é acompanhado em «' + esc(nomeTrilha(trilha)) + '» por outro ISM. Aqui você só lê.">🔗 acompanhado por outro ISM</span>')))
       + '<span class="selo azul" data-reun-badge style="display:none"></span>'
-      + '<span class="it-meta" data-progresso>' + (total ? '<span class="it-barra"><i style="width:' + Math.round(feitos / total * 100) + '%"></i></span> ' + feitos + '/' + total + ' no checklist' : 'checklist a detalhar') + '</span>'
       + '<span class="dir">' + (editavel && !FINAIS.includes(fase) ? '<button class="btn peq" type="button" data-agendar-item title="Agendar uma reunião para este item">📅 Agendar</button><button class="btn peq" type="button" data-entregar title="Marcar este item como entregue">👍 Entregue</button>' + (opts.unidade ? '<button class="btn peq sec" type="button" data-mover title="O item está no CNPJ errado? Passe para outro CNPJ do grupo">↔ Mover</button>' : '') : '') + '</span></div>'
       + '<div class="it-corpo">'
       + (editavel ? '<div class="hp-linha" style="margin-top:12px"><label class="hp-dica" for="it-fase-' + esc(o.id) + '">Fase do item</label><select class="hp-sel" style="width:auto" id="it-fase-' + esc(o.id) + '" data-fase>'
@@ -135,7 +121,6 @@
       + '<div class="hp-kv" style="margin-top:12px">' + kv.map(([r, v]) => '<div><small>' + esc(r) + '</small><b>' + esc(v) + '</b></div>').join('') + '</div>'
       + (o.observacoes ? '<h4>Observações para a implantação</h4><div style="white-space:pre-wrap;font-size:12.5px">' + esc(o.observacoes) + '</div>' : '')
       + '<h4>Reuniões deste item</h4><div data-reunioes><div class="hp-dica">Carregando…</div></div>'
-      + '<h4>Checklist da jornada</h4><div data-checklist>' + checklistHtml(o, editavel) + '</div>'
       + (opts.semAnexos ? '<div class="hp-dica" style="margin-top:12px">Os anexos ficam no projeto de cada CNPJ.</div>' : '<div data-anexos>' + anexosHtml(o, editavel) + '</div>')
       + '</div></div>';
   }
@@ -218,7 +203,7 @@
     el.innerHTML =
       (g ? seletorModo(ctx, g, 'este') : '')
       + (!edita ? '<div class="hp-aviso">👁️ <b>Somente visualização.</b> ' + (ctx.somenteLeitura ? 'Este projeto está ' + (ctx.projeto.csm ? 'na carteira de <b>' + esc(ctx.projeto.csm) + '</b>' : 'sem gerente de contas definido') + '. Só o gerente responsável edita os itens.' : 'O seu perfil só consulta os itens.') + '</div>' : '')
-      + '<div class="it-topo"><h3>Itens e agentes do projeto</h3><span class="hp-dica">cada item tem a própria jornada e checklist</span>'
+      + '<div class="it-topo"><h3>Itens e agentes do projeto</h3><span class="hp-dica">cada item tem a própria jornada</span>'
       + '<span class="dir">' + (edita && ctx.trilha === 'waipe' ? '<button class="btn sec" type="button" id="it-add-ag">+ Adicionar agente</button> ' : '') + (edita ? '<button class="btn prim" type="button" id="it-add">+ Adicionar item</button>' : '') + '</span></div>'
       + grupo(aqui, solucoesAqui, true)
       + grupo(outra, solucoesOutra, false);
@@ -371,22 +356,6 @@
       if (t.matches('select[data-fase]')) {
         const anterior = o.fase;
         await gravarFase(o, t.value, () => { t.value = anterior; });
-        return;
-      }
-      if (t.matches('input[data-chk]')) {
-        const k = t.dataset.chk, antes = !!(o.checklistChecks || {})[k];
-        o.checklistChecks = { ...(o.checklistChecks || {}), [k]: t.checked };
-        t.closest('.it-chk').classList.toggle('feito', t.checked);
-        const { total, feitos } = progressoChecklist(o);
-        const prog = t.closest('.it-card').querySelector('[data-progresso]');
-        prog.innerHTML = '<span class="it-barra"><i style="width:' + Math.round(feitos / total * 100) + '%"></i></span> ' + feitos + '/' + total + ' no checklist';
-        try { await u.apiPost('atualizar-agente', { taskId: o.id, checklistChecks: o.checklistChecks }); }
-        catch (e) {
-          if (e.message !== 'sessao') u.toast('Não deu para salvar o checklist. ' + u.erro(e), true);
-          o.checklistChecks = { ...o.checklistChecks, [k]: antes }; t.checked = antes; t.closest('.it-chk').classList.toggle('feito', antes);
-          const r = progressoChecklist(o);
-          prog.innerHTML = '<span class="it-barra"><i style="width:' + Math.round(r.feitos / r.total * 100) + '%"></i></span> ' + r.feitos + '/' + r.total + ' no checklist';
-        }
         return;
       }
       if (t.matches('[data-arquivo]')) {

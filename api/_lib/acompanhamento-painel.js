@@ -25,6 +25,7 @@
 //   demais -> sem acesso.
 
 import { erro, lerCorpo, texto, taskIdValido, ErroCorpo } from './http.js';
+import { podeEscrever } from './auth.js';
 import { pertenceAoCsm } from './auth.js';
 import {
   LISTA_ACOMPANHAMENTOS,
@@ -45,6 +46,8 @@ import {
   resumoCarteira,
   tasksPorCampo,
   analisesDoCliente,
+  LISTA_IMPLANTACOES_WAIPE,
+  parseWaipeState,
 } from './clickup.js';
 import { usuarioGerente, partesBrasilia } from './cancelamento.js';
 import { _interno as interCancelamento } from './cancelamento-painel.js';
@@ -419,6 +422,16 @@ async function criar(req, res, sessao) {
     return erro(res, 409, 'ja_aberto', `Já existe um acompanhamento de "${tipo.nome}" aberto para este cliente (etapa "${repetido.status}").`);
   }
 
+  const criada = await abrirCardAcompanhamento({ m, cli, tipo, objetivo, origem, sessao });
+  return res.status(200).json({ ok: true, id: criada.id, url: criada.url || `https://app.clickup.com/t/${criada.id}` });
+}
+
+/**
+ * Cria o card na lista Acompanhamentos: campos, descrição, gerente responsável e marca na
+ * Carteira. Usada pelo painel de acompanhamentos e pelo pedido feito dentro do projeto de
+ * implantação. `linhasExtra` entra na descrição (ex.: link do projeto).
+ */
+async function abrirCardAcompanhamento({ m, cli, tipo, objetivo, origem, sessao, linhasExtra = [] }) {
   const gerenteOp = opcaoPorNome(m.opcoes.gerente, cli.gerente);
   const agora = Date.now();
   const painel = { objetivo, origem, carteira: { id: cli.id, url: cli.url } };
@@ -437,6 +450,7 @@ async function criar(req, res, sessao) {
     `**Objetivo:** ${objetivo}`,
     origem ? `**Origem:** ${origem}` : '',
     `**Aberto por:** ${assinatura(sessao)}, pelo CS Hub`,
+    ...linhasExtra,
     `**Carteira CSM:** ${cli.url}`,
   ].filter(Boolean).join('\n');
   const criada = await criarTaskNaLista(LISTA_ACOMPANHAMENTOS, {
@@ -454,7 +468,70 @@ async function criar(req, res, sessao) {
   if (!gerenteOp && cli.gerente) {
     await criarComentario(criada.id, `Gerente "${cli.gerente}" da carteira não existe nas opções do campo "${NOMES_CAMPOS.gerente}". Ajuste no painel.`).catch(() => {});
   }
-  return res.status(200).json({ ok: true, id: criada.id, url: criada.url || `https://app.clickup.com/t/${criada.id}` });
+  return criada;
+}
+
+/**
+ * POST ?action=solicitar-acompanhamento-gerente { id, objetivo, tipo? } — o ISM (ou a Gestão/CSM) pede, de
+ * dentro do projeto de implantação, o acompanhamento do gerente de contas do cliente. Cria o card na lista
+ * Acompanhamentos (origem "Implantação"), atribuído ao gerente da Carteira, com o link do projeto, e deixa um
+ * comentário no projeto. Vale para qualquer perfil que edita implantação: o ISM não vê a carteira dos outros,
+ * mas pode pedir o acompanhamento do cliente do próprio projeto. O cliente precisa estar na Carteira CSM (se não
+ * estiver, o ISM define antes o gerente de contas, o que cadastra o cliente lá).
+ */
+export async function solicitarAcompanhamentoDaImplantacao(req, res, sessao) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!podeEscrever(sessao)) return erro(res, 403, 'somente_leitura', 'Seu perfil tem acesso somente de leitura.');
+  const corpo = await corpoOuErro(req, res);
+  if (!corpo) return undefined;
+  if (!taskIdValido(corpo.id)) return erro(res, 400, 'task_invalida', 'id inválido.');
+
+  const objetivo = texto(corpo.objetivo, 3000);
+  if (!objetivo) return erro(res, 400, 'objetivo', 'Descreva o que o gerente de contas precisa acompanhar.');
+
+  const projeto = await obterTaskComMarkdown(corpo.id);
+  if (!projeto || String(projeto.list?.id) !== LISTA_IMPLANTACOES_WAIPE || projeto.parent) {
+    return erro(res, 404, 'nao_encontrado', 'Projeto de implantação não encontrado.');
+  }
+  const estado = parseWaipeState(projeto.markdown_description || projeto.description || '');
+  const idNucleo = texto(estado.idNucleo, 60);
+  const cnpj = texto(estado.cnpj, 20);
+  const cli = await carteiraPorIdOuDocumento({ idNucleo: idNucleo && idNucleo !== '0' ? idNucleo : null, documento: cnpj });
+  if (!cli) {
+    return erro(res, 404, 'cliente_fora_da_carteira', 'Este cliente ainda não está na Carteira CSM. Defina o gerente de contas no projeto e peça de novo.');
+  }
+  if (!cli.gerente) {
+    return erro(res, 409, 'sem_gerente', 'O cliente está na Carteira, mas sem gerente de contas. Defina o gerente de contas e peça de novo.');
+  }
+
+  const m = await meta();
+  if (m.faltando.length) {
+    return erro(res, 409, 'lista_incompleta', `Falta criar na lista Acompanhamentos do ClickUp: ${m.faltando.join(', ')}.`);
+  }
+  const tipo = (corpo.tipo && ((m.opcoes.tipo || []).find((o) => o.id === corpo.tipo) || opcaoPorNome(m.opcoes.tipo, corpo.tipo)))
+    || opcaoPorNome(m.opcoes.tipo, 'Acompanhamento') || (m.opcoes.tipo || [])[0];
+  if (!tipo) return erro(res, 409, 'sem_tipo', 'A lista Acompanhamentos não tem nenhum tipo cadastrado.');
+
+  const abertos = await abertosDoCliente(m, cli);
+  const repetido = abertos.find((c) => c.tipoId === tipo.id);
+  if (repetido && corpo.repetir !== true) {
+    return res.status(409).json({
+      error: `Já existe um acompanhamento de "${tipo.nome}" aberto para este cliente (etapa "${repetido.status}").`,
+      code: 'ja_aberto',
+      existente: { id: repetido.id, url: `https://diretoriocs.vercel.app/acompanhamentos.html?abrir=${repetido.id}` },
+    });
+  }
+
+  const linkProjeto = `https://diretoriocs.vercel.app/implantacoes.html#projeto=${projeto.id}`;
+  const criada = await abrirCardAcompanhamento({
+    m, cli, tipo, objetivo, origem: 'Implantação', sessao,
+    linhasExtra: [`**Projeto de implantação:** ${linkProjeto}`],
+  });
+  const link = `https://diretoriocs.vercel.app/acompanhamentos.html?abrir=${criada.id}`;
+  await criarComentario(projeto.id, `**Acompanhamento do gerente de contas solicitado por ${assinatura(sessao)}** (${cli.gerente}).\n\n${objetivo}\n\nCard: ${link}`.slice(0, 2000)).catch((e) => {
+    console.error(`[implantacao] comentário do acompanhamento ${projeto.id}: ${e?.name} ${e?.message}`);
+  });
+  return res.status(200).json({ ok: true, id: criada.id, url: link, gerente: cli.gerente });
 }
 
 const EDITAVEIS = {

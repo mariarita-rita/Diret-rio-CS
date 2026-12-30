@@ -21,15 +21,6 @@
   const ROTULO_RISCO = { baixo: 'Baixo', medio: 'Médio', alto: 'Alto' };
   const ROTULO_SAT = { positiva: 'Positiva', neutra: 'Neutra', negativa: 'Negativa', indeterminada: 'Indeterminada' };
 
-  function progressoItem(i) {
-    if (i.tipo === 'solucao') {
-      const t = Array.isArray(i.checklist) ? i.checklist.length : 0;
-      const f = t ? i.checklist.filter((_, k) => i.checklistChecks && i.checklistChecks[k]).length : 0;
-      return t ? f + '/' + t : '—';
-    }
-    return '—';
-  }
-
   // Roteiro do kickoff (30 a 45 min): a conversa que alimenta o cronograma. As chaves são gravadas no projeto.
   const ROTEIRO_KICKOFF = [
     ['apresentacao', 'Apresentar-se e explicar como funciona a implantação'],
@@ -128,6 +119,8 @@
   async function render(el, ctx) {
     const p = ctx.projeto;
     const edita = ctx.podeEditar;
+    // Sem gerente, ou com um que saiu da equipe (o backend manda csmAtivo=false): libera o rodízio.
+    const semGerente = !p.csm || p.csmAtivo === false;
     const produtos = ctx.solucoes.map((s) => s.produto + (s.planoSugerido ? ' — ' + s.planoSugerido : ''));
     if (ctx.agentes.length) produtos.push('Waipe — ' + u.plural(ctx.agentes.length, 'agente', 'agentes'));
     const origem = p.origemMoskitDealId ? 'Moskit · negócio ' + p.origemMoskitDealId : (p.origemMoskitProjetoId ? 'Moskit · projeto ' + p.origemMoskitProjetoId : 'Cadastro manual');
@@ -149,8 +142,11 @@
       + '<div><small>Origem</small><b>' + esc(origem) + '</b></div>'
       + '<div><small>Criado em</small><b>' + u.dataBr(p.criadoEm) + '</b></div>'
       + '<div><small>ID Núcleo</small><b>' + esc(p.idNucleo || '—') + '</b></div>'
-      + '<div><small>Gerente de contas</small><b id="an-gc">' + esc(p.csm || '—') + '</b>'
-      + (!p.csm && edita ? '<div style="margin-top:6px"><button class="btn peq" type="button" id="an-definir-gc" title="Sorteia o próximo gerente de contas no rodízio e cria o cliente na Carteira">🎯 Definir gerente de contas</button></div>' : '') + '</div>'
+      + '<div><small>Gerente de contas</small><b id="an-gc">' + esc(p.csm || '—') + (p.csm && p.csmAtivo === false ? ' <span class="hp-dica">(saiu da equipe)</span>' : '') + '</b>'
+      + (semGerente && edita ? '<div style="margin-top:6px"><button class="btn peq" type="button" id="an-definir-gc" title="Escolhe o próximo gerente de contas ativo no rodízio e deixa o cliente na Carteira CSM">🎯 Definir gerente de contas</button></div>' : '')
+      + (!semGerente && edita ? '<div style="margin-top:6px"><button class="btn peq sec" type="button" id="an-pedir-acomp" title="Abre um card no painel de Acompanhamentos para o gerente de contas acompanhar este cliente junto com você">🤝 Solicitar acompanhamento</button></div>'
+        + '<div id="an-acomp-caixa" style="display:none;margin-top:8px"><textarea class="hp-inp" id="an-acomp-texto" rows="3" maxlength="3000" placeholder="O que o gerente de contas precisa acompanhar neste cliente? (ex.: projeto complexo, cliente insatisfeito, treinamento presencial)"></textarea>'
+        + '<div class="hp-linha" style="margin-top:6px"><button class="btn peq" type="button" id="an-acomp-enviar">Enviar pedido</button><button class="btn peq sec" type="button" id="an-acomp-cancelar">Cancelar</button></div></div>' : '') + '</div>'
       + '<div><small>Vendedor</small><b>' + esc(p.vendedor || '—') + '</b></div>'
       + '<div><small>Início real</small><b>' + u.dataBr(p.dataInicioReal) + '</b></div>'
       + '<div><small>Prazo do SLA (' + esc(K.URGENCIAS[p.urgencia] || p.urgencia) + ')</small><b>' + (sla ? u.dataBr(sla.limiteMs) : '—') + '</b></div>'
@@ -221,11 +217,32 @@
     };
     esq.querySelector('#cli-whats').onclick = () => ctx.irParaAba('conversa', { foco: 'whatsapp' });
     esq.querySelector('#cli-email').onclick = () => ctx.irParaAba('conversa', { foco: 'email' });
+    const pedir = esq.querySelector('#an-pedir-acomp');
+    if (pedir) {
+      const caixa = esq.querySelector('#an-acomp-caixa'), texto = esq.querySelector('#an-acomp-texto'), enviar = esq.querySelector('#an-acomp-enviar');
+      pedir.onclick = () => { caixa.style.display = caixa.style.display === 'none' ? '' : 'none'; if (caixa.style.display !== 'none') texto.focus(); };
+      esq.querySelector('#an-acomp-cancelar').onclick = () => { caixa.style.display = 'none'; };
+      enviar.onclick = async () => {
+        const objetivo = texto.value.trim();
+        if (!objetivo) { u.toast('Conte o que o gerente de contas precisa acompanhar.', true); texto.focus(); return; }
+        enviar.disabled = true;
+        try {
+          const r = await u.apiPost('solicitar-acompanhamento-gerente', { id: p.id, objetivo });
+          u.toast('Pedido enviado ao gerente de contas' + (r && r.gerente ? ' (' + r.gerente + ')' : '') + '. Fica registrado nos comentários do projeto.');
+          caixa.style.display = 'none'; texto.value = '';
+          await HP.recarregar({ aba: true });
+        } catch (e) {
+          const ex = e && e.dados && e.dados.existente;
+          u.toast(ex ? 'Já existe um acompanhamento aberto para este cliente. Veja os comentários do projeto ou o painel de Acompanhamentos.' : u.erro(e), true);
+          enviar.disabled = false;
+        }
+      };
+    }
     const dgc = esq.querySelector('#an-definir-gc');
     if (dgc) dgc.onclick = async () => {
-      if (!u.confirmar('Definir o gerente de contas deste projeto pelo rodízio? Isso também cria o cliente na Carteira.')) return;
+      if (!u.confirmar('Definir o gerente de contas deste projeto pelo rodízio dos gerentes ativos? O cliente entra na Carteira CSM com esse gerente.')) return;
       dgc.disabled = true;
-      try { const r = await u.apiPost('definir-gerente-contas', { id: p.id }); u.toast('Gerente de contas definido' + (r && r.csm ? ': ' + r.csm : '') + '.'); await HP.recarregar({ aba: true }); }
+      try { const r = await u.apiPost('definir-gerente-contas', { id: p.id }); u.toast('Gerente de contas definido' + (r && r.gerente ? ': ' + r.gerente : '') + '.'); await HP.recarregar({ aba: true }); }
       catch (e) { u.toast(u.erro(e), true); dgc.disabled = false; }
     };
 
@@ -235,11 +252,11 @@
       const rot = i.tipo === 'solucao' ? (FASE_ITEM[fase] || fase) : ({ pendente: 'Pendente', validado: 'Validado', cancelado: 'Cancelado' }[fase] || fase);
       const trilha = (i.tipo === 'solucao' && !/^\s*(waipe|deploy)/i.test(i.produto || '') && !(/^\s*treinamento/i.test(i.produto || '') && /^\s*(waipe|deploy)/i.test(i.planoSugerido || ''))) ? 'padrao' : 'waipe';
       return '<tr><td>' + esc(i.tipo === 'solucao' ? i.produto + (i.planoSugerido ? ' — ' + i.planoSugerido : '') : i.nome) + (i.tipo === 'agente' ? ' <span class="hp-dica">(agente)</span>' : '') + '</td>'
-        + '<td><span class="selo ' + (faseCor[fase] || '') + '">' + esc(rot) + '</span></td><td>' + progressoItem(i) + '</td><td class="hp-dica">' + esc(HP.host.NOME_TRILHA[trilha]) + '</td></tr>';
+        + '<td><span class="selo ' + (faseCor[fase] || '') + '">' + esc(rot) + '</span></td><td class="hp-dica">' + esc(HP.host.NOME_TRILHA[trilha]) + '</td></tr>';
     }).join('');
     esq.insertAdjacentHTML('beforeend',
-      '<div class="hp-card"><h3>Itens do projeto <span class="dica">cada item tem jornada e checklist</span><button class="hp-link" type="button" style="margin-left:auto" id="an-ver-itens">Abrir itens →</button></h3>'
-      + (linhas ? '<table class="hp-tab"><thead><tr><th>Item</th><th>Situação</th><th>Checklist</th><th>Painel</th></tr></thead><tbody>' + linhas + '</tbody></table>' : '<div class="hp-vazio">Este projeto ainda não tem itens.</div>') + '</div>');
+      '<div class="hp-card"><h3>Itens do projeto <span class="dica">cada item tem a própria jornada</span><button class="hp-link" type="button" style="margin-left:auto" id="an-ver-itens">Abrir itens →</button></h3>'
+      + (linhas ? '<table class="hp-tab"><thead><tr><th>Item</th><th>Situação</th><th>Painel</th></tr></thead><tbody>' + linhas + '</tbody></table>' : '<div class="hp-vazio">Este projeto ainda não tem itens.</div>') + '</div>');
     esq.querySelector('#an-ver-itens').onclick = () => ctx.irParaAba('itens');
     // Projeto principal de um grupo: o card mostra os itens de TODOS os CNPJs (treinamentos de filiais ficam de fora: são do grupo).
     const G = HP.componentes.grupoUi && HP.componentes.grupoUi.grupoDoPrincipal(ctx);
@@ -252,10 +269,10 @@
         const lin = dg.unidades.flatMap((un) => un.itens.filter((i) => !i.cobertoPeloGrupo).map((i) => {
           const rot = FASE_ITEM[i.fase] || i.fase;
           return '<tr><td>' + esc(i.produto + (i.planoSugerido ? ' — ' + i.planoSugerido : '')) + '</td><td><span class="selo azul" title="' + esc(un.cliente) + '">' + esc(rotulo(un, false)) + '</span></td>'
-            + '<td><span class="selo ' + (faseCor[i.fase] || '') + '">' + esc(rot) + '</span></td><td>' + progressoItem(i) + '</td></tr>';
+            + '<td><span class="selo ' + (faseCor[i.fase] || '') + '">' + esc(rot) + '</span></td></tr>';
         })).join('');
         const tab = card.querySelector('table.hp-tab, .hp-vazio');
-        const html = lin ? '<table class="hp-tab"><thead><tr><th>Item</th><th>CNPJ</th><th>Situação</th><th>Checklist</th></tr></thead><tbody>' + lin + '</tbody></table>' : '<div class="hp-vazio">O grupo ainda não tem itens.</div>';
+        const html = lin ? '<table class="hp-tab"><thead><tr><th>Item</th><th>CNPJ</th><th>Situação</th></tr></thead><tbody>' + lin + '</tbody></table>' : '<div class="hp-vazio">O grupo ainda não tem itens.</div>';
         if (tab) tab.outerHTML = html; else card.insertAdjacentHTML('beforeend', html);
       }).catch(() => {});
     }

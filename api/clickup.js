@@ -133,7 +133,7 @@ import {
 } from './_lib/http.js';
 import { exigirSessao, podeEscrever, pertenceAoCsm, ErroConfig } from './_lib/auth.js';
 import { ACOES_PAINEL_CANCELAMENTO, tratarPainelCancelamento } from './_lib/cancelamento-painel.js';
-import { ACOES_PAINEL_ACOMPANHAMENTO, tratarPainelAcompanhamento } from './_lib/acompanhamento-painel.js';
+import { ACOES_PAINEL_ACOMPANHAMENTO, tratarPainelAcompanhamento, solicitarAcompanhamentoDaImplantacao } from './_lib/acompanhamento-painel.js';
 import { ACOES_PAINEL_RENOVACAO, tratarPainelRenovacao } from './_lib/renovacao-painel.js';
 import { ACOES_PLANEJAR_DIA, tratarPlanejarDia } from './_lib/planejar-dia.js';
 import { ACOES_PAINEL_IMPLANTACOES, sanearKickoff, solucaoEhDaTrilhaWaipe, tratarPainelImplantacoes, trilhaDoItem } from './_lib/implantacoes-hub.js';
@@ -449,6 +449,8 @@ async function tratarRequisicao(req, res) {
     if (ACOES_PAINEL_CANCELAMENTO.has(acao)) return await tratarPainelCancelamento(req, res, sessao, acao);
     // Acompanhamento de clientes: mesmas permissões, em _lib/acompanhamento-painel.js.
     if (ACOES_PAINEL_ACOMPANHAMENTO.has(acao)) return await tratarPainelAcompanhamento(req, res, sessao, acao);
+    // ISM pede, dentro do projeto de implantação, o acompanhamento do gerente de contas (cria o card no painel dele).
+    if (acao === 'solicitar-acompanhamento-gerente') return await solicitarAcompanhamentoDaImplantacao(req, res, sessao);
     // "Planejar meu dia" do gerente (junta Cancelamentos e Acompanhamento), em _lib/planejar-dia.js.
     if (ACOES_PLANEJAR_DIA.has(acao)) return await tratarPlanejarDia(req, res, sessao, acao);
     // Painel de Renovações: só a gestão, em _lib/renovacao-painel.js.
@@ -2031,6 +2033,8 @@ async function obterImplantacaoAcao(req, res, sessao) {
       origemMoskitDealId: Number.isFinite(Number(estadoProjeto.origemMoskitDealId)) ? Number(estadoProjeto.origemMoskitDealId) : null,
       origemMoskitProjetoId: Number.isFinite(Number(estadoProjeto.origemMoskitProjetoId)) ? Number(estadoProjeto.origemMoskitProjetoId) : null,
       csm,
+      // false = o gerente gravado saiu da equipe (o painel libera "Definir gerente de contas" de novo).
+      csmAtivo: !!csm && GERENTE_OPCOES.some((g) => g.nome === csm),
       ism: nomesIsm(ismIdsDoProjeto(pai, estadoProjeto).map((id) => ({ id }))),
       ismIds: ismIdsDoProjeto(pai, estadoProjeto),
       contexto: contextoSemEstado(pai.description),
@@ -2663,13 +2667,14 @@ async function definirGerenteContasAcao(req, res, sessao) {
   }
 
   const csmAtual = csmDaDescricaoImplantacao(projeto.description);
-  if (sessao.nivel === 'csm' && !pertenceAoCsm(csmAtual, sessao.csm)) {
+  // Gerente que saiu da equipe (fora de GERENTE_OPCOES) conta como "sem gerente": o projeto volta para o rodízio.
+  const csmAtivo = !!csmAtual && GERENTE_OPCOES.some((g) => g.nome === csmAtual);
+  if (csmAtivo && sessao.nivel === 'csm' && !pertenceAoCsm(csmAtual, sessao.csm)) {
     return erro(res, 403, 'fora_da_carteira', 'Este projeto não está na sua carteira.');
   }
-  if (csmAtual) {
+  if (csmAtivo) {
     return erro(res, 409, 'gerente_ja_definido', 'Este projeto já tem um gerente de contas definido.');
   }
-
   const estadoAtual = parseWaipeState(projeto.description);
   const idNucleo = texto(estadoAtual.idNucleo, 60);
   if (!idNucleo || idNucleo === '0') {
@@ -2681,7 +2686,9 @@ async function definirGerenteContasAcao(req, res, sessao) {
   // projeto só herda esse nome no "CSM". O rodízio não avança (não grava
   // rodizioIndex/rodizioEm), então a ordem da fila não é consumida à toa.
   const linhaCarteira = await localizarLinhaCarteiraPorIdNucleo(idNucleo);
-  const gerenteExistente = texto(linhaCarteira?.gerente, 120);
+  // Gerente que saiu da equipe na Carteira não vale: o cliente volta para o rodízio e a linha da Carteira é atualizada.
+  const gerenteCarteira = texto(linhaCarteira?.gerente, 120);
+  const gerenteExistente = GERENTE_OPCOES.some((g) => g.nome === gerenteCarteira) ? gerenteCarteira : '';
   if (gerenteExistente) {
     await atualizarTask(projeto.id, {
       markdown_description: stringifyWaipeState(
@@ -2708,12 +2715,13 @@ async function definirGerenteContasAcao(req, res, sessao) {
   }
   const proximoIndex = proximoNoRodizio(ultimoEstado);
   const gerente = GERENTE_OPCOES[proximoIndex];
+  const novoEstado = { ...estadoAtual, rodizioIndex: proximoIndex, rodizioGerente: gerente.nome, rodizioEm: Date.now() };
 
   const contexto = contextoSemEstado(projeto.description);
   await atualizarTask(projeto.id, {
     markdown_description: stringifyWaipeState(
       [`**CSM:** ${gerente.nome}`, contexto].filter(Boolean).join('\n\n'),
-      { ...estadoAtual, rodizioIndex: proximoIndex, rodizioGerente: gerente.nome, rodizioEm: Date.now() }
+      novoEstado
     ),
   });
 
