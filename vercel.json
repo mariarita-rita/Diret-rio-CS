@@ -1,4 +1,8 @@
 {
+  "redirects": [
+    { "source": "/", "destination": "/dashboard_carteiras.html", "permanent": false },
+    { "source": "/index.html", "destination": "/dashboard_carteiras.html", "permanent": false }
+  ],
   "rewrites": [
     { "source": "/formulario-tributario/:codigo", "destination": "/api/formulario-tributario?codigo=:codigo" },
     { "source": "/cancelamento", "destination": "/formulario-cancelamento.html" },

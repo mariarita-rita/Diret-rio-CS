@@ -353,7 +353,9 @@ details.setor-block[open] > summary.setor-label .setor-chevron{
   </div>
 
   <div class="card">
-    <a href="index.html" class="back-link">← Voltar ao CS Hub</a>
+    <a href="dashboard_carteiras.html" target="_top" class="back-link" id="voltar-painel">← Voltar à Gestão de clientes</a>
+    <!-- Dentro da aba do painel o link não faz sentido: a pessoa já está nele. -->
+    <script>if(window.self!==window.top)document.getElementById('voltar-painel').style.display='none';</script>
     <div class="hero-label">Fechamentos</div>
     <h1 class="hero-title">Fechamentos <span>mensais</span><br>da equipe de CS</h1>
     <p class="hero-desc">

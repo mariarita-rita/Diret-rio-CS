@@ -516,8 +516,16 @@ const MOSTRAR_CARTEIRAS = false;
 
 // Abas estáticas escondidas temporariamente (dez/2026). O código delas continua:
 // para religar uma aba, basta tirar o id daqui. O perfil consulta mantém a busca,
-// que é a tela de dados dele (cartão "Pesquisa de Clientes" do índice).
-const ABAS_OCULTAS = new Set(['busca','monitoramento','processos','waipe']);
+// que é a tela de dados dele.
+const ABAS_OCULTAS = new Set(['busca','processos','waipe']);
+
+// Aba que abre primeiro depois do login. Vale o ISM (por id, nunca pelo nome) e, na
+// falta dele, o nível. Quem não está aqui abre na primeira aba da barra.
+const ABA_INICIAL_ISM = {
+  48933858:  'implantacoes',        // Erica Fernanda
+  118125102: 'implantacoes-waipe',  // Bruno Vaz
+};
+const ABA_INICIAL_NIVEL = {gestao:'renovacoes',csm:'acompanhamentos'};
 
 // Limiares de equipe de RESERVA. A fonte da verdade é a linha "⭐ Equipe" da lista
 // Metas, que chega no `equipe` de cada período; estes valores só entram quando ela
@@ -601,7 +609,7 @@ function apiPost(url,body){
 
 // ── LOGIN ─────────────────────────────────────────────────
 function aplicarSessao(s){
-  session={nivel:s.nivel,csm:s.csm||null,nome:s.nome};
+  session={nivel:s.nivel,csm:s.csm||null,ismId:s.ismId||null,nome:s.nome};
   document.getElementById('login-overlay').style.display='none';
   document.getElementById('user-badge').textContent=s.nome;
   buildTabs(); loadAllData();
@@ -895,7 +903,7 @@ function buildTabs(){
     // Busca antes das outras: é a única aba de dados que TODOS os perfis têm, e para
     // o perfil consulta é a primeira tela que abre.
     {id:'busca',       label:'🔎 Buscar cliente'},
-    {id:'monitoramento',label:'📊 Monitoramento'},
+    {id:'monitoramento',label:'📊 Monitoramento de análises'},
     {id:'processos',   label:'📋 Processos CSM'},
     {id:'tabela',      label:'💰 Tabela de Preços'},
     {id:'waipe',       label:'🧭 Arquitetura de Solução'},
@@ -932,11 +940,13 @@ function buildTabs(){
   }
 
   const allTabs = [...tabsCarteira, ...tabsEstaticas];
-  const primeiraAtiva = allTabs[0]?.id || 'tabela';
+  // Só vale se a aba existir para este perfil; senão, a primeira da barra.
+  const preferida = ABA_INICIAL_ISM[session.ismId] || ABA_INICIAL_NIVEL[session.nivel];
+  const inicial = allTabs.find(t=>t.id===preferida) || allTabs[0];
 
-  allTabs.forEach((t,i)=>{
+  allTabs.forEach(t=>{
     const btn=document.createElement('button');
-    btn.className='tab-item'+(i===0?' active':'');
+    btn.className='tab-item';
     btn.dataset.csm=t.csm||'';
     btn.dataset.tabid=t.id;
     const col=t.csm?CSM_COLORS[t.csm]:null;
@@ -945,8 +955,7 @@ function buildTabs(){
     bar.appendChild(btn);
   });
 
-  // Ativar primeira aba
-  switchTab(primeiraAtiva, tabsCarteira[0]?.csm || null);
+  switchTab(inicial.id, inicial.csm || null);
 }
 // Abas que são páginas do próprio CS Hub: ocupam a tela toda, sem moldura.
 const ABAS_INTEGRADAS = new Set(['cancelamentos','acompanhamentos','renovacoes','implantacoes','implantacoes-waipe']);
